@@ -13,7 +13,7 @@ import {
   minimapWire, mayShareExactPose, posesForViewer, readBearings, teammateBearings, type InterestActor, type InterestPhase, type WirePose,
 } from '../logic/interest';
 import {
-  arrowAnchor, facingAngle, floorToMinimap, MINIMAP_WINDOW, minimapFurniture, minimapWalls, pushReveal, revealCovers, silhouettesInWindow, windowToMinimap,
+  allMinimapFurniture, allMinimapWalls, arrowAnchor, facingAngle, floorToMinimap, MINIMAP_WINDOW, minimapFurniture, minimapShowsFullPlan, minimapWalls, pushReveal, revealCovers, silhouettesInWindow, windowToMinimap,
 } from '../logic/minimap';
 import { minimapBox } from '../ui/shellLayout';
 import { computeShellLayout } from '../ui/shellLayout';
@@ -132,6 +132,10 @@ export function runInterestTest(): void {
   const up = minimapFurniture(FLOOR_UPPER, 620, -350);
   assert.ok(up.some((r) => r.width === 110 && r.height === 58), 'floor 2 furniture (the piano) is on the map');
   assert.ok(minimapWalls(FLOOR_UPPER, 620, -350).length > 4, 'floor 2 walls are on the map');
+  assert.equal(minimapShowsFullPlan('phantom'), true);
+  assert.equal(minimapShowsFullPlan('player'), false);
+  assert.ok(allMinimapFurniture(FLOOR_UPPER).length >= up.length, 'the Phantom map lists every floor 2 footprint');
+  assert.ok(allMinimapWalls(FLOOR_UPPER).length >= minimapWalls(FLOOR_UPPER, 620, -350).length);
 
   // Darkness: flashlight cones, the off switch, and the Phantom seeing beams.
   const p1: InterestActor = { id: 'me', role: 'player', x: 0, y: 0, f: 0, d: 2, a: 0, l: 1 };

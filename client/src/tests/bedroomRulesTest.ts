@@ -5,7 +5,7 @@ import {
   BEDROOM_KEY_ERROR, BEDROOM_LIMIT_ERROR, autoPlaceHiddenItems, bedroomHideError, bedroomItemCount, isBedroomSpot,
 } from '../logic/bedroomHide';
 import {
-  AMBIENT_LIGHT, PHANTOM_DARK_VISION_RADIUS, PLAYER_DIM_RADIUS, darkVisionRadius, hasFlashlight, inFlashCone,
+  AMBIENT_LIGHT, PHANTOM_DARK_VISION_RADIUS, PLAYER_DIM_RADIUS, darkVisionRadius, hasFlashlight, inFlashCone, phantomHouseIsLit,
 } from '../config/lightConfig';
 import { hidingSpotList } from '../logic/itemRound';
 import type { ItemKind, WorldItem } from '../logic/items';
@@ -71,6 +71,10 @@ export function runBedroomRulesTest(): void {
   assert.equal(inFlashCone(0, 0, 0, 200, 10), true, 'ahead is lit');
   assert.equal(inFlashCone(0, 0, 0, -50, 0), false, 'behind is dark');
   assert.equal(inFlashCone(0, 0, 90, 0, 200), true, 'facing down lights below');
+  assert.equal(phantomHouseIsLit('phantom', 'hiding'), true, 'the Phantom sees the house lit while hiding');
+  assert.equal(phantomHouseIsLit('phantom', 'search'), false, 'darkness returns at search');
+  assert.equal(phantomHouseIsLit('phantom', 'chase'), false);
+  assert.equal(phantomHouseIsLit('player', 'hiding'), false, 'players do not get a lit house');
 
   assert.deepEqual(phantomButtonState('hiding'), { place: true, drop: true, catch: false });
   assert.deepEqual(phantomButtonState('chase'), { place: false, drop: false, catch: true });

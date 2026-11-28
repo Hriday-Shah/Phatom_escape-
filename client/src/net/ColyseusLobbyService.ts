@@ -65,6 +65,8 @@ export interface GameLink {
   sendItemDrop(x: number, y: number, spotId?: string | null): void;
   sendHideItem(kind: string, spotId: string, variant?: string): void;
   sendEndHiding(): void;
+  /** Dev-only: end hiding now (auto-place + random code if needed). */
+  sendSkipHiding(): void;
   sendSetPaperCode(code: string[]): void;
   sendUnlockBedroom(): void;
   sendMinigameStart(): void;
@@ -495,6 +497,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     if (!this.left) this.room.send('hideItem', { kind, spotId, ...(variant ? { variant } : {}) });
   }
   sendEndHiding(): void { if (!this.left) this.room.send('endHiding', {}); }
+  sendSkipHiding(): void { if (!this.left) this.room.send('skipHiding', {}); }
   sendSetPaperCode(code: string[]): void { if (!this.left) this.room.send('setPaperCode', { code }); }
   sendUnlockBedroom(): void { if (!this.left) this.room.send('unlockBedroom', {}); }
   sendItemDrop(x: number, y: number, spotId?: string | null): void { if (!this.left) this.room.send('itemDrop', { x, y, spotId: spotId ?? null }); }

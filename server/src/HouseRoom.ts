@@ -161,6 +161,14 @@ export class HouseRoom extends Room {
       if (r.ok) this.pushPhase();
       else client.send('rejected', { action: 'endHiding', error: r.error });
     });
+    this.onMessage('skipHiding', (client) => {
+      if (!this.allow(client, 'act')) return;
+      const r = this.logic.skipHiding(client.sessionId, Date.now());
+      if (r.ok) {
+        this.sendItemsToAll();
+        this.pushPhase();
+      } else client.send('rejected', { action: 'skipHiding', error: r.error });
+    });
     this.onMessage('setPaperCode', (client, msg) => {
       if (!this.allow(client, 'act')) return;
       const r = this.logic.setPaperCode(client.sessionId, msg);

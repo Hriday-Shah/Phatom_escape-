@@ -19,6 +19,7 @@ import type { FloorId } from '../../../client/src/data/houseFloors';
 import { PUZZLE_STATIONS, upperFloorLayout } from '../../../client/src/data/upperFloorLayout';
 import { isOpenSurfaceSpot } from '../../../client/src/data/allSpots';
 import { solvingLog, replayWin, createPuzzle } from '../../../client/src/logic/minigames/replay';
+import { DEV_SKIP_HIDING } from '../../../client/src/logic/devFlags';
 
 let n = 0;
 const test = (name: string, f: () => void) => { f(); n++; console.log(`  ✓ ${name}`); };
@@ -1260,6 +1261,25 @@ test('end hiding requires every kit item and a Phantom-set paper code; a timer c
   const spots = hidingSpotList().filter((s) => !isBedroomSpot(s.id)).map((s) => s.id);
   assert.equal(hideAt(h, phantom, 'stun_gun', spots[0]!, undefined, 100).ok, true);
   assert.equal(h.endHiding(phantom).ok, false);
+});
+
+test('dev skip hiding auto-places leftovers, sets a code, and starts search', () => {
+  assert.equal(DEV_SKIP_HIDING, true, 'the temporary Skip hiding flag is on (turn off before release)');
+  const h = room(2, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  const player = sessionRole(h, 'player');
+  h.addUnplacedItem('stun_gun');
+  assert.equal(h.items!.codeSetByPhantom, false);
+  assert.equal(h.skipHiding(player).error, 'not-allowed', 'a waiting player cannot skip');
+  const r = h.skipHiding(phantom);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(h.roundView()!.phase, 'search');
+  assert.ok(h.items!.items.every((i) => i.spotId), 'leftovers were auto-placed');
+  assert.equal(h.items!.codeSetByPhantom, true);
+  const code = h.items!.code;
+  assert.equal(new Set(code).size, 4, 'a random four-colour code was set');
+  assert.equal(h.skipHiding(phantom).error, 'not-allowed', 'skip is hiding-only');
 });
 
 test('dropping a picked-up key or a 4th item into the bedroom is still rejected', () => {

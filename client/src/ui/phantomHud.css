@@ -145,6 +145,21 @@
   cursor: pointer;
 }
 #pe-end-hiding { left: max(env(safe-area-inset-left, 0px), 8px); bottom: max(env(safe-area-inset-bottom, 0px), 8px); }
+/* Temporary dev control: sits above End hiding, same left column. Remove before release. */
+#pe-skip-hiding {
+  position: fixed;
+  z-index: 11;
+  left: max(env(safe-area-inset-left, 0px), 8px);
+  bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 52px);
+  font: 16px / 1.2 var(--pe-font, system-ui, sans-serif);
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 2px solid #c9a227;
+  background: #3a3220;
+  color: #f4f1ea;
+  touch-action: manipulation;
+  cursor: pointer;
+}
 #pe-end-hiding:disabled { opacity: 0.45; }
 #pe-code-open {
   /* Under Choose item, in the same column right of Quit. */
@@ -179,7 +194,7 @@
 #pe-flashlight[hidden] { display: none !important; }
 #pe-spot-take { left: 50%; bottom: 28%; transform: translateX(-50%); }
 #pe-open-door { left: 50%; bottom: 20%; transform: translateX(-50%); }
-#pe-end-hiding[hidden], #pe-open-door[hidden], #pe-code-open[hidden], #pe-spot-take[hidden],
+#pe-end-hiding[hidden], #pe-skip-hiding[hidden], #pe-open-door[hidden], #pe-code-open[hidden], #pe-spot-take[hidden],
 #pe-code-backdrop[hidden] { display: none !important; }
 
 #pe-code-backdrop {

@@ -31,7 +31,8 @@ import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/b
 import { hideInstanceAlreadyPlaced, hideVariantRequired } from '../../client/src/logic/hidePlacement';
 import { canPassBedroomDoor, nearBedroomDoor } from '../../client/src/logic/doorAccess';
 import { hidingComplete } from '../../client/src/ui/phantomHideSlots';
-import type { EscapeCode } from '../../client/src/logic/escapeCode';
+import { makeEscapeCode, type EscapeCode } from '../../client/src/logic/escapeCode';
+import { DEV_SKIP_HIDING } from '../../client/src/logic/devFlags';
 import { houseLayout } from '../../client/src/data/houseLayout';
 import { onlineSpawnSlots } from '../../client/src/logic/onlineSpawn';
 import { FLOOR_GROUND, normaliseFloor, poseInsideFloor } from '../../client/src/data/houseFloors';
@@ -953,6 +954,25 @@ export class HouseLogic {
   forceSearch(now = this.clockNow): { ok: boolean; error?: string } {
     if (!this.round || this.round.phase !== 'hiding') return { ok: false, error: 'not-allowed' };
     this.clockNow = Math.max(this.clockNow, now);
+    this.autoPlaceUnplaced();
+    this.enterNext();
+    this.phaseDirty = true;
+    return { ok: true };
+  }
+
+  /**
+   * Dev-only: the Phantom jumps from hiding to search. Auto-places leftovers and
+   * picks a random paper code if she has not set one. Gated by DEV_SKIP_HIDING.
+   */
+  skipHiding(session: string, now = Date.now()): { ok: boolean; error?: string } {
+    if (!DEV_SKIP_HIDING) return { ok: false, error: 'not-allowed' };
+    const by = this.bySession.get(session);
+    if (!by || !this.started || !this.round || !this.items) return { ok: false, error: 'not-started' };
+    if (this.round.phase !== 'hiding' || (this.roles.get(by) ?? 'player') !== 'phantom') {
+      return { ok: false, error: 'not-allowed' };
+    }
+    this.clockNow = Math.max(this.clockNow, now);
+    if (!this.items.codeSetByPhantom) this.items.setCode(makeEscapeCode(this.rng));
     this.autoPlaceUnplaced();
     this.enterNext();
     this.phaseDirty = true;

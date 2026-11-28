@@ -7,10 +7,10 @@ import type { GameLink } from '../net/ColyseusLobbyService';
 import { isFootstepNoise, type HeardNoise, type PhasePayload } from '../net/protocol';
 import { canMove, canOpenSpot, canSeeInside, formatPhaseClock, isWaiting, PHASE_LABEL, phaseRemainingMs, type RoundPhase, type RoundRole } from '../logic/roundPhase';
 import { BEARING_SECTORS } from '../logic/interest';
-import { facingAngle, type MinimapFrame } from '../logic/minimap';
+import { facingAngle, minimapShowsFullPlan, type MinimapFrame } from '../logic/minimap';
 import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../logic/pace';
 import { canPassBedroomDoor } from '../logic/doorAccess';
-import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE } from '../config/lightConfig';
+import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, phantomHouseIsLit } from '../config/lightConfig';
 import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
 import { bedroomHideError } from '../logic/bedroomHide';
 import {
@@ -266,6 +266,11 @@ export class GameScene extends Phaser.Scene {
     // After Arcade has synced the body to the sprite (POST_UPDATE), so the light never lags.
     const sync = () => {
       if (!this.lightLayer) return;
+      if (phantomHouseIsLit(this.roundRole, this.roundPhaseName)) {
+        this.lightLayer.setVisible(false);
+        return;
+      }
+      this.lightLayer.setVisible(true);
       this.lightLayer.setLights(this.lightState());
       this.lightLayer.update(this.player.x, this.player.y);
     };
@@ -343,8 +348,7 @@ export class GameScene extends Phaser.Scene {
       this.lightLayer?.update(this.player.x, this.player.y, true);
     }
     this.hidingSpotManager.setActiveFloor(floor);
-    // The dark covers both floors (it used to be ground only).
-    this.lightLayer?.setVisible(true);
+    this.syncLightRadius();
   }
 
   private updateCameraZoom(): void {
@@ -439,7 +443,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private syncLightRadius(): void {
-    this.lightLayer?.setLights(this.lightState());
+    const litHouse = phantomHouseIsLit(this.roundRole, this.roundPhaseName);
+    this.lightLayer?.setVisible(!litHouse);
+    if (!litHouse) {
+      this.lightLayer?.setLights(this.lightState());
+      if (this.player) this.lightLayer?.update(this.player.x, this.player.y, true);
+    }
     const ui = this.uiScene as { setFlashlight?: (on: boolean, show?: boolean) => void } | undefined;
     const waiting = !!(this.roundRole && this.roundPhaseName && isWaiting(this.roundRole, this.roundPhaseName));
     ui?.setFlashlight?.(this.player.flashlight, this.roundRole !== 'phantom' && !waiting);
@@ -473,6 +482,7 @@ export class GameScene extends Phaser.Scene {
       items,
       codeSet: this.phantomCodeSet || !!this.phaseView?.codeSet,
       onEnd: () => net.sendEndHiding(),
+      onSkip: () => net.sendSkipHiding?.(),
       onSetCode: (code) => { net.sendSetPaperCode(code); this.phantomCodeSet = true; this.syncHideMenu(); },
     });
   }
@@ -1130,9 +1140,10 @@ export class GameScene extends Phaser.Scene {
     if (!ui?.setMinimap || !this.player) return;
     const waiting = !!(this.roundRole && this.roundPhaseName && isWaiting(this.roundRole, this.roundPhaseName));
     const net = this.registry.get('net') as GameLink | null | undefined;
-    const radius = darkVisionRadius(this.roundRole);
+    const fullPlan = minimapShowsFullPlan(this.roundRole);
+    const radius = fullPlan ? 0 : darkVisionRadius(this.roundRole);
     // The flashlight reveals the map too: a stamp half-way along the beam.
-    const beam = this.player.flashlightOn() ? this.player.facingDegrees() * Math.PI / 180 : null;
+    const beam = !fullPlan && this.player.flashlightOn() ? this.player.facingDegrees() * Math.PI / 180 : null;
     const extraReveal = beam == null ? [] : [{
       x: this.player.x + Math.cos(beam) * FLASHLIGHT_RANGE * 0.55,
       y: this.player.y + Math.sin(beam) * FLASHLIGHT_RANGE * 0.55,
@@ -1148,7 +1159,7 @@ export class GameScene extends Phaser.Scene {
       role: this.roundRole,
       bearings: this.minimapBearings(),
       silhouettes: this.minimapSilhouettes(),
-      fullReveal: !net && hasDebugFlag('nolight'),
+      fullReveal: fullPlan || (!net && hasDebugFlag('nolight')),
       facing: facingAngle(this.player.getFacing()),
     });
   }

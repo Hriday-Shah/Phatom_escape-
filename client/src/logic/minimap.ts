@@ -30,16 +30,26 @@ export function rectsInWindow(rects: readonly Rect[], cx: number, cy: number): R
   return rects.filter((r) => r.x < cx + h && r.x + r.width > cx - h && r.y < cy + h && r.y + r.height > cy - h);
 }
 
-/** Real wall and door rects of this floor (same data collision uses) that touch the window. */
+/** The Phantom sees the whole floor plan, unfogged and at constant brightness. Players keep exploration fog. */
+export function minimapShowsFullPlan(role: RoundRole | null): boolean {
+  return role === 'phantom';
+}
+
+/** Real wall and door rects of this floor (same data collision uses). */
+export function allMinimapWalls(floor: FloorId): Rect[] {
+  return wallDoorBlockers(false, floor, false);
+}
+
+/** Real wall and door rects of this floor that touch the window. */
 export function minimapWalls(floor: FloorId, cx: number, cy: number) {
-  return rectsInWindow(wallDoorBlockers(false, floor, false), cx, cy);
+  return rectsInWindow(allMinimapWalls(floor), cx, cy);
 }
 
 /**
  * Furniture and hiding-spot footprints (beds, tables, sofas, drawers, and so on)
  * from the same layout collision uses, on either floor.
  */
-export function minimapFurniture(floor: FloorId, cx: number, cy: number): Rect[] {
+export function allMinimapFurniture(floor: FloorId): Rect[] {
   const c = floor === FLOOR_GROUND ? getStaticColliders(false) : getStaticColliders(false, undefined, upperFloorLayout);
   const seen = new Set<string>();
   const out: Rect[] = [];
@@ -49,7 +59,11 @@ export function minimapFurniture(floor: FloorId, cx: number, cy: number): Rect[]
     seen.add(key);
     out.push(r);
   }
-  return rectsInWindow(out, cx, cy);
+  return out;
+}
+
+export function minimapFurniture(floor: FloorId, cx: number, cy: number): Rect[] {
+  return rectsInWindow(allMinimapFurniture(floor), cx, cy);
 }
 
 /** Angle of a facing vector in screen space, or null when there is no direction. */

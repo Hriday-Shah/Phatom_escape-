@@ -63,3 +63,8 @@ export function inFlashCone(x: number, y: number, deg: number, px: number, py: n
   const diff = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
   return diff <= FLASHLIGHT_HALF_ANGLE + slack;
 }
+
+/** The Phantom works in a fully lit house while hiding. Darkness returns at search. */
+export function phantomHouseIsLit(role: RoundRole | null, phase: string | null): boolean {
+  return role === 'phantom' && phase === 'hiding';
+}
