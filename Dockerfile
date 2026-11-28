@@ -19,6 +19,7 @@ COPY client/src/config/lightConfig.ts client/src/config/lightConfig.ts
 COPY client/src/data client/src/data
 COPY client/src/logic client/src/logic
 COPY client/src/ui/phantomHideSlots.ts client/src/ui/phantomHideSlots.ts
+COPY client/src/net/protocol.ts client/src/net/protocol.ts
 COPY scripts/check-docker-client-copy.mjs scripts/check-docker-client-copy.mjs
 RUN node scripts/check-docker-client-copy.mjs --in-image
 USER node
