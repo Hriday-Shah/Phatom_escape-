@@ -23,6 +23,7 @@ services:
         - client/src/data/**
         - client/src/logic/**
         - client/src/ui/phantomHideSlots.ts
+        - client/src/net/protocol.ts
         - scripts/check-docker-client-copy.mjs
         - package.json
         - package-lock.json
