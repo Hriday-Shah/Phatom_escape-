@@ -1,6 +1,7 @@
 /** Footstep size, hearing range, and who is silent. */
+import { PHANTOM_DARK_VISION_RADIUS } from '../config/lightConfig';
 import {
-  SPRINT_HEAR_SCALE, SPRINT_RIPPLE_RADIUS, WALK_HEAR_SCALE, WALK_RIPPLE_RADIUS,
+  SPRINT_HEAR_SCALE, SPRINT_RIPPLE_RADIUS, WALK_HEAR_SCALE, WALK_RIPPLE_RADIUS, WALK_RANGE, SPRINT_RANGE,
   footstepDrawRadius, footstepDrawStroke, footstepKind, footstepRange, footstepRipple,
   hearsFootstep, jitterFootstep, FOOTSTEP_JITTER_PX,
 } from '../logic/footsteps';
@@ -15,6 +16,8 @@ export function runFootstepTest(): void {
   t(footstepKind('walk', false) === null && footstepKind('sprint', false) === null, 'standing still is silent');
 
   t(WALK_HEAR_SCALE === 1.2 && SPRINT_HEAR_SCALE === 2.5, 'hearing scales');
+  t(WALK_RANGE === PHANTOM_DARK_VISION_RADIUS * 1.2, 'walk is heard at 1.2× the 96px dark vision');
+  t(SPRINT_RANGE === PHANTOM_DARK_VISION_RADIUS * 2.5, 'sprint is heard at 2.5× the 96px dark vision');
   t(footstepRange('sprint') > footstepRange('walk'), 'sprint is heard farther than a walk');
   const walk = footstepRange('walk');
   const sprint = footstepRange('sprint');

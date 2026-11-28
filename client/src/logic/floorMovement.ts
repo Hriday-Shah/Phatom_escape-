@@ -6,6 +6,8 @@ import type { Rect } from '../data/colliders';
 import { getStaticColliders } from '../data/colliders';
 import { EXTERIOR_WALL_BODY_EXTRA } from '../config/physicsConfig';
 import { houseLayout } from '../data/houseLayout';
+import { upperFloorLayout } from '../data/upperFloorLayout';
+import { spotFloorOf } from '../data/allSpots';
 import {
   FLOOR_GROUND,
   FLOOR_UPPER,
@@ -15,7 +17,6 @@ import {
   STAIR_PAD_GROUND,
   STAIR_PAD_UPPER,
   normaliseFloor,
-  upperFloorWalls,
 } from '../data/houseFloors';
 
 export type FloorPose = { x: number; y: number; f: FloorId };
@@ -24,26 +25,29 @@ export type FloorPose = { x: number; y: number; f: FloorId };
 export { STAIR_PAD_GROUND, STAIR_PAD_UPPER };
 
 export function movementBlockersForFloor(floor: FloorId, debugUnlock = false, passBedroom = false): Rect[] {
-  if (floor === FLOOR_UPPER) return [...upperFloorWalls()];
-  const c = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, houseLayout, passBedroom);
+  const layout = floor === FLOOR_UPPER ? upperFloorLayout : houseLayout;
+  const c = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, layout, passBedroom);
   return [...c.walls, ...c.furniture, ...c.spots, ...c.doors];
 }
 
 export function losBlockersForFloor(floor: FloorId, debugUnlock = false): Rect[] {
-  if (floor === FLOOR_UPPER) return upperFloorWalls();
+  if (floor === FLOOR_UPPER) {
+    const u = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, upperFloorLayout);
+    return [...u.walls, ...u.doors];
+  }
   const c = getStaticColliders(debugUnlock);
   return [...c.walls, ...c.doors];
 }
 
 /** Walls + doors that still block this body (bedroom door omitted when the Phantom may pass). */
 export function wallDoorBlockersForFloor(floor: FloorId, debugUnlock = false, passBedroom = false): Rect[] {
-  if (floor === FLOOR_UPPER) return upperFloorWalls();
-  const c = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, houseLayout, passBedroom);
+  const layout = floor === FLOOR_UPPER ? upperFloorLayout : houseLayout;
+  const c = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, layout, passBedroom);
   return [...c.walls, ...c.doors];
 }
 
-export function spotFloor(_spotId: string): FloorId {
-  return FLOOR_GROUND;
+export function spotFloor(spotId: string): FloorId {
+  return spotFloorOf(spotId);
 }
 
 export function footOnStairPad(x: number, y: number, floor: FloorId): boolean {
@@ -84,6 +88,17 @@ function stairPadFor(floor: FloorId): Rect {
 }
 
 export const STAIR_LANDING_SNAP = 32;
+/**
+ * A phone that rode the stairs between two 12 Hz sends reports the other floor's
+ * landing straight away. Its last pose is beside the pad, not always on it.
+ */
+export const STAIR_NEAR_PAD = 48;
+
+function distanceToPad(x: number, y: number, r: Rect): number {
+  const dx = Math.max(r.x - x, 0, x - (r.x + r.width));
+  const dy = Math.max(r.y - y, 0, y - (r.y + r.height));
+  return Math.hypot(dx, dy);
+}
 
 export function stairLandingPose(fromFloor: FloorId): FloorPose {
   if (fromFloor === FLOOR_GROUND) {
@@ -122,7 +137,7 @@ export function resolveStairAfterMove(prev: FloorPose, x: number, y: number): Fl
   if (
     land.f !== prev.f &&
     Math.hypot(x - land.x, y - land.y) <= STAIR_LANDING_SNAP &&
-    footOnStairPad(prev.x, prev.y, prev.f)
+    distanceToPad(prev.x, prev.y, pad) <= STAIR_NEAR_PAD
   ) {
     return land;
   }

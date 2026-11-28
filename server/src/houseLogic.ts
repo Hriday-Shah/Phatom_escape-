@@ -14,7 +14,7 @@ import {
   RoundPhase, RoundRole, canMove, canOpenSpot, canSeeInside, minutesToMs, pickPhantoms,
 } from '../../client/src/logic/roundPhase';
 import {
-  type InterestActor, interestSignature, mayShareExactPose, phaseEntriesFor, posesForViewer, teammateBearings, type WirePose,
+  type InterestActor, type LosFn, interestSignature, mayShareExactPose, phaseEntriesFor, posesForViewer, teammateBearings, type WirePose,
 } from '../../client/src/logic/interest';
 import { displayNickname } from '../../client/src/home/settings';
 import { randomBytes, randomInt } from 'node:crypto';
@@ -31,10 +31,12 @@ import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/b
 import { hideInstanceAlreadyPlaced, hideVariantRequired } from '../../client/src/logic/hidePlacement';
 import { canPassBedroomDoor, nearBedroomDoor } from '../../client/src/logic/doorAccess';
 import { hidingComplete } from '../../client/src/ui/phantomHideSlots';
-import type { EscapeCode } from '../../client/src/logic/escapeCode';
+import { makeEscapeCode, type EscapeCode } from '../../client/src/logic/escapeCode';
+import { DEV_SKIP_HIDING } from '../../client/src/logic/devFlags';
 import { houseLayout } from '../../client/src/data/houseLayout';
 import { onlineSpawnSlots } from '../../client/src/logic/onlineSpawn';
 import { FLOOR_GROUND, normaliseFloor, poseInsideFloor } from '../../client/src/data/houseFloors';
+import { isOpenSurfaceSpot, openSurfaceSpotIds } from '../../client/src/data/allSpots';
 import {
   resolveStairAfterMove,
   movementBlockersForFloor,
@@ -57,7 +59,13 @@ export interface PublicLobby {
 }
 
 /** One remote-visible pose: world x/y, direction 0..3 (down, left, right, up), moving 0/1, floor f. */
-export interface Pose { x: number; y: number; d: number; m: number; f: number }
+export interface Pose {
+  x: number; y: number; d: number; m: number; f: number;
+  /** Flashlight on (1) / off (0). Missing = on. Ignored for a Phantom. */
+  l?: number;
+  /** Facing, whole degrees (0 = east, clockwise). Missing = from `d`. */
+  a?: number;
+}
 
 export interface RoundRoleRow { id: string; role: RoundRole }
 /** Where a Phantom is put when chase starts (the entrance). Sent once, with that phase change. */
@@ -154,7 +162,11 @@ export const parse = {
     if (Math.abs(m.x) > WORLD_LIMIT || Math.abs(m.y) > WORLD_LIMIT) return null;
     const d = m.d === 0 || m.d === 1 || m.d === 2 || m.d === 3 ? m.d : 0;
     const f = normaliseFloor(m.f);
-    return { x: Math.round(m.x * 10) / 10, y: Math.round(m.y * 10) / 10, d, m: m.m === 1 || m.m === true ? 1 : 0, f };
+    const pose: Pose = { x: Math.round(m.x * 10) / 10, y: Math.round(m.y * 10) / 10, d, m: m.m === 1 || m.m === true ? 1 : 0, f };
+    if (m.l === 0 || m.l === false) pose.l = 0;
+    else if (m.l === 1 || m.l === true) pose.l = 1;
+    if (finite(m.a)) pose.a = ((Math.round(m.a) % 360) + 360) % 360;
+    return pose;
   },
   spot(m: unknown): { id: string; open: boolean } | null {
     return isObj(m) && typeof m.id === 'string' && SPOT_ID.test(m.id) && typeof m.open === 'boolean' ? { id: m.id, open: m.open } : null;
@@ -167,6 +179,14 @@ export const parse = {
 };
 
 interface Track { pose: Pose; at: number; dirty: boolean; creditMs: number }
+
+/** Walls and locked doors block a flashlight beam (furniture does not). */
+const LOS_CACHE = new Map<number, ReturnType<typeof losBlockers>>();
+const SERVER_LOS: LosFn = (f, ax, ay, bx, by) => {
+  let b = LOS_CACHE.get(f);
+  if (!b) { b = losBlockers(false, f); LOS_CACHE.set(f, b); }
+  return hasLineOfSight(ax, ay, bx, by, b);
+};
 
 export class HouseLogic {
   private lobby: LobbyRoom | null = null;
@@ -500,7 +520,7 @@ export class HouseLogic {
     const viewer = actors.find((a) => a.id === viewerId);
     const subject = actors.find((a) => a.id === subjectId);
     if (!viewer || !subject) return false;
-    return mayShareExactPose(viewer, subject, this.round?.phase ?? 'ended');
+    return mayShareExactPose(viewer, subject, this.round?.phase ?? 'ended', SERVER_LOS);
   }
 
   /** Poses this phone may hold, including its own. Hidden bodies are absent. */
@@ -508,7 +528,7 @@ export class HouseLogic {
     const actors = this.interestActors();
     const viewer = actors.find((a) => a.id === viewerId);
     if (!viewer) return [];
-    return posesForViewer(viewer, actors, this.round?.phase ?? 'ended');
+    return posesForViewer(viewer, actors, this.round?.phase ?? 'ended', SERVER_LOS);
   }
 
   /** Bearing sectors toward other players on this floor. Empty for a Phantom. No coordinates. */
@@ -562,6 +582,8 @@ export class HouseLogic {
         f: t.pose.f ?? FLOOR_GROUND,
         d: t.pose.d,
         m: t.pose.m,
+        l: t.pose.l,
+        a: t.pose.a,
       });
     }
     return out;
@@ -596,7 +618,7 @@ export class HouseLogic {
     if (!this.canSeeHouse(playerId)) return [];
     const pose = this.poseOf(playerId);
     if (!pose) return [];
-    const open = new Set(this.openSpots());
+    const open = new Set(this.viewableSpots());
     const pf = pose.f ?? FLOOR_GROUND;
     const blockers = losBlockers(false, pf);
     const out: PublicItem[] = [];
@@ -639,7 +661,7 @@ export class HouseLogic {
     const itemId = isObj(msg) && typeof msg.id === 'string' && msg.id.length <= 48 ? msg.id : null;
     if (!itemId) return { ok: false, error: 'no-item' };
     const pose = this.poseOf(id) ?? { x: 0, y: 0, d: 0, m: 0, f: FLOOR_GROUND };
-    return this.items.pickup(id, itemId, pose, this.openSpots());
+    return this.items.pickup(id, itemId, pose, this.viewableSpots());
   }
 
   dropItem(session: string, msg: unknown): { ok: boolean; error?: string } {
@@ -649,7 +671,7 @@ export class HouseLogic {
     if (!isObj(msg) || !finite(msg.x) || !finite(msg.y)) return { ok: false, error: 'bad-pos' };
     const spot = typeof msg.spotId === 'string' && SPOT_ID.test(msg.spotId) ? msg.spotId : null;
     const pose = this.poseOf(id) ?? { x: 0, y: 0, d: 0, m: 0, f: FLOOR_GROUND };
-    return this.items.drop(id, msg.x, msg.y, spot, pose, this.openSpots());
+    return this.items.drop(id, msg.x, msg.y, spot, pose, this.viewableSpots());
   }
 
   startMinigame(session: string, now = Date.now()): { ok: boolean; error?: string; minigame?: string; gameSeed?: number; puzzle?: PlayView } {
@@ -938,6 +960,25 @@ export class HouseLogic {
     return { ok: true };
   }
 
+  /**
+   * Dev-only: the Phantom jumps from hiding to search. Auto-places leftovers and
+   * picks a random paper code if she has not set one. Gated by DEV_SKIP_HIDING.
+   */
+  skipHiding(session: string, now = Date.now()): { ok: boolean; error?: string } {
+    if (!DEV_SKIP_HIDING) return { ok: false, error: 'not-allowed' };
+    const by = this.bySession.get(session);
+    if (!by || !this.started || !this.round || !this.items) return { ok: false, error: 'not-started' };
+    if (this.round.phase !== 'hiding' || (this.roles.get(by) ?? 'player') !== 'phantom') {
+      return { ok: false, error: 'not-allowed' };
+    }
+    this.clockNow = Math.max(this.clockNow, now);
+    if (!this.items.codeSetByPhantom) this.items.setCode(makeEscapeCode(this.rng));
+    this.autoPlaceUnplaced();
+    this.enterNext();
+    this.phaseDirty = true;
+    return { ok: true };
+  }
+
   /** Phantom: end hiding only when every hide-menu item is placed and the paper code is set. */
   endHiding(session: string, now = Date.now()): { ok: boolean; error?: string } {
     const by = this.bySession.get(session);
@@ -1026,7 +1067,8 @@ export class HouseLogic {
       return { ok: false, error: 'already-hidden' };
     }
     const pose = this.poseOf(by);
-    if (!pose || pose.f !== FLOOR_GROUND || !canUseSpot(pose, spotId)) {
+    const spotF = spotFloor(spotId);
+    if (!pose || pose.f !== spotF || !canUseSpot(pose, spotId)) {
       return { ok: false, error: 'too-far' };
     }
     if (held) {
@@ -1037,7 +1079,7 @@ export class HouseLogic {
       held.heldBy = null;
       held.x = spot.x + spot.width / 2;
       held.y = spot.y + spot.height / 2;
-      held.f = FLOOR_GROUND;
+      held.f = spotF;
       this.closeHideSpot(spotId);
       return { ok: true };
     }
@@ -1051,7 +1093,7 @@ export class HouseLogic {
       spotId,
       x: spot.x + spot.width / 2,
       y: spot.y + spot.height / 2,
-      f: FLOOR_GROUND,
+      f: spotF,
       heldBy: null,
     };
     this.items.items.push(item);
@@ -1091,7 +1133,9 @@ export class HouseLogic {
     // Only real house spots (unknown ids such as kitchen_d1 are refused).
     if (!spotById(d.id)) return null;
     const pose = this.poseOf(by);
-    if (!pose || pose.f !== FLOOR_GROUND || spotFloor(d.id) !== FLOOR_GROUND || !canUseSpot(pose, d.id)) return null;
+    // A table top is always open: nothing to open or close.
+    if (isOpenSurfaceSpot(d.id)) return null;
+    if (!pose || pose.f !== spotFloor(d.id) || !canUseSpot(pose, d.id)) return null;
     if (this.spots.get(d.id) === d.open) return null;
     this.spots.set(d.id, d.open);
     if (d.open) this.spotOpener.set(d.id, by);
@@ -1119,7 +1163,13 @@ export class HouseLogic {
   }
   /** Every open spot (the full state a (re)joining client applies; anything else is closed). */
   openSpots(): string[] { return [...this.spots].filter(([, o]) => o).map(([id]) => id); }
-  isSpotOpen(id: string): boolean { return this.spots.get(id) === true; }
+  /** Open spots plus table tops, whose contents are always in view. */
+  private viewableSpots(): string[] {
+    const open = this.openSpots();
+    for (const id of openSurfaceSpotIds()) if (!open.includes(id)) open.push(id);
+    return open;
+  }
+  isSpotOpen(id: string): boolean { return isOpenSurfaceSpot(id) || this.spots.get(id) === true; }
 
   /**
    * When a toggle was not applied, the open flag the phone should draw.

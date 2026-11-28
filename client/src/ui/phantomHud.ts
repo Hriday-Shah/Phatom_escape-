@@ -15,6 +15,7 @@ import {
   remainingHideSlots,
 } from './phantomHideItems';
 import { hidingComplete } from './phantomHideSlots';
+import { DEV_SKIP_HIDING } from '../logic/devFlags';
 
 export { hidePlacementErrorMessage } from './phantomHideItems';
 
@@ -298,6 +299,7 @@ export function configurePhantomHidingActions(opts: {
   codeSet: boolean;
   onEnd: () => void;
   onSetCode: (code: ToyCarColour[]) => void;
+  onSkip?: () => void;
 }): void {
   bindHidingActions();
   onEndHiding = opts.onEnd;
@@ -312,13 +314,20 @@ export function configurePhantomHidingActions(opts: {
     end.hidden = false;
     end.disabled = !(opts.codeSet && hidingComplete(opts.items));
   }
+  const skip = el('pe-skip-hiding') as HTMLButtonElement | null;
+  if (skip) {
+    skip.hidden = !DEV_SKIP_HIDING;
+    skip.onclick = (e) => { e.preventDefault(); opts.onSkip?.(); };
+  }
 }
 
 export function hidePhantomHidingActions(): void {
   const end = el('pe-end-hiding');
+  const skip = el('pe-skip-hiding');
   const open = el('pe-code-open');
   const take = el('pe-spot-take');
   if (end) end.hidden = true;
+  if (skip) { skip.hidden = true; skip.onclick = null; }
   if (open) open.hidden = true;
   if (take) take.hidden = true;
   setCodePanelOpen(false);

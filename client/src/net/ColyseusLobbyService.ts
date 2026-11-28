@@ -33,7 +33,7 @@ export interface GameLink {
   readonly selfId: string;
   players(): NetPlayer[];
   getState(): LobbyState;
-  sendPose(x: number, y: number, d: number, m: number, f?: number): void;
+  sendPose(x: number, y: number, d: number, m: number, f?: number, l?: number, a?: number): void;
   /** Open / close of any hiding or search spot (drawer, sofa cushion, bed, fridge...). */
   sendSpot(id: string, open: boolean): void;
   /** Returns unsubscribe. `drop` is ids to forget; those rows carry no coordinates. */
@@ -65,6 +65,8 @@ export interface GameLink {
   sendItemDrop(x: number, y: number, spotId?: string | null): void;
   sendHideItem(kind: string, spotId: string, variant?: string): void;
   sendEndHiding(): void;
+  /** Dev-only: end hiding now (auto-place + random code if needed). */
+  sendSkipHiding(): void;
   sendSetPaperCode(code: string[]): void;
   sendUnlockBedroom(): void;
   sendMinigameStart(): void;
@@ -469,7 +471,9 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
 
   get selfId(): string { return this.state.selfId; }
   players(): NetPlayer[] { return this.getState().players; }
-  sendPose(x: number, y: number, d: number, m: number, f = 0): void { this.send('pos', { x, y, d, m, f }); }
+  sendPose(x: number, y: number, d: number, m: number, f = 0, l = 1, a?: number): void {
+    this.send('pos', a == null ? { x, y, d, m, f, l } : { x, y, d, m, f, l, a });
+  }
   sendPace(mode: 'sneak' | 'sprint'): void { this.send('pace', { mode }); }
   onPace(cb: (v: PaceView) => void): () => void { return this.paceEv.on(cb); }
   sendSpot(id: string, open: boolean): void { this.send('spot', { id, open }); }
@@ -493,6 +497,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     if (!this.left) this.room.send('hideItem', { kind, spotId, ...(variant ? { variant } : {}) });
   }
   sendEndHiding(): void { if (!this.left) this.room.send('endHiding', {}); }
+  sendSkipHiding(): void { if (!this.left) this.room.send('skipHiding', {}); }
   sendSetPaperCode(code: string[]): void { if (!this.left) this.room.send('setPaperCode', { code }); }
   sendUnlockBedroom(): void { if (!this.left) this.room.send('unlockBedroom', {}); }
   sendItemDrop(x: number, y: number, spotId?: string | null): void { if (!this.left) this.room.send('itemDrop', { x, y, spotId: spotId ?? null }); }

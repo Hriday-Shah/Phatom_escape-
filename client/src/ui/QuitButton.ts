@@ -16,6 +16,14 @@ export function placeQuitButton(layout: ShellLayout): void {
   if (!b) return;
   const q = quitButtonBox(layout);
   Object.assign(b.style, { left: `${q.x}px`, top: `${q.y}px`, width: `${q.w}px`, height: `${q.h}px` });
+  // The other top-left HUD buttons (Choose item, Code, Flashlight) start to the right
+  // of Quit so nothing sits on top of it in portrait or landscape (item 8).
+  const gap = Math.max(6, layout.s * 2);
+  const root = document.documentElement.style;
+  root.setProperty('--pe-hud-left', `${q.x + q.w + gap}px`);
+  root.setProperty('--pe-hud-top', `${q.y}px`);
+  root.setProperty('--pe-hud-size', `${q.h}px`);
+  root.setProperty('--pe-hud-gap', `${gap}px`);
 }
 
 let ac: AbortController | null = null;

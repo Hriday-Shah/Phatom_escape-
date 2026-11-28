@@ -24,8 +24,13 @@
 
 #pe-hide-open {
   position: fixed;
-  left: max(env(safe-area-inset-left, 0px), 8px);
-  top: max(env(safe-area-inset-top, 0px), 8px);
+  /* Right of Quit (ui/QuitButton.ts sets the variables from the shell layout). */
+  left: var(--pe-hud-left, calc(max(env(safe-area-inset-left, 0px), 8px) + 64px));
+  top: var(--pe-hud-top, max(env(safe-area-inset-top, 0px), 8px));
+  height: var(--pe-hud-size, auto);
+  box-sizing: border-box;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
   z-index: 11;
   font: 14px / 1.2 var(--pe-font, system-ui, sans-serif);
   color: var(--pe-text, #f4f1ea);
@@ -140,14 +145,56 @@
   cursor: pointer;
 }
 #pe-end-hiding { left: max(env(safe-area-inset-left, 0px), 8px); bottom: max(env(safe-area-inset-bottom, 0px), 8px); }
+/* Temporary dev control: sits above End hiding, same left column. Remove before release. */
+#pe-skip-hiding {
+  position: fixed;
+  z-index: 11;
+  left: max(env(safe-area-inset-left, 0px), 8px);
+  bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 52px);
+  font: 16px / 1.2 var(--pe-font, system-ui, sans-serif);
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 2px solid #c9a227;
+  background: #3a3220;
+  color: #f4f1ea;
+  touch-action: manipulation;
+  cursor: pointer;
+}
 #pe-end-hiding:disabled { opacity: 0.45; }
 #pe-code-open {
-  left: max(env(safe-area-inset-left, 0px), 8px);
-  top: calc(max(env(safe-area-inset-top, 0px), 8px) + 48px);
+  /* Under Choose item, in the same column right of Quit. */
+  left: var(--pe-hud-left, calc(max(env(safe-area-inset-left, 0px), 8px) + 64px));
+  top: calc(var(--pe-hud-top, max(env(safe-area-inset-top, 0px), 8px)) + var(--pe-hud-size, 44px) + var(--pe-hud-gap, 6px));
+  height: var(--pe-hud-size, auto);
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
 }
+
+/* Player flashlight switch: right of Quit (players never see Choose item / Code). */
+#pe-flashlight {
+  position: fixed;
+  z-index: 11;
+  left: var(--pe-hud-left, calc(max(env(safe-area-inset-left, 0px), 8px) + 64px));
+  top: var(--pe-hud-top, max(env(safe-area-inset-top, 0px), 8px));
+  min-width: var(--pe-hud-size, 48px);
+  height: var(--pe-hud-size, 48px);
+  box-sizing: border-box;
+  padding: 0 10px;
+  font: 600 13px / 1 var(--pe-font, system-ui, sans-serif);
+  color: #1a1612;
+  background: #e8d890;
+  border: 2px solid var(--pe-outline, #3a322a);
+  border-radius: 10px;
+  box-shadow: 0 0 14px rgba(255, 230, 150, 0.45);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+#pe-flashlight[aria-pressed="false"] { background: var(--pe-screen, #241e18); color: var(--pe-muted, #b0a89c); box-shadow: none; }
+#pe-flashlight[hidden] { display: none !important; }
 #pe-spot-take { left: 50%; bottom: 28%; transform: translateX(-50%); }
 #pe-open-door { left: 50%; bottom: 20%; transform: translateX(-50%); }
-#pe-end-hiding[hidden], #pe-open-door[hidden], #pe-code-open[hidden], #pe-spot-take[hidden],
+#pe-end-hiding[hidden], #pe-skip-hiding[hidden], #pe-open-door[hidden], #pe-code-open[hidden], #pe-spot-take[hidden],
 #pe-code-backdrop[hidden] { display: none !important; }
 
 #pe-code-backdrop {

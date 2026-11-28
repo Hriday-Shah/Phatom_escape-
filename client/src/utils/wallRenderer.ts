@@ -59,8 +59,18 @@ export function createComposedWalls(
   walls: Wall[],
   windows: WindowRect[],
   stairOpenings: { x: number; y: number; width: number; height: number }[] = [LIVING_STAIR_OPENING],
+  /** Another floor: its own texture key, and the world point of its top-left corner. */
+  opts: { key?: string; origin?: { x: number; y: number } } = {},
 ): Phaser.GameObjects.Image | null {
   if (!canComposeWalls(scene)) return null;
+  const key = opts.key ?? WALL_TEXTURE_KEY;
+  const o = opts.origin ?? { x: 0, y: 0 };
+  if (o.x || o.y) {
+    const shift = <T extends { x: number; y: number }>(r: T): T => ({ ...r, x: r.x - o.x, y: r.y - o.y });
+    walls = walls.map(shift);
+    windows = windows.map(shift);
+    stairOpenings = stairOpenings.map(shift);
+  }
 
   const gw = Math.ceil(worldWidth / ART_SCALE);
   const gh = Math.ceil(worldHeight / ART_SCALE);
@@ -166,7 +176,7 @@ export function createComposedWalls(
   }
   ctx.putImageData(img, 0, 0);
 
-  if (scene.textures.exists(WALL_TEXTURE_KEY)) scene.textures.remove(WALL_TEXTURE_KEY);
-  scene.textures.addCanvas(WALL_TEXTURE_KEY, canvas);
-  return scene.add.image(0, 0, WALL_TEXTURE_KEY).setOrigin(0, 0).setScale(ART_SCALE).setDepth(-1);
+  if (scene.textures.exists(key)) scene.textures.remove(key);
+  scene.textures.addCanvas(key, canvas);
+  return scene.add.image(o.x, o.y, key).setOrigin(0, 0).setScale(ART_SCALE).setDepth(-1);
 }

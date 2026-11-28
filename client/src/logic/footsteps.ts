@@ -1,13 +1,11 @@
 /**
  * Footstep ripples. Only a Phantom hears them, and only as a place and a kind
  * (walk or sprint), never as a player id. Sneak and standing still are silent.
- * Ranges are multiples of the Phantom's chase dark-vision radius so they can be tuned here.
+ * Ranges are multiples of the Phantom's dark vision in lightConfig (96px), not
+ * the old chase light-radius scale.
  */
-import { LIGHT_MASK_RADIUS, PHANTOM_CHASE_LIGHT_RADIUS_SCALE } from '../config/lightConfig';
+import { PHANTOM_DARK_VISION_RADIUS } from '../config/lightConfig';
 import type { PaceMode } from './pace';
-
-/** The small circle the Phantom sees by during chase (mask radius × chase scale). */
-export const PHANTOM_DARK_VISION_RADIUS = LIGHT_MASK_RADIUS * PHANTOM_CHASE_LIGHT_RADIUS_SCALE;
 
 /** A walk is heard only when the Phantom is close. */
 export const WALK_HEAR_SCALE = 1.2;

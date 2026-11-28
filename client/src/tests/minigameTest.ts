@@ -296,7 +296,7 @@ export function runMinigameTest(): void {
     const r = ItemRound.fromSeed('FLOOR-1', 1);
     const item = r.items[0]!;
     const spot = item.spotId!;
-    const pose = { x: item.x, y: item.y };
+    const pose = { x: item.x, y: item.y, f: item.f };
     assert.equal(r.pickup('p1', item.id, pose, [spot]).ok, true);
     // Open hallway around the entrance (no wall between the drop and a 85 px approach).
     const floorAt = { x: 550, y: 250 };
@@ -308,7 +308,7 @@ export function runMinigameTest(): void {
     for (const [dx, dy, who] of [[0, -reach, 'n'], [reach, 0, 'e'], [0, reach, 's'], [-reach, 0, 'w']] as const) {
       const r2 = ItemRound.fromSeed('FLOOR-1', 1);
       const it = r2.items[0]!;
-      r2.pickup('p1', it.id, { x: it.x, y: it.y }, [it.spotId!]);
+      r2.pickup('p1', it.id, { x: it.x, y: it.y, f: it.f }, [it.spotId!]);
       r2.drop('p1', floorAt.x, floorAt.y, null, { x: 550, y: 250 }, []);
       const floor = r2.items[0]!;
       const side = { x: floor.x + dx, y: floor.y + dy };

@@ -4,14 +4,14 @@
  * centred on the player. Only the parts this player's light has revealed are
  * drawn. People the server already allowed this phone to see are hooded
  * silhouettes; you have a facing wedge. Anyone else is, at most, a bearing
- * arrow on the rim. A Phantom gets the same map and no arrows.
+ * arrow on the rim. A Phantom gets the same tighter crop, unfogged and at constant brightness, and no arrows.
  */
 import Phaser from 'phaser';
 import { FLOOR_GROUND, floorBounds, type FloorId } from '../data/houseFloors';
 import { BEARING_SECTORS } from '../logic/interest';
 import {
-  minimapFurniture, minimapWalls, pushReveal, silhouettesInWindow, windowToMinimap, MINIMAP_WINDOW,
-  type MinimapFrame, type RevealStamp,
+  minimapFurniture, minimapShowsFullPlan, minimapWalls, pushReveal, silhouettesInWindow,
+  windowToMinimap, MINIMAP_WINDOW, type MinimapFrame, type RevealStamp,
 } from '../logic/minimap';
 import { currentShellLayout } from './currentLayout';
 import { minimapBox } from './shellLayout';
@@ -49,20 +49,24 @@ export class MinimapView {
       return;
     }
     this.setShown(true);
-    if (frame.fullReveal) {
-      const b = floorBounds(frame.floor);
-      const next = pushReveal(this.stamps, frame.floor, b.x + b.width / 2, b.y + b.height / 2, Math.hypot(b.width, b.height));
-      if (next !== this.stamps) { this.stamps = next; this.dirty = true; }
-    } else if (frame.radius > 0) {
-      const next = pushReveal(this.stamps, frame.floor, frame.x, frame.y, frame.radius);
-      if (next !== this.stamps) { this.stamps = next; this.dirty = true; }
+    const fullPlan = minimapShowsFullPlan(frame.role);
+    if (!fullPlan) {
+      if (frame.fullReveal) {
+        const b = floorBounds(frame.floor);
+        const next = pushReveal(this.stamps, frame.floor, b.x + b.width / 2, b.y + b.height / 2, Math.hypot(b.width, b.height));
+        if (next !== this.stamps) { this.stamps = next; this.dirty = true; }
+      } else if (frame.radius > 0) {
+        let next = pushReveal(this.stamps, frame.floor, frame.x, frame.y, frame.radius);
+        for (const e of frame.extraReveal ?? []) next = pushReveal(next, frame.floor, e.x, e.y, e.r);
+        if (next !== this.stamps) { this.stamps = next; this.dirty = true; }
+      }
     }
     if (this.floor !== frame.floor) { this.floor = frame.floor; this.dirty = true; }
     const sil = silhouettesInWindow(frame.silhouettes, frame.x, frame.y);
     const seen = new Set(sil.map((p) => p.id));
     const bearings = frame.role === 'phantom' ? [] : frame.bearings.filter((b) => !seen.has(b.id));
     const key = [
-      Math.round(frame.x / 2), Math.round(frame.y / 2), frame.floor, this.stamps.length,
+      Math.round(frame.x / 2), Math.round(frame.y / 2), frame.floor, fullPlan ? 'clear' : this.stamps.length,
       bearings.map((b) => `${b.id}:${b.sector}`).join('|'),
       sil.map((p) => `${p.id}:${Math.round(p.x / 2)}:${Math.round(p.y / 2)}`).join('|'),
       Math.round((frame.facing ?? 99) * 8),
@@ -98,6 +102,7 @@ export class MinimapView {
     const tex = this.texture();
     if (!tex) return;
     const ctx = tex.getContext();
+    const fullPlan = minimapShowsFullPlan(frame.role);
     const to = (wx: number, wy: number) => windowToMinimap(wx, wy, frame.x, frame.y, PX);
     const k = PX / MINIMAP_WINDOW;
     ctx.clearRect(0, 0, PX, PX);
@@ -105,34 +110,35 @@ export class MinimapView {
     ctx.beginPath();
     ctx.arc(PX / 2, PX / 2, PX / 2 - 1, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = '#080c12';
+    // Phantom: the whole crop is lit at a constant brightness. Players start in fog.
+    ctx.fillStyle = fullPlan ? '#1c2d33' : '#080c12';
     ctx.fillRect(0, 0, PX, PX);
-    // Revealed floor: every spot this player's light has touched.
-    const reveal = new Path2D();
-    for (const s of this.stamps) {
-      if (s.floor !== frame.floor) continue;
-      const c = to(s.x, s.y);
-      reveal.moveTo(c.x + s.r * k, c.y);
-      reveal.arc(c.x, c.y, Math.max(1, s.r * k), 0, Math.PI * 2);
+    if (!fullPlan) {
+      // Revealed floor: every spot this player's light has touched.
+      const reveal = new Path2D();
+      for (const s of this.stamps) {
+        if (s.floor !== frame.floor) continue;
+        const c = to(s.x, s.y);
+        reveal.moveTo(c.x + s.r * k, c.y);
+        reveal.arc(c.x, c.y, Math.max(1, s.r * k), 0, Math.PI * 2);
+      }
+      ctx.fillStyle = '#1c2d33';
+      ctx.fill(reveal);
+      ctx.save();
+      ctx.clip(reveal);
     }
-    ctx.fillStyle = '#1c2d33';
-    ctx.fill(reveal);
-    // Real walls and doors, only where revealed.
-    ctx.save();
-    ctx.clip(reveal);
     ctx.fillStyle = '#c5d4dc';
     for (const w of minimapWalls(frame.floor, frame.x, frame.y)) {
       const p = to(w.x, w.y);
       ctx.fillRect(p.x, p.y, Math.max(1, w.width * k), Math.max(1, w.height * k));
     }
-    // Furniture and hide-spot footprints, muted so walls stay the brightest.
     ctx.fillStyle = '#3e5560';
     for (const f of minimapFurniture(frame.floor, frame.x, frame.y)) {
       const p = to(f.x, f.y);
       ctx.fillRect(p.x, p.y, Math.max(1, f.width * k), Math.max(1, f.height * k));
     }
-    ctx.restore();
-    if (!frame.fullReveal && frame.radius > 0) {
+    if (!fullPlan) ctx.restore();
+    if (!fullPlan && !frame.fullReveal && frame.radius > 0) {
       const c = to(frame.x, frame.y);
       ctx.fillStyle = 'rgba(130, 200, 210, 0.18)';
       ctx.beginPath();

@@ -12,6 +12,14 @@ import {
   floorBounds,
 } from '../data/houseFloors';
 import { STAIR_PAD_GROUND, STAIR_PAD_UPPER } from '../logic/floorMovement';
+import { upperFloorLayout, PUZZLE_STATIONS } from '../data/upperFloorLayout';
+import { createComposedWalls } from '../utils/wallRenderer';
+import { ensurePlaceholderArt } from './placeholderArt';
+
+/** Floor-2 rooms reuse the approved floor tiles of a matching ground room. */
+const UPPER_FLOOR_TILES: Record<string, string> = {
+  bedroom2: 'floor_bedroom', store: 'floor_foyer', living2: 'floor_living', library: 'floor_dining',
+};
 
 /** Above mounted furniture in the ground container; below players (9+). Never reparented. */
 const LIVING_STAIRS_DEPTH = 6;
@@ -28,7 +36,8 @@ export class FloorView {
     this.ground = scene.add.container(0, 0).setDepth(-3);
     this.upper = scene.add.container(0, 0).setDepth(-3).setVisible(false);
     this.stairsLayer = scene.add.container(0, 0).setDepth(LIVING_STAIRS_DEPTH);
-    this.drawUpperPlaceholder();
+    ensurePlaceholderArt(scene);
+    this.drawUpperFloor();
   }
 
   host(): Phaser.GameObjects.Container {
@@ -86,27 +95,47 @@ export class FloorView {
     return floorBounds(floor);
   }
 
-  private drawUpperPlaceholder(): void {
-    const d = UPPER_DECK;
-    const floor = this.scene.add.rectangle(d.x + d.width / 2, d.y + d.height / 2, d.width, d.height, 0x7a6455)
-      .setDepth(-2);
-    const border = this.scene.add.graphics();
-    border.lineStyle(3, 0x5a4538, 1);
-    border.strokeRect(d.x, d.y, d.width, d.height);
-    const title = this.scene.add.text(d.x + d.width / 2, d.y + 12, 'Upper floor — layout TBD', {
-      fontFamily: 'system-ui, sans-serif',
-      fontSize: '12px',
-      color: '#e8d8c8',
-      align: 'center',
-    }).setOrigin(0.5, 0);
-    const pad = this.scene.add.rectangle(
-      STAIR_PAD_UPPER.x + STAIR_PAD_UPPER.width / 2,
-      STAIR_PAD_UPPER.y + STAIR_PAD_UPPER.height / 2,
-      STAIR_PAD_UPPER.width,
-      STAIR_PAD_UPPER.height,
-      0x6a5040,
-      0.85,
-    );
-    this.upper.add([floor, border, title, pad]);
+  /**
+   * Floor 2 art: floor tiles, composed walls, decor and blocking furniture, the
+   * stairs coming up at the top of Living room 2, and Stage 4 station markers.
+   * Hiding-spot art comes from HidingSpotManager (GameScene moves it in here).
+   */
+  private drawUpperFloor(): void {
+    const sc = this.scene;
+    const L = upperFloorLayout;
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    for (const r of L.rooms) {
+      const key = UPPER_FLOOR_TILES[r.id];
+      parts.push(key && sc.textures.exists(key)
+        ? sc.add.tileSprite(r.x, r.y, r.width, r.height, key).setOrigin(0, 0).setTileScale(2, 2).setDepth(-2)
+        : sc.add.rectangle(r.x + r.width / 2, r.y + r.height / 2, r.width, r.height, r.floorColor).setDepth(-2));
+    }
+    // Stairwell at the top-middle of Living room 2: the steps go down to the south.
+    const p = STAIR_PAD_UPPER;
+    const g = sc.add.graphics().setDepth(-1);
+    g.fillStyle(0x5a4538, 1).fillRect(p.x - 4, p.y - 2, p.width + 8, p.height + 6);
+    g.fillStyle(0x2a1e16, 1).fillRect(p.x + 4, p.y + 2, p.width - 8, p.height - 2);
+    g.lineStyle(2, 0xc4a882, 0.9);
+    for (let i = 0; i < 4; i++) g.lineBetween(p.x + 8, p.y + 5 + i * 6, p.x + p.width - 8, p.y + 5 + i * 6);
+    g.lineStyle(2, 0xffd080, 0.9).strokeRect(p.x, p.y, p.width, p.height);
+    parts.push(g);
+    const walls = createComposedWalls(sc, L.width, L.height, L.walls, [], [],
+      { key: 'walls_composed_f2', origin: { x: UPPER_DECK.x, y: UPPER_DECK.y } });
+    if (walls) parts.push(walls);
+    else for (const w of L.walls) parts.push(sc.add.rectangle(w.x + w.width / 2, w.y + w.height / 2, w.width, w.height, 0x3a3a3a).setDepth(-1));
+    for (const f of L.furniture) {
+      const key = f.texture ?? f.id;
+      if (sc.textures.exists(key)) {
+        parts.push(sc.add.image(f.x, f.y, key).setOrigin(0, 0).setScale(2).setDepth(f.blocking ? 0 : -1.5));
+      } else {
+        parts.push(sc.add.rectangle(f.x + f.width / 2, f.y + f.height / 2, f.width, f.height, 0x795548).setDepth(0));
+      }
+    }
+    // Stage 4 placeholder: the main door's wire box on the Living room 2 west wall.
+    const wire = PUZZLE_STATIONS.find((s) => s.id === 'main_door_wire');
+    if (wire && sc.textures.exists('ph_wire')) {
+      parts.push(sc.add.image(wire.x - 7, wire.y, 'ph_wire').setOrigin(0.5).setScale(2).setDepth(0.5));
+    }
+    this.upper.add(parts);
   }
 }

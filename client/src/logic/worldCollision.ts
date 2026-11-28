@@ -9,14 +9,14 @@ import { type Rect } from '../data/colliders';
 import { PLAYER_BODY_RADIUS } from '../config/playerConfig';
 import { PLAYER_SPEED } from '../config/physicsConfig';
 import { hasLineOfSight, distanceToRect, centerOf, buildInteractables } from './spotTargeting';
-import { houseLayout } from '../data/houseLayout';
+import { ALL_HIDING_SPOTS } from '../data/allSpots';
 import { FLOOR_GROUND, type FloorId, normaliseFloor, poseInsideFloor } from '../data/houseFloors';
 import { losBlockersForFloor, movementBlockersForFloor, spotFloor, wallDoorBlockersForFloor } from './floorMovement';
 
 export const NEAR_ITEM = 90;
 
 export function hidingSpots(): { id: string; x: number; y: number; width: number; height: number }[] {
-  return buildInteractables(houseLayout.hidingSpots).map((s) => ({
+  return buildInteractables([...ALL_HIDING_SPOTS]).map((s) => ({
     id: s.id, x: s.x, y: s.y, width: s.width, height: s.height,
   }));
 }

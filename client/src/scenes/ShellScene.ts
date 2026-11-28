@@ -88,6 +88,7 @@ export class ShellScene extends Phaser.Scene {
     };
     const phantomText: Record<string, string> = { interact: 'PLACE', drop: 'DROP', sneak: 'CATCH' };
     for (const [id, b] of Object.entries(L.buttons)) {
+      if (this.phantomLabels && (id === 'shoot' || id === 'sprint')) continue;
       this.img('btn_socket', b.socket, s);
       if (id === 'sprint') {
         // No approved sprint label art: the same plate style as the Phantom's text labels.
@@ -100,9 +101,20 @@ export class ShellScene extends Phaser.Scene {
         continue;
       }
       if (this.phantomLabels) {
-        if (id === 'shoot') continue;
+        // Place, Drop, Catch only — no Shoot or Sprint plate.
+        if (id === 'shoot' || id === 'sprint') continue;
         const txt = this.add.text(b.labelX, b.labelY, phantomText[id] ?? '', {
           fontFamily: 'system-ui, sans-serif', fontSize: `${Math.max(8, Math.round(8 * s))}px`, color: '#f4f1ea',
+          stroke: '#000000', strokeThickness: 2,
+        }).setOrigin(0.5, 0).setDepth(2);
+        this.parts.push(txt);
+        this.textLabels.push(txt);
+        continue;
+      }
+      if (id === 'sprint') {
+        // No approved sprint label art: the same plate style as the Phantom's text labels.
+        const txt = this.add.text(b.labelX, b.labelY, 'SPRINT', {
+          fontFamily: 'system-ui, sans-serif', fontSize: `${Math.max(8, Math.round(6 * s))}px`, color: '#f4f1ea',
           stroke: '#000000', strokeThickness: 2,
         }).setOrigin(0.5, 0).setDepth(2);
         this.parts.push(txt);
