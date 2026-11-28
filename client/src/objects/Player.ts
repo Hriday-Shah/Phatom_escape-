@@ -16,6 +16,7 @@ import { integrateSlide, wallDoorBlockers } from '../logic/worldCollision';
 import { DEFAULT_HOODIE_TINT } from '../lobby/lobby';
 import type { RoundRole } from '../logic/roundPhase';
 import { walkAnimKey } from '../logic/roundPhase';
+import { paceSpeed, type PaceMode } from '../logic/pace';
 import { ensureCharacterAnims, PHANTOM_FRAME_SIZE } from './characterAnims';
 
 // Re-exported so callers (and tests, via config/playerConfig) share one source of truth.
@@ -24,6 +25,7 @@ export { PLAYER_BODY_RADIUS, PLAYER_BODY_RADIUS_FRAME } from '../config/playerCo
 export class Player {
   private scene: Phaser.Scene;
   private speed = PLAYER_SPEED;
+  private pace: PaceMode = 'walk';
   private moveVector: Phaser.Math.Vector2;
   private tintSprite: Phaser.GameObjects.Sprite;
   private bodySprite: Phaser.GameObjects.Sprite;
@@ -206,19 +208,49 @@ export class Player {
   public setRole(role: RoundRole): void {
     if (role === this.role) return;
     this.role = role;
-    const phantomArt = role === 'phantom' && this.scene.textures.exists('phantom');
+    if (role === 'phantom') {
+      this.pace = 'walk';
+      this.speed = paceSpeed('walk');
+    }
+    this.applyBodySheet();
+  }
+
+  /** Walk, sneak (slower, crouch sheet when that art is loaded), or sprint (faster). */
+  public setPace(mode: PaceMode): void {
+    const next: PaceMode = this.role === 'phantom' ? 'walk' : mode;
+    if (next === this.pace) {
+      this.speed = paceSpeed(next);
+      return;
+    }
+    this.pace = next;
+    this.speed = paceSpeed(next);
+    this.applyBodySheet();
+  }
+
+  public getPace(): PaceMode { return this.pace; }
+
+  private applyBodySheet(): void {
     ensureCharacterAnims(this.scene);
+    const phantomArt = this.role === 'phantom' && this.scene.textures.exists('phantom');
     if (phantomArt) {
       this.bodySprite.setTexture('phantom', 0).setScale(PLAYER_SPRITE_SCALE);
       const off = PHANTOM_FRAME_SIZE / 2 - PLAYER_BODY_RADIUS_FRAME;
       this.physics.setCircle(PLAYER_BODY_RADIUS_FRAME, off, off);
       if (this.tintSprite !== this.bodySprite) this.tintSprite.setVisible(false);
-    } else if (this.scene.textures.exists('player')) {
-      this.bodySprite.setTexture('player', 0).setScale(PLAYER_SPRITE_SCALE);
-      this.physics.setCircle(PLAYER_BODY_RADIUS_FRAME, PLAYER_BODY_OFFSET_FRAME, PLAYER_BODY_OFFSET_FRAME);
-      if (this.tintSprite !== this.bodySprite) {
+      return;
+    }
+    const sneak = this.pace === 'sneak' && this.scene.textures.exists('player_sneak');
+    const bodyKey = sneak ? 'player_sneak' : 'player';
+    const tintKey = sneak ? 'player_sneak_tint' : 'player_tint';
+    if (!this.scene.textures.exists(bodyKey)) return;
+    this.bodySprite.setTexture(bodyKey, 0).setScale(PLAYER_SPRITE_SCALE);
+    this.physics.setCircle(PLAYER_BODY_RADIUS_FRAME, PLAYER_BODY_OFFSET_FRAME, PLAYER_BODY_OFFSET_FRAME);
+    if (this.tintSprite !== this.bodySprite) {
+      if (this.scene.textures.exists(tintKey)) {
         this.tintSprite.setVisible(true);
-        this.tintSprite.setTexture('player_tint', 0).setTint(this.hoodieTint);
+        this.tintSprite.setTexture(tintKey, 0).setTint(this.hoodieTint);
+      } else {
+        this.tintSprite.setVisible(false);
       }
     }
   }
@@ -259,12 +291,14 @@ export class Player {
         this.lastDirection = direction;
       }
       
-      // Play walk animation if art exists
-      const walk = walkAnimKey(this.role, direction);
+      // Play walk animation if art exists. Sneak uses the crouch sheet when it is loaded.
+      const sneaking = !phantomArt && this.pace === 'sneak' && this.scene.anims.exists(`sneak_${direction}`);
+      const walk = sneaking ? `sneak_${direction}` : walkAnimKey(this.role, direction);
+      const tintAnim = sneaking ? `sneak_${direction}_tint` : `${walkAnimKey('player', direction)}_tint`;
       if (hasArt && this.scene.anims.exists(walk)) {
         this.bodySprite.play(walk, true);
-        if (!phantomArt && this.tintSprite !== this.bodySprite) {
-          this.tintSprite.play(`${walk}_tint`, true);
+        if (!phantomArt && this.tintSprite.visible && this.tintSprite !== this.bodySprite && this.scene.anims.exists(tintAnim)) {
+          this.tintSprite.play(tintAnim, true);
         }
       }
     } else {
@@ -276,7 +310,7 @@ export class Player {
         const dirIndex = ['down', 'left', 'right', 'up'].indexOf(this.lastDirection);
         const idleFrame = dirIndex * 4; // row * 4 + 0
         this.bodySprite.stop().setFrame(idleFrame);
-        if (!phantomArt && this.tintSprite !== this.bodySprite) {
+        if (!phantomArt && this.tintSprite.visible && this.tintSprite !== this.bodySprite) {
           this.tintSprite.stop().setFrame(idleFrame);
         }
       }
