@@ -17,7 +17,8 @@
  *                     | minigameStartOk {minigame, gameSeed, puzzle} | minigameReveal {index, face}
  *                     | codeReveal {code} (winner only)
  *                     | phase {phase, endsAt, serverNow, roles, result?, entries?}
- *                     | noise {id, x, y, level} (Phantom phones only, search/chase, drawer noise not off)
+ *                     | noise {id, x, y, level} drawer ripple, or {x, y, floor, kind} footstep
+ *                       (Phantom phones only; footsteps carry no player id)
  *                     | held {x, y, f} (this phone may not walk in this phase; stand here)
  *                     | pace {mode, until, sneakReadyAt, sprintReadyAt, serverNow}
  *
@@ -255,9 +256,21 @@ export class HouseRoom extends Room {
 
   private applyPos(client: Client, msg: unknown, now: number): void {
     this.logic.move(client.sessionId, msg, now);
+    this.sendFootsteps();
     const held = this.logic.takeHold(client.sessionId);
     if (held) client.send('held', { x: held.x, y: held.y, f: held.f });
     this.pushPhase();
+  }
+
+  /** Footstep pulses for Phantoms close enough, on the same floor. No player id on the wire. */
+  private sendFootsteps(): void {
+    for (const step of this.logic.takeFootsteps()) {
+      const body = { x: step.x, y: step.y, floor: step.floor, kind: step.kind };
+      for (const other of this.clients) {
+        const id = this.logic.playerId(other.sessionId);
+        if (id && step.to.includes(id)) other.send('noise', body);
+      }
+    }
   }
 
   /** The phone already flipped the art. Tell it the flag the room actually has. */

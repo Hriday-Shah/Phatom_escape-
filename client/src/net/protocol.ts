@@ -84,6 +84,27 @@ export interface NoisePayload {
   level: 'quiet' | 'normal' | 'loud';
 }
 
+/**
+ * One footstep pulse. No player id: the Phantom learns where a sound was, not who made it.
+ * `kind` is walk or sprint. Sneak and standing still are never sent.
+ */
+export interface FootstepPayload {
+  x: number;
+  y: number;
+  floor: number;
+  kind: 'walk' | 'sprint';
+}
+
+/** Either a drawer ripple or a footstep pulse, on the same `noise` message. */
+export type HeardNoise = NoisePayload | FootstepPayload;
+
+export function isFootstepNoise(m: HeardNoise): m is FootstepPayload {
+  const kind = (m as FootstepPayload).kind;
+  return (kind === 'walk' || kind === 'sprint')
+    && Number.isFinite((m as FootstepPayload).floor)
+    && !('level' in m);
+}
+
 /** Server-chosen mini-game and public item list for this round (no paper code). */
 export type ItemPayload = {
   id: string; kind: string; variant?: string;

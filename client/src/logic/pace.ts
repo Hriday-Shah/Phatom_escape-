@@ -2,7 +2,7 @@
  * Sneak and sprint. The server decides whether a request is allowed and how fast a
  * pose may move. Phones only display that answer. Sneak is slower than a walk;
  * sprint is faster. They never run together, and each has its own cooldown after
- * its timer. No footstep ripples: this only changes speed and the two clocks.
+ * its timer. Footstep ripples are separate: sneak is silent, walk and sprint are not.
  */
 import { PLAYER_SPEED } from '../config/physicsConfig';
 import type { RoundRole } from './roundPhase';

@@ -22,6 +22,7 @@ import { runPhantomHudTest } from './phantomHudTest';
 import { runHidePlacementTest } from './hidePlacementTest';
 import { runInterestTest } from './interestTest';
 import { runPaceTest } from './paceTest';
+import { runFootstepTest } from './footstepTest';
 
 console.log('Running tests...\n');
 
@@ -46,6 +47,7 @@ try {
   runHidePlacementTest();
   runInterestTest();
   runPaceTest();
+  runFootstepTest();
   console.log('\n✅ All tests passed!');
   process.exit(0);
 } catch (error) {
