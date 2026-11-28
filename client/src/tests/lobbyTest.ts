@@ -34,9 +34,10 @@ export function runLobbyTest(): void {
   // Settings: defaults and ranges as specified.
   const spec: Record<string, [number, number, number]> = {
     hidingMinutes: [5, 1, 10], searchMinutes: [5, 1, 10], chaseMinutes: [20, 5, 40], stunSeconds: [30, 10, 60],
-    reloadMinutes: [5, 1, 10], sneakSeconds: [10, 5, 20], sneakCooldownSeconds: [30, 10, 90], phantoms: [1, 1, 3],
+    reloadMinutes: [5, 1, 10], sneakSeconds: [10, 5, 20], sneakCooldownSeconds: [30, 10, 90],
+    sprintSeconds: [10, 5, 20], sprintCooldownSeconds: [30, 10, 90], phantoms: [1, 1, 3],
   };
-  t(NUMERIC_SETTINGS.length === Object.keys(spec).length, 'eight numeric settings');
+  t(NUMERIC_SETTINGS.length === Object.keys(spec).length, 'ten numeric settings');
   for (const d of NUMERIC_SETTINGS) {
     const [def, min, max] = spec[d.key] ?? [NaN, NaN, NaN];
     t(d.default === def && d.min === min && d.max === max, `${d.key}: default ${def}, ${min}-${max} (got ${d.default}, ${d.min}-${d.max})`);
@@ -52,6 +53,8 @@ export function runLobbyTest(): void {
   t(cl({ reloadMinutes: 1e9 })?.reloadMinutes === 10 && cl({ reloadMinutes: 2.4 })?.reloadMinutes === 2, 'reload clamped and rounded');
   t(cl({ sneakSeconds: 1 })?.sneakSeconds === 5 && cl({ sneakSeconds: 25 })?.sneakSeconds === 20, 'sneak clamped to 5-20');
   t(cl({ sneakCooldownSeconds: 0 })?.sneakCooldownSeconds === 10 && cl({ sneakCooldownSeconds: 500 })?.sneakCooldownSeconds === 90, 'sneak cooldown clamped to 10-90');
+  t(cl({ sprintSeconds: 1 })?.sprintSeconds === 5 && cl({ sprintSeconds: 25 })?.sprintSeconds === 20, 'sprint clamped to 5-20');
+  t(cl({ sprintCooldownSeconds: 0 })?.sprintCooldownSeconds === 10 && cl({ sprintCooldownSeconds: 500 })?.sprintCooldownSeconds === 90, 'sprint cooldown clamped to 10-90');
   t(cl({ phantoms: 7 })?.phantoms === 3 && cl({ phantoms: 0 })?.phantoms === 1, 'phantoms clamped to 1-3');
   t(cl({ stunSeconds: NaN }) === null && cl({ stunSeconds: Infinity }) === null && cl({ stunSeconds: '30' }) === null, 'non-numbers refused');
   t(cl({ drawerNoise: 'deafening' }) === null && cl({ bogus: 1 }) === null, 'unknown noise / key refused');

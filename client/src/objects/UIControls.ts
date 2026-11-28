@@ -2,27 +2,31 @@ import Phaser from 'phaser';
 import { gameDpr } from '../config/display';
 import { ButtonId, ShellLayout, snapToDevice } from '../ui/shellLayout';
 
-const ICONS: Record<ButtonId, string> = {
+const ICONS: Record<Exclude<ButtonId, 'sprint'>, string> = {
   interact: 'icon_interact', drop: 'icon_drop', sneak: 'icon_sneak', shoot: 'icon_shoot',
 };
 
+type ButtonIcon = Phaser.GameObjects.Image | Phaser.GameObjects.Text;
+export type PaceFace = 'ready' | 'on' | 'wait';
+
 /**
- * The console's four round buttons (btn_round + 12x12 icon at +6,+5; pressed: btn_round_pressed,
+ * The console's round buttons (btn_round + 12x12 icon at +6,+5; pressed: btn_round_pressed,
  * icon at +6,+6) and the item slot, which sits inside the game screen (top-right).
+ * Sprint has no approved icon, so it uses the same round button with a ">>" mark.
  * Hit area = the whole 28*s socket (>= 56 CSS px; the button art itself is >= 48).
  */
 export class UIControls {
   private scene: Phaser.Scene;
-  private buttons = new Map<ButtonId, { face: Phaser.GameObjects.Image; icon: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; enabled: boolean }>();
+  private buttons = new Map<ButtonId, { face: Phaser.GameObjects.Image; icon: ButtonIcon; zone: Phaser.GameObjects.Zone; enabled: boolean }>();
   private itemSlot: Phaser.GameObjects.Container;
   private heldIcon: Phaser.GameObjects.GameObject | null = null;
   private layout: ShellLayout | null = null;
-  /** Stage 1: Shoot exists but is disabled (no stun gun yet). */
-  private enabled: Record<ButtonId, boolean> = { interact: true, drop: true, sneak: true, shoot: false };
+  /** Stage 1: Shoot exists but is disabled (no stun gun yet). Sprint starts ready for players. */
+  private enabled: Record<ButtonId, boolean> = { interact: true, drop: true, sneak: true, shoot: false, sprint: true };
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
-    (['drop', 'shoot', 'sneak', 'interact'] as ButtonId[]).forEach((id) => this.createButton(id));
+    (['sprint', 'drop', 'shoot', 'sneak', 'interact'] as ButtonId[]).forEach((id) => this.createButton(id));
     this.itemSlot = scene.add.container(0, 0).setDepth(1000);
     if (scene.textures.exists('ui_item_slot')) {
       this.itemSlot.add(scene.add.image(0, 0, 'ui_item_slot').setOrigin(0, 0));
@@ -38,7 +42,11 @@ export class UIControls {
     const s = this.scene;
     const enabled = this.enabled[id];
     const face = s.add.image(0, 0, enabled ? 'btn_round' : 'btn_round_disabled').setOrigin(0, 0).setDepth(1000);
-    const icon = s.add.image(0, 0, id === 'shoot' && !enabled ? 'icon_shoot_disabled' : ICONS[id]).setOrigin(0, 0).setDepth(1001);
+    const icon: ButtonIcon = id === 'sprint'
+      ? s.add.text(0, 0, '>>', {
+        fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#f4f1ea', fontStyle: 'bold',
+      }).setOrigin(0.5, 0.5).setDepth(1001)
+      : s.add.image(0, 0, id === 'shoot' && !enabled ? 'icon_shoot_disabled' : ICONS[id]).setOrigin(0, 0).setDepth(1001);
     const zone = s.add.zone(0, 0, 1, 1).setOrigin(0, 0).setDepth(1002);
     const entry = { face, icon, zone, enabled };
     this.buttons.set(id, entry);
@@ -58,7 +66,34 @@ export class UIControls {
     if (!b || !this.layout) return;
     const L = this.layout, s = L.s, box = L.buttons[id].button;
     if (b.enabled) b.face.setTexture(pressed ? 'btn_round_pressed' : 'btn_round');
+    this.placeIcon(id, pressed, box, s);
+  }
+
+  private placeIcon(id: ButtonId, pressed: boolean, box: { x: number; y: number; w: number; h: number }, s: number): void {
+    const b = this.buttons.get(id);
+    if (!b) return;
+    if (b.icon instanceof Phaser.GameObjects.Text) {
+      b.icon.setFontSize(`${Math.max(11, Math.round(9 * s))}px`);
+      b.icon.setResolution(this.layout?.dpr ?? 1);
+      b.icon.setPosition(box.x + box.w / 2, box.y + box.h / 2 + (pressed ? s : 0));
+      return;
+    }
     b.icon.setPosition(box.x + 6 * s, box.y + (pressed ? 6 : 5) * s); // k*6/dpr: whole device px
+  }
+
+  /**
+   * Sneak / sprint face. `on` is the running timer (pressed, ignores another tap).
+   * `wait` is the cooldown or the other mode. `ready` accepts a tap.
+   */
+  public setPaceFace(id: 'sneak' | 'sprint', face: PaceFace): void {
+    const b = this.buttons.get(id);
+    if (!b) return;
+    b.enabled = face === 'ready';
+    this.enabled[id] = b.enabled;
+    b.face.setTexture(face === 'wait' ? 'btn_round_disabled' : face === 'on' ? 'btn_round_pressed' : 'btn_round');
+    if (b.icon instanceof Phaser.GameObjects.Text) b.icon.setAlpha(face === 'wait' ? 0.4 : 1);
+    else b.icon.setAlpha(face === 'wait' ? 0.45 : 1);
+    if (this.layout) this.placeIcon(id, face === 'on', this.layout.buttons[id].button, this.layout.s);
   }
 
   /** Centre of a button in CSS px (tests derive tap positions from this). */
@@ -125,7 +160,8 @@ export class UIControls {
     b.enabled = on;
     this.enabled[id] = on;
     if (b.face.texture) b.face.setTexture(on ? 'btn_round' : 'btn_round_disabled');
-    if (id === 'shoot') b.icon.setTexture(on ? 'icon_shoot' : 'icon_shoot_disabled');
+    if (id === 'shoot' && b.icon instanceof Phaser.GameObjects.Image) b.icon.setTexture(on ? 'icon_shoot' : 'icon_shoot_disabled');
+    if (b.icon instanceof Phaser.GameObjects.Text) b.icon.setAlpha(on ? 1 : 0.4);
   }
 
   public setButtonVisible(id: ButtonId, on: boolean): void {
