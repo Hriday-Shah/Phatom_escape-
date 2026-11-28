@@ -14,7 +14,7 @@ import type {
   ColourId, LobbyPlayer, LobbyResult, LobbyService, LobbySettings, LobbyState,
 } from '../lobby/lobby';
 import {
-  CLOSE_CONSENTED, HEARTBEAT_MS, WAKE_MAX_MS, SILENCE_DROP_MS, CLOSE_FLOOD, CLOSE_KICKED, JoinFailure, ItemPayload, MapPayload, NoisePayload, PaceView, PhasePayload, PoseTuple, RECONNECT_RETRY_MS, RECONNECT_WINDOW_MS, RoundPayload,
+  CLOSE_CONSENTED, HEARTBEAT_MS, WAKE_MAX_MS, SILENCE_DROP_MS, CLOSE_FLOOD, CLOSE_KICKED, HeardNoise, JoinFailure, ItemPayload, MapPayload, NoisePayload, PaceView, PhasePayload, PoseTuple, RECONNECT_RETRY_MS, RECONNECT_WINDOW_MS, RoundPayload, isFootstepNoise,
 } from './protocol';
 import { authoritativePoseMap, phaseEntriesFor, readBearings, type WirePose } from '../logic/interest';
 import type { EscapeCode } from '../logic/escapeCode';
@@ -79,8 +79,8 @@ export interface GameLink {
   /** Phase name, roles, and the server clock. `at` is performance.now() when it arrived. */
   onPhase(cb: (view: PhasePayload, at: number) => void): () => void;
   phase(): { view: PhasePayload; at: number } | null;
-  /** Drawer ripple for a Phantom phone. */
-  onNoise(cb: (n: NoisePayload) => void): () => void;
+  /** Drawer ripple or footstep pulse for a Phantom phone. */
+  onNoise(cb: (n: HeardNoise) => void): () => void;
   /** Stand here: this phase does not allow the move the phone just sent. */
   onHeld(cb: (p: { x: number; y: number; f: number }) => void): () => void;
   /** Server refused a hideItem request (bedroom rules, taken spot, …). */
@@ -158,7 +158,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   private startOkEv = new Emitter<[{ minigame: string; gameSeed: number; puzzle: PlayView }]>();
   private revealEv = new Emitter<[{ index: number; face: number }]>();
   private phaseEv = new Emitter<[PhasePayload, number]>();
-  private noiseEv = new Emitter<[NoisePayload]>();
+  private noiseEv = new Emitter<[HeardNoise]>();
   private heldEv = new Emitter<[{ x: number; y: number; f: number }]>();
   private hideRejectedEv = new Emitter<[string]>();
   private paceEv = new Emitter<[PaceView]>();
@@ -236,8 +236,13 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     });
     room.onMessage('hb', () => {});
     room.onMessage('phase', (m: PhasePayload) => this.rememberPhase(m));
-    room.onMessage('noise', (m: NoisePayload) => {
-      if (m && typeof m.id === 'string' && Number.isFinite(m.x) && Number.isFinite(m.y)) this.noiseEv.emit(m);
+    room.onMessage('noise', (m: HeardNoise) => {
+      if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
+      if (isFootstepNoise(m)) {
+        this.noiseEv.emit(m);
+        return;
+      }
+      if (typeof (m as NoisePayload).id === 'string' && typeof (m as NoisePayload).level === 'string') this.noiseEv.emit(m);
     });
     room.onMessage('held', (m: { x: number; y: number; f: number }) => {
       if (m && Number.isFinite(m.x) && Number.isFinite(m.y)) this.heldEv.emit(m);
@@ -504,7 +509,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   onMinigameReveal(cb: (m: { index: number; face: number }) => void): () => void { return this.revealEv.on(cb); }
   onPhase(cb: (view: PhasePayload, at: number) => void): () => void { return this.phaseEv.on(cb); }
   phase(): { view: PhasePayload; at: number } | null { return this.phaseState; }
-  onNoise(cb: (n: NoisePayload) => void): () => void { return this.noiseEv.on(cb); }
+  onNoise(cb: (n: HeardNoise) => void): () => void { return this.noiseEv.on(cb); }
   onHeld(cb: (p: { x: number; y: number; f: number }) => void): () => void { return this.heldEv.on(cb); }
   onHideRejected(cb: (error: string) => void): () => void { return this.hideRejectedEv.on(cb); }
 

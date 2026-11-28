@@ -19,9 +19,12 @@ import {
 import { displayNickname } from '../../client/src/home/settings';
 import { randomBytes, randomInt } from 'node:crypto';
 import {
-  decidePace, freshPace, paceSpeed, paceViewAt, type PaceClock, type PaceError,
+  decidePace, freshPace, paceSpeed, paceViewAt, type PaceClock, type PaceError, type PaceMode,
 } from '../../client/src/logic/pace';
-import type { PaceView } from '../../client/src/net/protocol';
+import {
+  footstepInterval, footstepKind, hearsFootstep, jitterFootstep, type FootstepKind,
+} from '../../client/src/logic/footsteps';
+import type { FootstepPayload, PaceView } from '../../client/src/net/protocol';
 import { ItemRound, RoundPublic, createServerRoundFrom, hidingSpotList } from '../../client/src/logic/itemRound';
 import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type WorldItem } from '../../client/src/logic/items';
 import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/bedroomHide';
@@ -89,6 +92,10 @@ export interface DrawerNoiseEvent {
   x: number;
   y: number;
   level: Exclude<DrawerNoise, 'off'>;
+  to: string[];
+}
+/** A footstep pulse for the Phantoms in `to`. The wire copy omits `to` and any player id. */
+export interface FootstepEvent extends FootstepPayload {
   to: string[];
 }
 
@@ -199,6 +206,9 @@ export class HouseLogic {
   private placeOnReturn = new Set<string>();
   /** Sneak / sprint clock per player id. Walk when missing. */
   private paces = new Map<string, PaceClock>();
+  /** Server time of each player's last footstep pulse. */
+  private lastFootstepAt = new Map<string, number>();
+  private pendingFootsteps: FootstepEvent[] = [];
   /** Movement corrections (speed sanity) since start, for logs / tests. */
   corrections = 0;
   /** Items + chosen mini-game, created when the host starts. */
@@ -268,6 +278,7 @@ export class HouseLogic {
     this.interestSig.delete(id);
     this.interestIds.delete(id);
     this.paces.delete(id);
+    this.lastFootstepAt.delete(id);
     if (this.lobby?.state.players.some((p) => p.id === id)) this.lobby.leave(id);
     this.capPhantoms();
     this.endHidingIfNoPhantomLeft();
@@ -331,7 +342,9 @@ export class HouseLogic {
     if (s) {
       this.bySession.delete(s); this.away.delete(s); this.poses.delete(target);
       this.placeOnReturn.delete(target); this.roles.delete(target);
-      this.interestSig.delete(target); this.interestIds.delete(target); this.paces.delete(target);
+      this.interestSig.delete(target); this.interestIds.delete(target);
+      this.paces.delete(target);
+      this.lastFootstepAt.delete(target);
     }
     return { ok: true, session: s };
   }
@@ -813,6 +826,7 @@ export class HouseLogic {
         this.corrections++;
       }
       this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
+      this.noteFootstep(id, prev.pose, p, this.settledPace(id, now).mode, now);
       return p;
     }
     const dx = p.x - prev.pose.x, dy = p.y - prev.pose.y;
@@ -854,7 +868,35 @@ export class HouseLogic {
     const spentMs = pxPerMs > 0 ? moved / pxPerMs : budgetMs;
     const creditMs = Math.max(0, budgetMs - spentMs);
     this.poses.set(id, { pose: p, at: now, dirty: true, creditMs });
+    this.noteFootstep(id, prev.pose, p, pace.mode, now);
     return p;
+  }
+
+  /**
+   * A player who is actually walking or sprinting plants a pulse on a timer.
+   * Sneak, standing still, and the Phantom plant nothing. Hearing uses the true
+   * point; the coordinates queued for phones are jittered and carry no player id.
+   */
+  private noteFootstep(id: string, from: Pose, to: Pose, mode: PaceMode, now: number): void {
+    if ((this.roles.get(id) ?? 'player') !== 'player') return;
+    const moving = to.m === 1 && Math.hypot(to.x - from.x, to.y - from.y) > 0.5;
+    const kind: FootstepKind | null = footstepKind(mode, moving);
+    if (!kind) return;
+    const last = this.lastFootstepAt.get(id);
+    if (last != null && now - last < footstepInterval(kind)) return;
+    this.lastFootstepAt.set(id, now);
+    const floor = normaliseFloor(to.f);
+    const hearers: string[] = [];
+    for (const [pid, role] of this.roles) {
+      if (role !== 'phantom') continue;
+      const pose = this.poses.get(pid)?.pose;
+      if (!pose || normaliseFloor(pose.f) !== floor) continue;
+      if (!hearsFootstep(pose.x - to.x, pose.y - to.y, kind)) continue;
+      hearers.push(pid);
+    }
+    if (!hearers.length) return;
+    const at = jitterFootstep(to.x, to.y, this.rng);
+    this.pendingFootsteps.push({ x: at.x, y: at.y, floor, kind, to: hearers });
   }
 
   /**
@@ -886,6 +928,13 @@ export class HouseLogic {
     const n = this.pendingNoise;
     this.pendingNoise = null;
     return n;
+  }
+
+  /** Footstep pulses since the last take. Each `to` list is Phantom ids on that floor, inside range. */
+  takeFootsteps(): FootstepEvent[] {
+    const out = this.pendingFootsteps;
+    this.pendingFootsteps = [];
+    return out;
   }
 
   hasRoomKey(playerId: string): boolean {

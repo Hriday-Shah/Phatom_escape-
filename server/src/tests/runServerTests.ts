@@ -5,6 +5,7 @@ import { formatPhaseClock, phaseRemainingMs, pickPhantoms, rippleFor } from '../
 import { DEFAULT_SETTINGS, MAX_PLAYERS, maxPhantoms, PLAYER_COLOURS, SETTING_LIMITS } from '../../../client/src/lobby/lobby';
 import { PLAYER_SPEED } from '../../../client/src/config/physicsConfig';
 import { paceSpeed } from '../../../client/src/logic/pace';
+import { FOOTSTEP_JITTER_PX, SPRINT_RANGE, WALK_PULSE_MS, WALK_RANGE, footstepRipple } from '../../../client/src/logic/footsteps';
 import { originAllowed, parseOrigins } from '../origins';
 import { randomBytes } from 'node:crypto';
 import { MIN_WIN_MS, createRound, createServerRoundFrom, hidingSpotList } from '../../../client/src/logic/itemRound';
@@ -1958,6 +1959,91 @@ test('stairs: holding up after climbing never bounces the phone back down', () =
   assert.equal(pose.f, FLOOR_UPPER, 'climbed');
   assert.equal(ups, 1, 'exactly one floor change');
   assert.ok(Math.abs(pose.y - STAIR_LAND_UPPER.y) <= 2, 'stayed on the landing against the north wall');
+});
+
+function chasePair(now = 1_000): { h: HouseLogic; player: string; phantom: string } {
+  const h = room(2);
+  h.updateSettings('s0', { patch: { searchMinutes: 1, chaseMinutes: 5, phantoms: 1 } });
+  h.start('s0', 0);
+  enterSearch(h, now);
+  h.advance(now + 60_000);
+  assert.equal(h.roundView()!.phase, 'chase');
+  return { h, player: sessionRole(h, 'player'), phantom: sessionRole(h, 'phantom') };
+}
+
+function place(h: HouseLogic, session: string, x: number, y: number, f: number, now: number): void {
+  h.setPoseForTest(session, { x, y, d: 0, m: 0, f }, now);
+}
+
+test('footsteps reach a Phantom by pace and distance, and never name the walker', () => {
+  const from = clearEast(80);
+  const t0 = 2_000;
+  const near = chasePair(t0);
+  const playerId = near.h.playerId(near.player)!;
+  const phantomId = near.h.playerId(near.phantom)!;
+  place(near.h, near.player, from.x, from.y, FLOOR_GROUND, t0);
+  place(near.h, near.phantom, from.x + 80, from.y, FLOOR_GROUND, t0);
+  const walked = near.h.move(near.player, { x: from.x + 4, y: from.y, d: 2, m: 1, f: 0 }, t0 + 200)!;
+  const heard = near.h.takeFootsteps();
+  assert.equal(heard.length, 1);
+  assert.equal(heard[0]!.kind, 'walk');
+  assert.equal(heard[0]!.floor, FLOOR_GROUND);
+  assert.deepEqual(heard[0]!.to, [phantomId]);
+  assert.equal(heard[0]!.to.includes(playerId), false);
+  assert.ok(Math.hypot((from.x + 80) - walked.x, from.y - walked.y) <= WALK_RANGE);
+  assert.ok(Math.abs(heard[0]!.x - walked.x) <= FOOTSTEP_JITTER_PX);
+  assert.ok(Math.abs(heard[0]!.y - walked.y) <= FOOTSTEP_JITTER_PX);
+  const wire = { x: heard[0]!.x, y: heard[0]!.y, floor: heard[0]!.floor, kind: heard[0]!.kind };
+  assert.equal(Object.hasOwn(wire, 'id'), false);
+  assert.equal(JSON.stringify(wire).includes(playerId), false);
+  assert.equal(near.h.move(near.player, { x: walked.x + 4, y: walked.y, d: 2, m: 1, f: 0 }, t0 + 300) && near.h.takeFootsteps().length, 0, 'walk pulses wait 400 ms');
+  const later = near.h.move(near.player, { x: walked.x + 8, y: walked.y, d: 2, m: 1, f: 0 }, t0 + 200 + WALK_PULSE_MS)!;
+  assert.equal(near.h.takeFootsteps().length, 1, 'the next walk pulse is due');
+  assert.ok(later);
+
+  const far = chasePair(t0);
+  place(far.h, far.player, from.x, from.y, FLOOR_GROUND, t0);
+  place(far.h, far.phantom, from.x + WALK_RANGE + 40, from.y, FLOOR_GROUND, t0);
+  far.h.move(far.player, { x: from.x + 4, y: from.y, d: 2, m: 1, f: 0 }, t0 + 200);
+  assert.equal(far.h.takeFootsteps().length, 0, 'a walk is silent outside walkRange');
+
+  const sprint = chasePair(t0);
+  assert.equal(sprint.h.requestPace(sprint.player, { mode: 'sprint' }, t0).ok, true);
+  place(sprint.h, sprint.player, from.x, from.y, FLOOR_GROUND, t0);
+  place(sprint.h, sprint.phantom, from.x + WALK_RANGE + 40, from.y, FLOOR_GROUND, t0);
+  const sprinted = sprint.h.move(sprint.player, { x: from.x + 4, y: from.y, d: 2, m: 1, f: 0 }, t0 + 200)!;
+  const sprintHeard = sprint.h.takeFootsteps();
+  assert.equal(sprintHeard.length, 1);
+  assert.equal(sprintHeard[0]!.kind, 'sprint');
+  assert.ok(Math.hypot(sprinted.x - (from.x + WALK_RANGE + 40), sprinted.y - from.y) > WALK_RANGE);
+  assert.ok(Math.hypot(sprinted.x - (from.x + WALK_RANGE + 40), sprinted.y - from.y) <= SPRINT_RANGE);
+  assert.ok(footstepRipple('sprint').radius === footstepRipple('walk').radius * 2);
+  assert.ok(footstepRipple('sprint').alpha > footstepRipple('walk').alpha);
+  assert.ok(footstepRipple('sprint').ms > footstepRipple('walk').ms);
+
+  const quiet = chasePair(t0);
+  assert.equal(quiet.h.requestPace(quiet.player, { mode: 'sneak' }, t0).ok, true);
+  place(quiet.h, quiet.player, from.x, from.y, FLOOR_GROUND, t0);
+  place(quiet.h, quiet.phantom, from.x + 40, from.y, FLOOR_GROUND, t0);
+  quiet.h.move(quiet.player, { x: from.x + 4, y: from.y, d: 2, m: 1, f: 0 }, t0 + 200);
+  assert.equal(quiet.h.takeFootsteps().length, 0, 'sneak plants no ripple');
+  const idle = chasePair(t0);
+  place(idle.h, idle.player, from.x, from.y, FLOOR_GROUND, t0);
+  place(idle.h, idle.phantom, from.x + 40, from.y, FLOOR_GROUND, t0);
+  idle.h.move(idle.player, { x: from.x + 4, y: from.y, d: 2, m: 0, f: 0 }, t0 + 200);
+  assert.equal(idle.h.takeFootsteps().length, 0, 'standing still plants no ripple');
+
+  const upstairs = chasePair(t0);
+  place(upstairs.h, upstairs.player, from.x, from.y, FLOOR_GROUND, t0);
+  place(upstairs.h, upstairs.phantom, from.x + 40, from.y, FLOOR_UPPER, t0);
+  upstairs.h.move(upstairs.player, { x: from.x + 4, y: from.y, d: 2, m: 1, f: 0 }, t0 + 200);
+  assert.equal(upstairs.h.takeFootsteps().length, 0, 'another floor hears nothing');
+
+  const self = chasePair(t0);
+  place(self.h, self.phantom, from.x, from.y, FLOOR_GROUND, t0);
+  const phantomStep = self.h.move(self.phantom, { x: from.x + 4, y: from.y, d: 2, m: 1, f: 0 }, t0 + 200);
+  assert.ok(phantomStep);
+  assert.equal(self.h.takeFootsteps().length, 0, 'the Phantom does not plant footsteps');
 });
 
 console.log(`\n✅ ${n} server tests passed`);

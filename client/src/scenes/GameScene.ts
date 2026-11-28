@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, hoodieTint, PLAYER_COLOURS, type LobbySettings } from
 import { HidingSpotManager } from '../objects/HidingSpotManager';
 import { NetSync } from '../net/NetSync';
 import type { GameLink } from '../net/ColyseusLobbyService';
-import type { NoisePayload, PhasePayload } from '../net/protocol';
+import { isFootstepNoise, type HeardNoise, type PhasePayload } from '../net/protocol';
 import { canMove, canOpenSpot, canSeeInside, formatPhaseClock, isWaiting, PHASE_LABEL, phaseRemainingMs, type RoundPhase, type RoundRole } from '../logic/roundPhase';
 import { BEARING_SECTORS } from '../logic/interest';
 import { facingAngle, type MinimapFrame } from '../logic/minimap';
@@ -29,7 +29,7 @@ import {
 } from '../ui/phantomHud';
 import { BEDROOM_DOOR_MESSAGE, nearBedroomDoor } from '../logic/doorAccess';
 import type { EscapeCode } from '../logic/escapeCode';
-import { spawnNoiseRipple } from '../objects/NoiseRipple';
+import { spawnFootstepRipple, spawnNoiseRipple } from '../objects/NoiseRipple';
 import { Furniture, houseLayout } from '../data/houseLayout';
 import { createComposedWalls } from '../utils/wallRenderer';
 import { wallBodyRects, isDoorLocked } from '../data/colliders';
@@ -542,8 +542,13 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private onDrawerNoise(noise: NoisePayload): void {
+  private onDrawerNoise(noise: HeardNoise): void {
     if (this.roundRole !== 'phantom') return;
+    if (isFootstepNoise(noise)) {
+      if (!this.player || this.player.getFloor() !== noise.floor) return;
+      spawnFootstepRipple(this, noise);
+      return;
+    }
     spawnNoiseRipple(this, noise);
   }
 
