@@ -1607,6 +1607,25 @@ function chaseOf(players = 4, phantoms = 1): HouseLogic {
   return h;
 }
 
+test('interest: a player never receives a Phantom pose during search', () => {
+  const h = room(4, () => 0);
+  h.updateSettings('s0', { patch: { hidingMinutes: 1, searchMinutes: 1, chaseMinutes: 5, phantoms: 1 } });
+  assert.equal(h.start('s0', 0).ok, true);
+  enterSearch(h, 60_000);
+  assert.equal(h.roundView()!.phase, 'search');
+  const viewer = h.playerId('s1')!;
+  const phantom = h.playerId('s0')!;
+  assert.equal(h.roleOf(viewer), 'player');
+  assert.equal(h.roleOf(phantom), 'phantom');
+  // Close enough for dim radius, and facing her with the light on — still nothing in search.
+  h.setPoseForTest('s1', { x: 400, y: 400, d: 2, m: 0, f: 0, l: 1, a: 0 });
+  h.setPoseForTest('s0', { x: 408.5, y: 401.5, d: 0, m: 0, f: 0 });
+  assert.equal(h.canSeeActor(viewer, phantom), false, 'search does not share a close Phantom');
+  const snap = h.posesFor(viewer);
+  assert.equal(snap.some((row) => row[0] === phantom), false, 'the snapshot has no Phantom pose');
+  assert.equal(messageLeaksPoint(snap, 408.5, 401.5), false, 'search must not carry the Phantom x,y');
+});
+
 test('interest: a player snapshot includes a close Phantom and a lit teammate, not another floor', () => {
   const h = chaseOf(4, 1);
   assert.equal(h.roleOf(h.playerId('s0')!), 'phantom');

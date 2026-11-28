@@ -47,6 +47,7 @@ export function runInterestTest(): void {
   assert.ok(visible.some((row) => row[0] === 'ph'), 'a close Phantom is in the snapshot');
   assert.equal(visible.some((row) => row[0] === 'up'), false, 'a cross-floor pose is omitted');
   assert.equal(posesForViewer(me, [me, phantomFar], 'chase').some((row) => row[0] === 'ph'), false, 'a far Phantom is omitted');
+  assert.equal(posesForViewer(me, actors, 'search').some((row) => row[0] === 'ph'), false, 'search never includes a Phantom pose');
 
   const bearings = teammateBearings(me, actors, 'chase');
   assert.ok(bearings.some((row) => row[0] === 'mate'));
@@ -160,7 +161,8 @@ export function runInterestTest(): void {
   const conePh: InterestActor = { id: 'ph', role: 'phantom', x: 200, y: 0, f: 0, l: 0 };
   const behindPh: InterestActor = { id: 'ph', role: 'phantom', x: -200, y: 0, f: 0, l: 0 };
   assert.equal(mayShareExactPose(hunter, closePh, 'chase'), true, 'Phantom inside the 72px dim radius is seen');
-  assert.equal(mayShareExactPose(hunter, closePh, 'search'), true, 'the same rule holds in search');
+  assert.equal(mayShareExactPose(hunter, closePh, 'search'), false, 'search never shares a Phantom pose');
+  assert.equal(mayShareExactPose(hunter, conePh, 'search'), false, 'a lit cone in search still sends nothing');
   assert.ok(Math.hypot(closePh.x - hunter.x, closePh.y - hunter.y) < PLAYER_DIM_RADIUS);
   assert.equal(mayShareExactPose(hunter, conePh, 'chase'), true, 'Phantom in the lit cone with LOS is seen');
   assert.equal(mayShareExactPose({ ...hunter, l: 0 }, conePh, 'chase'), false, 'flashlight off: not in dim radius, not seen');
@@ -168,7 +170,7 @@ export function runInterestTest(): void {
   assert.equal(mayShareExactPose(hunter, { ...conePh, f: 1 }, 'chase'), false, 'cross-floor Phantom is omitted');
   assert.equal(mayShareExactPose(hunter, conePh, 'chase', () => false), false, 'a wall hides a cone but not dim-radius sight');
   assert.equal(mayShareExactPose(hunter, closePh, 'hiding'), false, 'waiting players get no Phantom pose');
-  assert.equal(mayShareExactPose(hunter, conePh, 'ended'), false, 'only search and chase share a Phantom pose');
+  assert.equal(mayShareExactPose(hunter, conePh, 'ended'), false, 'only chase shares a Phantom pose');
   assert.equal(facingAngle({ x: 1, y: 0 }), 0);
   assert.equal(facingAngle({ x: 0, y: 0 }), null);
 
