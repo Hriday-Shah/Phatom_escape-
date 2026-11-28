@@ -60,6 +60,15 @@ export interface PhasePayload {
   code?: [string, string, string, string];
 }
 
+/** Server answer to a sneak or sprint request. Times are server epoch milliseconds. */
+export interface PaceView {
+  mode: 'walk' | 'sneak' | 'sprint';
+  until: number;
+  sneakReadyAt: number;
+  sprintReadyAt: number;
+  serverNow: number;
+}
+
 /** Drawer opened in search or chase. Phones that are not Phantoms never receive this. */
 export interface NoisePayload {
   id: string;

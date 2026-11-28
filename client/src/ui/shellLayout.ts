@@ -6,7 +6,7 @@
  */
 export interface Box { x: number; y: number; w: number; h: number; }
 export interface Insets { top: number; right: number; bottom: number; left: number; }
-export type ButtonId = 'shoot' | 'interact' | 'drop' | 'sneak';
+export type ButtonId = 'shoot' | 'interact' | 'drop' | 'sneak' | 'sprint';
 
 export interface ShellLayout {
   /** CSS px per art px: k / dpr (may be fractional at fractional DPRs, e.g. 6 / 2.625). */
@@ -97,7 +97,8 @@ function layoutAt(width: number, height: number, insets: Insets, dpr: number, k:
   const W = R(width * dpr), H = R(height * dpr);
   const L = R(insets.left * dpr), T = R(insets.top * dpr), Rt = W - R(insets.right * dpr), B = H - R(insets.bottom * dpr);
   const clusterW = (A.colPitch + A.socket) * s; // 58*s
-  const clusterH = 2 * A.rowPitch * s; // 72*s
+  // Three rows: sprint centred above the original 2×2 (drop, shoot, sneak, use).
+  const clusterH = 3 * A.rowPitch * s; // 108*s
   const well = A.well * s;
 
   let clusterX: number, clusterY: number, wellBox: Box, logo: Box, led: Box, grille: Box, bezel: Box;
@@ -120,12 +121,20 @@ function layoutAt(width: number, height: number, insets: Insets, dpr: number, k:
     const cy = R(T + (B - T) * 0.58);
     clusterX = Rt - m - clusterW;
     clusterY = R(cy - clusterH / 2);
+    // A third row can hang past a short landscape safe area (notch + home bar).
+    // Shift the cluster up so the buttons stay inside it; the joystick well stays put.
+    if (clusterY + clusterH > B) clusterY = B - clusterH;
+    if (clusterY < T) clusterY = T;
     wellBox = { x: R(L + wing / 2 - well / 2), y: R(cy - well / 2), w: well, h: well };
     const lw = A.logo.w * s, lh = A.logo.h * s;
     logo = compact ? { x: 0, y: 0, w: 0, h: 0 } : { x: R(L + wing / 2 - lw / 2), y: T + m, w: lw, h: lh };
     led = { x: R(Rt - wing / 2 - (A.led * s) / 2), y: T + m + 2 * s, w: A.led * s, h: A.led * s };
     const gw = A.grille.w * s, gh = A.grille.h * s;
     grille = { x: R(L + wing / 2 - gw / 2), y: B - m - gh, w: gw, h: gh };
+    const clusterBox = { x: clusterX, y: clusterY, w: clusterW, h: clusterH };
+    const hits = (a: Box) => a.w > 0 && a.x < clusterBox.x + clusterBox.w && clusterBox.x < a.x + a.w
+      && a.y < clusterBox.y + clusterBox.h && clusterBox.y < a.y + a.h;
+    if (hits(led)) led = { x: 0, y: 0, w: 0, h: 0 };
   }
 
   const b = A.bezelBorder * s;
@@ -141,12 +150,14 @@ function layoutAt(width: number, height: number, insets: Insets, dpr: number, k:
     };
   };
   const c = (b: Box): Box => ({ x: b.x / dpr, y: b.y / dpr, w: b.w / dpr, h: b.h / dpr });
-  const btns = { drop: at(0, 0), shoot: at(1, 0), sneak: at(0, 1), interact: at(1, 1) };
+  // Sprint sits in the middle of the top row. The original four keep their places
+  // in the two rows below (drop top-left, shoot top-right, sneak bottom-left, use bottom-right).
+  const btns = { sprint: at(0.5, 0), drop: at(0, 1), shoot: at(1, 1), sneak: at(0, 2), interact: at(1, 2) };
   return {
     s: k / dpr, k, dpr, compact, portrait,
     body: { x: 0, y: 0, w: width, h: height },
     bezel: c(bezel), screen: c(screen), well: c(wellBox), knobTravel: (A.knobTravel * s) / dpr,
-    // Order (README): Shoot top-right, Use bottom-right, Drop top-left, Sneak bottom-left.
+    // Order: Sprint centred above; Shoot top-right, Use bottom-right, Drop top-left, Sneak bottom-left.
     buttons: Object.fromEntries(Object.entries(btns).map(([id, b]) => [id, {
       socket: c(b.socket), button: c(b.button), labelX: b.labelX / dpr, labelY: b.labelY / dpr,
     }])) as ShellLayout['buttons'],

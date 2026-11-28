@@ -8,14 +8,17 @@
  * nickname is cleaned with the client's `displayNickname` (home/settings.ts).
  */
 import {
-  ColourId, DrawerNoise, LobbyPlayer, LobbyResult, LobbyRoom, LobbySettings, MAX_PLAYERS, PLAYER_COLOURS, maxPhantoms, validSettings,
+  ColourId, DEFAULT_SETTINGS, DrawerNoise, LobbyPlayer, LobbyResult, LobbyRoom, LobbySettings, MAX_PLAYERS, PLAYER_COLOURS, maxPhantoms, validSettings,
 } from '../../client/src/lobby/lobby';
 import {
   RoundPhase, RoundRole, canMove, canOpenSpot, canSeeInside, isWaiting, minutesToMs, pickPhantoms,
 } from '../../client/src/logic/roundPhase';
 import { displayNickname } from '../../client/src/home/settings';
 import { randomBytes, randomInt } from 'node:crypto';
-import { PLAYER_SPEED } from '../../client/src/config/physicsConfig';
+import {
+  decidePace, freshPace, paceSpeed, paceViewAt, type PaceClock, type PaceError,
+} from '../../client/src/logic/pace';
+import type { PaceView } from '../../client/src/net/protocol';
 import { ItemRound, RoundPublic, createServerRoundFrom, hidingSpotList } from '../../client/src/logic/itemRound';
 import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type WorldItem } from '../../client/src/logic/items';
 import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/bedroomHide';
@@ -133,6 +136,9 @@ export const parse = {
     return m.patch as Partial<LobbySettings>; // values are checked / clamped by validSettings
   },
   kick(m: unknown): string | null { return isObj(m) && typeof m.id === 'string' && m.id.length <= 16 ? m.id : null; },
+  pace(m: unknown): 'sneak' | 'sprint' | null {
+    return isObj(m) && (m.mode === 'sneak' || m.mode === 'sprint') ? m.mode : null;
+  },
   pos(m: unknown): Pose | null {
     if (!isObj(m) || !finite(m.x) || !finite(m.y)) return null;
     if (Math.abs(m.x) > WORLD_LIMIT || Math.abs(m.y) > WORLD_LIMIT) return null;
@@ -169,6 +175,8 @@ export class HouseLogic {
    * so everyone else watches a crawl across the house.
    */
   private placeOnReturn = new Set<string>();
+  /** Sneak / sprint clock per player id. Walk when missing. */
+  private paces = new Map<string, PaceClock>();
   /** Movement corrections (speed sanity) since start, for logs / tests. */
   corrections = 0;
   /** Items + chosen mini-game, created when the host starts. */
@@ -232,6 +240,7 @@ export class HouseLogic {
     this.poses.delete(id);
     this.placeOnReturn.delete(id);
     this.roles.delete(id);
+    this.paces.delete(id);
     if (this.lobby?.state.players.some((p) => p.id === id)) this.lobby.leave(id);
     this.capPhantoms();
     this.endHidingIfNoPhantomLeft();
@@ -292,7 +301,7 @@ export class HouseLogic {
     const r = this.act(session, (l, id) => l.kick(id, target));
     if (!r.ok) return r;
     const s = this.sessionOf(target);
-    if (s) { this.bySession.delete(s); this.away.delete(s); this.poses.delete(target); this.placeOnReturn.delete(target); this.roles.delete(target); }
+    if (s) { this.bySession.delete(s); this.away.delete(s); this.poses.delete(target); this.placeOnReturn.delete(target); this.roles.delete(target); this.paces.delete(target); }
     return { ok: true, session: s };
   }
   start(session: string, now = Date.now()): LobbyResult {
@@ -599,6 +608,49 @@ export class HouseLogic {
   }
 
 
+  private paceTuning() {
+    const s = this.lobby?.state.settings ?? DEFAULT_SETTINGS;
+    return {
+      sneakSeconds: s.sneakSeconds,
+      sneakCooldownSeconds: s.sneakCooldownSeconds,
+      sprintSeconds: s.sprintSeconds,
+      sprintCooldownSeconds: s.sprintCooldownSeconds,
+    };
+  }
+
+  private settledPace(id: string, now: number): PaceClock {
+    const next = paceViewAt(this.paces.get(id) ?? freshPace(), now);
+    this.paces.set(id, next);
+    return next;
+  }
+
+  /**
+   * Start sneak or sprint. Rejected for the Phantom, while the other mode is on,
+   * during that mode's cooldown, and whenever this phase does not let them walk.
+   * The returned clock is what the phone should show.
+   */
+  requestPace(session: string, msg: unknown, now = Date.now()): { ok: true; view: PaceView; error?: undefined } | { ok: false; error: PaceError; view?: PaceView } {
+    const id = this.bySession.get(session);
+    const mode = parse.pace(msg);
+    if (!id || !mode) return { ok: false, error: 'bad-mode' };
+    if (!this.started) return { ok: false, error: 'not-allowed' };
+    this.advance(now);
+    const role = this.roles.get(id) ?? 'player';
+    const canWalk = canMove(role, this.round?.phase ?? 'ended');
+    const decided = decidePace(this.paces.get(id) ?? freshPace(), mode, now, this.paceTuning(), { role, canMove: canWalk });
+    this.paces.set(id, decided.clock);
+    const view: PaceView = { ...decided.clock, serverNow: now };
+    if (!decided.ok) return { ok: false, error: decided.error, view };
+    return { ok: true, view };
+  }
+
+  /** Current pace after expiry, for tests. */
+  paceForTest(session: string, now = Date.now()): PaceClock | null {
+    const id = this.bySession.get(session);
+    if (!id) return null;
+    return this.settledPace(id, now);
+  }
+
   /**
    * In-game movement. Official spawns are set at start(). Later poses are speed-clamped
    * and then slid against the same walls, furniture, hiding spots and locked doors the
@@ -639,7 +691,9 @@ export class HouseLogic {
     const elapsed = Math.max(0, now - prev.at);
     const wall = Math.min(MAX_ELAPSED_MS, elapsed);
     const budgetMs = wall > 0 ? wall : Math.min(MAX_ELAPSED_MS, prev.creditMs);
-    const max = (PLAYER_SPEED * budgetMs / 1000) * SPEED_SLACK + SPEED_JITTER_PX;
+    const pace = this.settledPace(id, now);
+    const speed = paceSpeed(pace.mode);
+    const max = (speed * budgetMs / 1000) * SPEED_SLACK + SPEED_JITTER_PX;
     const intentX = p.x;
     const intentY = p.y;
     const jump = resolveStairAfterMove(
@@ -695,7 +749,7 @@ export class HouseLogic {
       this.corrections++;
     }
     const moved = Math.hypot(p.x - prev.pose.x, p.y - prev.pose.y);
-    const pxPerMs = (PLAYER_SPEED * SPEED_SLACK) / 1000;
+    const pxPerMs = (speed * SPEED_SLACK) / 1000;
     const spentMs = pxPerMs > 0 ? moved / pxPerMs : budgetMs;
     const creditMs = Math.max(0, budgetMs - spentMs);
     this.poses.set(id, { pose: p, at: now, dirty: true, creditMs });

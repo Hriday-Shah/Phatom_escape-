@@ -20,6 +20,7 @@ import { runRoundPhaseTest } from './roundPhaseTest';
 import { runBedroomRulesTest } from './bedroomRulesTest';
 import { runPhantomHudTest } from './phantomHudTest';
 import { runHidePlacementTest } from './hidePlacementTest';
+import { runPaceTest } from './paceTest';
 
 console.log('Running tests...\n');
 
@@ -42,6 +43,7 @@ try {
   runBedroomRulesTest();
   runPhantomHudTest();
   runHidePlacementTest();
+  runPaceTest();
   console.log('\n✅ All tests passed!');
   process.exit(0);
 } catch (error) {

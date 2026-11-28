@@ -5,6 +5,7 @@
  * Protocol (JSON messages, no Colyseus schema state):
  *   client -> server: colour {colour} | ready {ready} | settings {patch} | kick {id} | start {}
  *                     | pos {x, y, d, m, f} | spot {id, open}   (any hiding / search spot)
+ *                     | pace {mode:'sneak'|'sprint'}
  *                     | itemPickup {id} | itemDrop {x, y, spotId}
  *                     | minigameStart {} | minigameWin {log} | minigameClose {} | minigameInput {index}
  *   server -> client: welcome {selfId} | lobby PublicLobby | rejected {action, error}
@@ -17,6 +18,7 @@
  *                     | phase {phase, endsAt, serverNow, roles, result?, entries?}
  *                     | noise {id, x, y, level} (Phantom phones only, search/chase, drawer noise not off)
  *                     | held {x, y, f} (this phone may not walk in this phase; stand here)
+ *                     | pace {mode, until, sneakReadyAt, sprintReadyAt, serverNow}
  *
  * Drops: a client that disconnects without leaving keeps its seat for RECONNECT_SECONDS
  * (Colyseus allowReconnection; shown as `away`); a deliberate leave removes it at once.
@@ -92,6 +94,12 @@ export class HouseRoom extends Room {
       return r;
     });
 
+    this.onMessage('pace', (client, msg) => {
+      if (!this.allow(client, 'act')) return;
+      const r = this.logic.requestPace(client.sessionId, msg, Date.now());
+      if (r.ok) client.send('pace', r.view);
+      else client.send('rejected', { action: 'pace', error: r.error, ...(r.view ?? {}) });
+    });
     this.onMessage('pos', (client, msg) => {
       if (!this.allow(client, 'pos')) {
         this.pendingPos.set(client.sessionId, msg);

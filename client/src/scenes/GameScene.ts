@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
 import { Player } from '../objects/Player';
-import { hoodieTint } from '../lobby/lobby';
+import { DEFAULT_SETTINGS, hoodieTint, type LobbySettings } from '../lobby/lobby';
 import { HidingSpotManager } from '../objects/HidingSpotManager';
 import { NetSync } from '../net/NetSync';
 import type { GameLink } from '../net/ColyseusLobbyService';
 import type { NoisePayload, PhasePayload } from '../net/protocol';
 import { canMove, canOpenSpot, canSeeInside, formatPhaseClock, isWaiting, PHASE_LABEL, phaseRemainingMs, type RoundPhase, type RoundRole } from '../logic/roundPhase';
+import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../logic/pace';
 import { canPassBedroomDoor } from '../logic/doorAccess';
 import { scaledLightRadius } from '../config/lightConfig';
 import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
@@ -57,6 +58,7 @@ export class GameScene extends Phaser.Scene {
   private interactKey!: Phaser.Input.Keyboard.Key;
   private searchKey!: Phaser.Input.Keyboard.Key;
   private dropKey!: Phaser.Input.Keyboard.Key;
+  private pace!: PaceTracker;
   private wallGroup!: Phaser.Physics.Arcade.StaticGroup;
   private doorGroup!: Phaser.Physics.Arcade.StaticGroup;
   private bedroomDoorBodies: Phaser.GameObjects.Rectangle[] = [];
@@ -111,6 +113,7 @@ export class GameScene extends Phaser.Scene {
     // Hoodie colour from the lobby (registry 'colour'); no lobby -> the default cyan.
     this.player = new Player(this, spawnPoint.x, spawnPoint.y, hoodieTint(this.registry.get('colour')));
     this.player.onFloorChanged((f) => this.applyHouseFloor(f));
+    this.pace = new PaceTracker(paceTuning(this.registry.get('lobbySettings')));
 
     // Runtime guard for QA N1: the body must be a 32px circle centred on the sprite.
     const expected = PLAYER_BODY_RADIUS * 2;
@@ -181,6 +184,7 @@ export class GameScene extends Phaser.Scene {
       this.phaseUnsubs.push(net.onHideRejected((err) => {
         updateHideMenu(this.items?.worldItems() ?? [], hidePlacementErrorMessage(err));
       }));
+      this.phaseUnsubs.push(net.onPace((view) => this.pace.applyServer(view, performance.now())));
       const stored = net.phase();
       if (stored) apply(stored.view, stored.at);
       else this.setWaiting(true);
@@ -197,9 +201,11 @@ export class GameScene extends Phaser.Scene {
     // Handle screen resize
     this.scale.on('resize', this.onResize, this);
 
-    // Handle interact (USE) and drop
+    // Handle interact (USE), drop, sneak, and sprint
     this.events.on('interact', this.onInteract, this);
     this.events.on('drop', this.onDrop, this);
+    this.events.on('sneak', this.onSneak, this);
+    this.events.on('sprint', this.onSprint, this);
 
     // Items / mini-game (after UIScene exists so the slot and overlay can be placed).
     this.items = new ItemDirector(this as any);
@@ -815,6 +821,47 @@ export class GameScene extends Phaser.Scene {
     this.items?.onDrop();
   }
 
+  private onSneak(): void { this.askPace('sneak'); }
+  private onSprint(): void { this.askPace('sprint'); }
+
+  /** Players only, and only while this phase lets them walk. Offline has no role and may use both. */
+  private paceAllowed(): boolean {
+    if (this.roundRole === 'phantom') return false;
+    if (this.roundRole && this.roundPhaseName && !canMove(this.roundRole, this.roundPhaseName)) return false;
+    return true;
+  }
+
+  private askPace(mode: 'sneak' | 'sprint'): void {
+    if (this.items?.open || !this.paceAllowed()) return;
+    const now = performance.now();
+    const view = this.pace.view(now);
+    if (paceButtonFace(view, mode, this.pace.now(now)) !== 'ready') return;
+    const net = this.registry.get('net') as GameLink | null | undefined;
+    if (net) { net.sendPace(mode); return; }
+    this.pace.localRequest(mode, Date.now(), { role: 'player', canMove: true });
+  }
+
+  /** Apply the current sneak / sprint to the body and the two buttons. */
+  private syncPace(): void {
+    const ui = this.uiScene as { setPaceButtons?: (sneak: 'ready' | 'on' | 'wait', sprint: 'ready' | 'on' | 'wait', phantom: boolean) => void } | undefined;
+    if (this.roundRole === 'phantom') {
+      this.player.setPace('walk');
+      ui?.setPaceButtons?.('ready', 'wait', true);
+      return;
+    }
+    if (!this.paceAllowed()) {
+      this.player.setPace('walk');
+      ui?.setPaceButtons?.('wait', 'wait', false);
+      return;
+    }
+    const now = performance.now();
+    const view = this.pace.view(now);
+    const t = this.pace.now(now);
+    const mode: PaceMode = view.mode;
+    this.player.setPace(mode);
+    ui?.setPaceButtons?.(paceButtonFace(view, 'sneak', t), paceButtonFace(view, 'sprint', t), false);
+  }
+
   private checkNearbyDoor(): any {
     const playerPos = this.player.getPosition();
     const checkRadius = 50;
@@ -840,6 +887,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    this.syncPace();
     // While a mini-game is open the stick and USE go to it; the world keeps ticking.
     if (this.items?.open) {
       this.player.setMovement(0, 0);
@@ -896,6 +944,10 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.searchKey && Phaser.Input.Keyboard.JustDown(this.searchKey)) {
       this.items?.onSearch();
+    }
+    // Desktop sprint. Same timed burst as the Sprint button (not a hold).
+    if (this.cursors.shift && Phaser.Input.Keyboard.JustDown(this.cursors.shift)) {
+      this.onSprint();
     }
   }
 
@@ -963,4 +1015,14 @@ export class GameScene extends Phaser.Scene {
   public getUIScene(): Phaser.Scene {
     return this.uiScene;
   }
+}
+
+function paceTuning(raw: unknown): PaceTuning {
+  const s = raw && typeof raw === 'object' ? raw as Partial<LobbySettings> : {};
+  return {
+    sneakSeconds: s.sneakSeconds ?? DEFAULT_SETTINGS.sneakSeconds,
+    sneakCooldownSeconds: s.sneakCooldownSeconds ?? DEFAULT_SETTINGS.sneakCooldownSeconds,
+    sprintSeconds: s.sprintSeconds ?? DEFAULT_SETTINGS.sprintSeconds,
+    sprintCooldownSeconds: s.sprintCooldownSeconds ?? DEFAULT_SETTINGS.sprintCooldownSeconds,
+  };
 }

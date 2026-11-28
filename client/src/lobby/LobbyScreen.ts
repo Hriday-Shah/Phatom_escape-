@@ -34,6 +34,8 @@ export const SETTING_ELEMENT_IDS: Record<keyof LobbySettings, string> = {
   reloadMinutes: 'pe-set-reload',
   sneakSeconds: 'pe-set-sneak',
   sneakCooldownSeconds: 'pe-set-sneak-cd',
+  sprintSeconds: 'pe-set-sprint',
+  sprintCooldownSeconds: 'pe-set-sprint-cd',
   phantoms: 'pe-set-phantoms',
   drawerNoise: 'pe-set-noise',
 };

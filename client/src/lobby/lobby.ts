@@ -44,6 +44,10 @@ export interface LobbySettings {
   sneakSeconds: number;
   /** Wait before sneaking again, seconds. */
   sneakCooldownSeconds: number;
+  /** How long one sprint lasts, seconds. */
+  sprintSeconds: number;
+  /** Wait before sprinting again, seconds. */
+  sprintCooldownSeconds: number;
   /** Number of Phantoms. */
   phantoms: number;
   /** How loud opening / closing drawers is (how far the Phantom hears it). */
@@ -65,6 +69,8 @@ export const NUMERIC_SETTINGS: readonly NumericSettingDef[] = [
   { key: 'reloadMinutes', label: 'Stun gun reload', unit: 'min', min: 1, max: 10, step: 1, default: 5 },
   { key: 'sneakSeconds', label: 'Sneak duration', unit: 's', min: 5, max: 20, step: 1, default: 10 },
   { key: 'sneakCooldownSeconds', label: 'Sneak cooldown', unit: 's', min: 10, max: 90, step: 5, default: 30 },
+  { key: 'sprintSeconds', label: 'Sprint duration', unit: 's', min: 5, max: 20, step: 1, default: 10 },
+  { key: 'sprintCooldownSeconds', label: 'Sprint cooldown', unit: 's', min: 10, max: 90, step: 5, default: 30 },
   { key: 'phantoms', label: 'Phantoms', unit: '', min: 1, max: 3, step: 1, default: 1 },
 ];
 

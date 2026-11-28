@@ -4,6 +4,7 @@ import { HouseLogic, MAX_ELAPSED_MS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, 
 import { formatPhaseClock, phaseRemainingMs, pickPhantoms, rippleFor } from '../../../client/src/logic/roundPhase';
 import { DEFAULT_SETTINGS, MAX_PLAYERS, maxPhantoms, PLAYER_COLOURS, SETTING_LIMITS } from '../../../client/src/lobby/lobby';
 import { PLAYER_SPEED } from '../../../client/src/config/physicsConfig';
+import { paceSpeed } from '../../../client/src/logic/pace';
 import { originAllowed, parseOrigins } from '../origins';
 import { randomBytes } from 'node:crypto';
 import { MIN_WIN_MS, createRound, createServerRoundFrom, hidingSpotList } from '../../../client/src/logic/itemRound';
@@ -267,8 +268,8 @@ test('R15-4: a wall-crossing move is clamped, not accepted', () => {
 });
 
 /** Phone steps at 60 Hz, reports at 12 Hz, rounded the way NetSync sends. */
-function reportSlide(from: { x: number; y: number }, dirX: number, dirY: number): { x: number; y: number } {
-  const step = integrateSlide(from, dirX, dirY, 1000 / 12);
+function reportSlide(from: { x: number; y: number }, dirX: number, dirY: number, speed = PLAYER_SPEED): { x: number; y: number } {
+  const step = integrateSlide(from, dirX, dirY, 1000 / 12, movementBlockers(), speed);
   return { x: Math.round(step.x * 10) / 10, y: Math.round(step.y * 10) / 10 };
 }
 
@@ -1568,6 +1569,139 @@ test('the Phantom can change the paper code during hiding, not after', () => {
   assert.equal(late.ok, false);
   assert.equal(late.error, 'not-allowed');
   assert.deepEqual(h.items!.code, ['yellow', 'violet', 'blue', 'red'], 'the last hiding-phase code is kept');
+});
+
+function playerInSearch(now = 1000): { h: HouseLogic; session: string } {
+  const h = room(2);
+  h.start('s0', 0);
+  enterSearch(h, now);
+  return { h, session: sessionRole(h, 'player') };
+}
+
+/** A long eastward run on open floor, so a speed cap is not hidden by a wall. */
+function clearEast(minRun: number): { x: number; y: number } {
+  const blockers = movementBlockers();
+  for (let y = 140; y < 780; y += 4) {
+    let start = -1;
+    for (let x = 80; x <= 1200; x += 2) {
+      const free = x < 1200 && !pointBlocked(x, y, blockers);
+      if (free) {
+        if (start < 0) start = x;
+      } else if (start >= 0) {
+        if (x - start >= minRun) return { x: start + 16, y };
+        start = -1;
+      }
+    }
+  }
+  throw new Error(`no ${minRun}px clear east run`);
+}
+
+function travel(session: string, mode: 'walk' | 'sneak' | 'sprint', from: { x: number; y: number }, dx: number, t0: number): number {
+  const { h } = playerInSearch();
+  if (mode !== 'walk') {
+    const asked = h.requestPace(session, { mode }, t0);
+    assert.equal(asked.ok, true, asked.ok ? '' : asked.error);
+  }
+  stand(h, session, from.x, from.y, t0);
+  const got = h.move(session, { x: from.x + dx, y: from.y, d: 2, m: 1, f: 0 }, t0 + 1000);
+  assert.ok(got, `${mode} move accepted`);
+  return got!.x - from.x;
+}
+
+test('sneak slows, sprint speeds up, and both are speed-capped', () => {
+  const from = clearEast(480);
+  const t0 = 2_000;
+  const sneakCap = paceSpeed('sneak') * SPEED_SLACK + SPEED_JITTER_PX;
+  const walkCap = paceSpeed('walk') * SPEED_SLACK + SPEED_JITTER_PX;
+  const sprintCap = paceSpeed('sprint') * SPEED_SLACK + SPEED_JITTER_PX;
+  const dx = 430;
+  const session = 's1';
+  const sneaked = travel(session, 'sneak', from, dx, t0);
+  const walked = travel(session, 'walk', from, dx, t0);
+  const sprinted = travel(session, 'sprint', from, dx, t0);
+  assert.ok(sneaked <= sneakCap + 0.2, `sneak ${sneaked} over cap ${sneakCap}`);
+  assert.ok(walked <= walkCap + 0.2, `walk ${walked} over cap ${walkCap}`);
+  assert.ok(sprinted <= sprintCap + 0.2, `sprint ${sprinted} over cap ${sprintCap}`);
+  assert.ok(sneaked < walked - 40, `sneak ${sneaked} should be slower than walk ${walked}`);
+  assert.ok(sprinted > walked + 40, `sprint ${sprinted} should be faster than walk ${walked}`);
+  assert.ok(sprinted > walkCap, `sprint ${sprinted} did not beat the walk cap ${walkCap}`);
+
+  const { h } = playerInSearch();
+  assert.equal(h.requestPace(session, { mode: 'sneak' }, t0).ok, true);
+  stand(h, session, from.x, from.y, t0);
+  const honest = paceSpeed('sneak') * 0.4;
+  const kept = h.move(session, { x: from.x + honest, y: from.y, d: 2, m: 1, f: 0 }, t0 + 1000)!;
+  assert.ok(Math.abs(kept.x - (from.x + honest)) < 1, `a legal sneak step was shortened to ${kept.x}`);
+  const burst = h.move(session, { x: kept.x + 2000, y: kept.y, d: 2, m: 1, f: 0 }, t0 + 2000)!;
+  const burstCap = paceSpeed('sneak') * SPEED_SLACK + SPEED_JITTER_PX;
+  assert.ok(burst.x - kept.x <= burstCap + 0.2, `sneak burst ${burst.x - kept.x} over ${burstCap}`);
+
+  const fast = playerInSearch();
+  assert.equal(fast.h.requestPace(fast.session, { mode: 'sprint' }, t0).ok, true);
+  stand(fast.h, fast.session, from.x, from.y, t0);
+  const over = fast.h.move(fast.session, { x: from.x + 2000, y: from.y, d: 2, m: 1, f: 0 }, t0 + 1000)!;
+  assert.ok(over.x - from.x <= sprintCap + 0.2, `sprint cheat ${over.x - from.x} over ${sprintCap}`);
+  assert.ok(over.x - from.x < 2000, 'a sprint cheat is not accepted whole');
+});
+
+test('sneak and sprint reject cooldown, stacking, and the Phantom', () => {
+  const h = room(2);
+  h.updateSettings('s0', { patch: { sneakSeconds: 5, sneakCooldownSeconds: 10, sprintSeconds: 5, sprintCooldownSeconds: 10 } });
+  const player = 's1';
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 500).error, 'not-allowed');
+  h.start('s0', 0);
+  assert.equal(h.roleOf(h.playerId('s0')!), 'phantom');
+  assert.equal(h.requestPace('s0', { mode: 'sneak' }, 100).error, 'phantom');
+  assert.equal(h.requestPace('s0', { mode: 'sprint' }, 100).error, 'phantom');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 100).error, 'not-allowed');
+  assert.equal(h.requestPace(player, { mode: 'fly' }, 100).error, 'bad-mode');
+  enterSearch(h, 1_000);
+  const sneak = h.requestPace(player, { mode: 'sneak' }, 2_000);
+  assert.equal(sneak.ok, true);
+  if (sneak.ok) {
+    assert.equal(sneak.view.mode, 'sneak');
+    assert.equal(sneak.view.until, 7_000);
+    assert.equal(sneak.view.sneakReadyAt, 17_000);
+  }
+  assert.equal(h.requestPace(player, { mode: 'sprint' }, 2_500).error, 'busy');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 3_000).error, 'busy');
+  assert.equal(h.paceForTest(player, 7_000)!.mode, 'walk');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 7_000).error, 'cooldown');
+  const sprint = h.requestPace(player, { mode: 'sprint' }, 7_000);
+  assert.equal(sprint.ok, true, sprint.ok ? '' : sprint.error);
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 8_000).error, 'busy');
+  assert.equal(h.requestPace(player, { mode: 'sprint' }, 12_000).error, 'cooldown');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 12_000).error, 'cooldown');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 17_000).ok, true);
+
+  h.advance(h.roundView()!.endsAt);
+  assert.equal(h.roundView()!.phase, 'chase');
+  assert.equal(h.requestPace('s0', { mode: 'sprint' }, h.roundView()!.endsAt).error, 'phantom');
+  assert.equal(h.requestPace('s0', { mode: 'sneak' }, h.roundView()!.endsAt).error, 'phantom');
+});
+
+test('a sprinting player still cannot pass through a wall', () => {
+  const { h, session } = playerInSearch();
+  const t0 = 2_000;
+  assert.equal(h.requestPace(session, { mode: 'sprint' }, t0).ok, true);
+  stand(h, session, 360, 435, t0);
+  const before = h.poseForTest(session)!;
+  const hit = h.move(session, { x: 360, y: 0, d: 0, m: 1, f: 0 }, t0 + 1000)!;
+  assert.ok(hit.y > 50, `sprint passed the north walls (y=${hit.y})`);
+  assert.ok(hit.y <= before.y + 1, `sprint moved through the wall to y=${hit.y}`);
+  assert.equal(pointBlocked(hit.x, hit.y, movementBlockers()), false);
+
+  let phone = { x: before.x, y: before.y };
+  let now = t0 + 1000;
+  for (let i = 0; i < 10; i++) {
+    const sent = reportSlide(phone, 0, -1, paceSpeed('sprint'));
+    now += 1000 / 12;
+    const got = h.move(session, { x: sent.x, y: sent.y, d: 0, m: 1, f: 0 }, now)!;
+    assert.ok(Math.hypot(got.x - sent.x, got.y - sent.y) < 1.5, `sprint into wall tick ${i}: server ${got.x},${got.y} vs phone ${sent.x},${sent.y}`);
+    assert.equal(pointBlocked(got.x, got.y, movementBlockers()), false);
+    phone = got;
+  }
+  assert.ok(phone.y > 50, `shared slide sprinted through the wall to y=${phone.y}`);
 });
 
 console.log(`\n✅ ${n} server tests passed`);

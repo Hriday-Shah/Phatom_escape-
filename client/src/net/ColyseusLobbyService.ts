@@ -14,7 +14,7 @@ import type {
   ColourId, LobbyPlayer, LobbyResult, LobbyService, LobbySettings, LobbyState,
 } from '../lobby/lobby';
 import {
-  CLOSE_CONSENTED, HEARTBEAT_MS, WAKE_MAX_MS, SILENCE_DROP_MS, CLOSE_FLOOD, CLOSE_KICKED, JoinFailure, ItemPayload, NoisePayload, PhasePayload, PoseTuple, RECONNECT_RETRY_MS, RECONNECT_WINDOW_MS, RoundPayload,
+  CLOSE_CONSENTED, HEARTBEAT_MS, WAKE_MAX_MS, SILENCE_DROP_MS, CLOSE_FLOOD, CLOSE_KICKED, JoinFailure, ItemPayload, NoisePayload, PaceView, PhasePayload, PoseTuple, RECONNECT_RETRY_MS, RECONNECT_WINDOW_MS, RoundPayload,
 } from './protocol';
 import type { EscapeCode } from '../logic/escapeCode';
 import type { RoundPublic } from '../logic/itemRound';
@@ -79,6 +79,10 @@ export interface GameLink {
   onHeld(cb: (p: { x: number; y: number; f: number }) => void): () => void;
   /** Server refused a hideItem request (bedroom rules, taken spot, …). */
   onHideRejected(cb: (error: string) => void): () => void;
+  /** Ask to start sneak or sprint. The server accepts or rejects. */
+  sendPace(mode: 'sneak' | 'sprint'): void;
+  /** Accepted sneak or sprint (times are server epoch ms). */
+  onPace(cb: (v: PaceView) => void): () => void;
 }
 
 type Listener<T extends unknown[]> = (...a: T) => void;
@@ -143,6 +147,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   private noiseEv = new Emitter<[NoisePayload]>();
   private heldEv = new Emitter<[{ x: number; y: number; f: number }]>();
   private hideRejectedEv = new Emitter<[string]>();
+  private paceEv = new Emitter<[PaceView]>();
   private phaseState: { view: PhasePayload; at: number } | null = null;
 
   private constructor(room: Room, readonly server: string, first: First, early: EarlyRoom, stopEarly: () => void) {
@@ -161,8 +166,15 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     saveSeat({ server: this.server, code: this.state.code, token: room.reconnectionToken });
     room.onMessage('lobby', (l: Omit<LobbyState, 'selfId'>) => { this.state = { ...l, selfId: this.state.selfId }; this.changes.emit(this.getState()); });
     room.onMessage('welcome', (m: { selfId: string }) => { if (m?.selfId) this.state = { ...this.state, selfId: m.selfId }; });
-    room.onMessage('rejected', (m: { action?: string; id?: string; open?: boolean; error?: string }) => {
+    room.onMessage('rejected', (m: { action?: string; id?: string; open?: boolean; error?: string } & Partial<PaceView>) => {
       this.changes.emit(this.getState()); // re-render (e.g. a colour lost in a race)
+      if (m?.action === 'pace' && (m.mode === 'walk' || m.mode === 'sneak' || m.mode === 'sprint')) {
+        const until = m.until, serverNow = m.serverNow, sneakReadyAt = m.sneakReadyAt, sprintReadyAt = m.sprintReadyAt;
+        if (typeof until === 'number' && typeof serverNow === 'number' && typeof sneakReadyAt === 'number' && typeof sprintReadyAt === 'number'
+          && Number.isFinite(until) && Number.isFinite(serverNow) && Number.isFinite(sneakReadyAt) && Number.isFinite(sprintReadyAt)) {
+          this.paceEv.emit({ mode: m.mode, until, sneakReadyAt, sprintReadyAt, serverNow });
+        }
+      }
       if (m?.action === 'spot' && typeof m.id === 'string' && typeof m.open === 'boolean') {
         this.open = m.open ? [...new Set([...this.open, m.id])] : this.open.filter((x) => x !== m.id);
         this.spotRejected.emit(m.id, m.open);
@@ -208,6 +220,11 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     });
     room.onMessage('held', (m: { x: number; y: number; f: number }) => {
       if (m && Number.isFinite(m.x) && Number.isFinite(m.y)) this.heldEv.emit(m);
+    });
+    room.onMessage('pace', (m: PaceView) => {
+      if (!m || (m.mode !== 'walk' && m.mode !== 'sneak' && m.mode !== 'sprint')) return;
+      if (!Number.isFinite(m.until) || !Number.isFinite(m.serverNow)) return;
+      this.paceEv.emit(m);
     });
     this.watch(room);
     room.onLeave((code) => {
@@ -391,7 +408,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     this.left = true;
     saveSeat(null);
     // Nothing more reaches the (torn-down) lobby / game after a deliberate leave.
-    for (const e of [this.changes, this.poses, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv]) e.clear();
+    for (const e of [this.changes, this.poses, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv, this.paceEv]) e.clear();
     if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
     if (this.room.connection.isOpen) void this.room.leave(true); // else already gone (ended / dropped)
   }
@@ -422,6 +439,8 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   get selfId(): string { return this.state.selfId; }
   players(): NetPlayer[] { return this.getState().players; }
   sendPose(x: number, y: number, d: number, m: number, f = 0): void { this.send('pos', { x, y, d, m, f }); }
+  sendPace(mode: 'sneak' | 'sprint'): void { this.send('pace', { mode }); }
+  onPace(cb: (v: PaceView) => void): () => void { return this.paceEv.on(cb); }
   sendSpot(id: string, open: boolean): void { this.send('spot', { id, open }); }
   onPoses(cb: (p: PoseTuple[]) => void): () => void { return this.poses.on(cb); }
   onSpot(cb: (id: string, open: boolean, by: string) => void): () => void { return this.spot.on(cb); }

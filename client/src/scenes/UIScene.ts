@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { quitButtonBox, snapToDevice } from '../ui/shellLayout';
 import { placeQuitButton } from '../ui/QuitButton';
 import { VirtualJoystick } from '../objects/VirtualJoystick';
-import { UIControls } from '../objects/UIControls';
+import { UIControls, type PaceFace } from '../objects/UIControls';
 import { cssSize, gameDpr } from '../config/display';
 import { applyCssCamera, currentShellLayout, watchInsets } from '../ui/currentLayout';
 import { ShellLayout } from '../ui/shellLayout';
@@ -26,6 +26,8 @@ export class UIScene extends Phaser.Scene {
   private doorDeadline = new RealDeadline();
 
   private layout!: ShellLayout;
+  /** Phantom's bottom-left button is Catch, not Sneak. */
+  private phantom = false;
 
   constructor() {
     super({ key: 'UIScene' });
@@ -73,12 +75,20 @@ export class UIScene extends Phaser.Scene {
     // Reposition on safe area changes
     watchInsets(this, () => this.onResize());
 
-    // Listen for interact (USE) and drop and forward to GameScene
+    // Interact, drop, sneak, and sprint. Sneak on a Phantom phone is Catch (not wired).
     this.events.on('interact', () => {
       this.scene.get('GameScene').events.emit('interact');
     });
     this.events.on('drop', () => {
       this.scene.get('GameScene').events.emit('drop');
+    });
+    this.events.on('sneak', () => {
+      if (this.phantom) return;
+      this.scene.get('GameScene').events.emit('sneak');
+    });
+    this.events.on('sprint', () => {
+      if (this.phantom) return;
+      this.scene.get('GameScene').events.emit('sprint');
     });
   }
 
@@ -127,16 +137,31 @@ export class UIScene extends Phaser.Scene {
     return this.layout;
   }
 
+  /** Sneak / sprint faces for a player. Phantom leaves the Catch button alone and disables sprint. */
+  public setPaceButtons(sneak: PaceFace, sprint: PaceFace, phantom: boolean): void {
+    this.phantom = phantom;
+    if (!this.uiControls) return;
+    if (phantom) {
+      this.uiControls.setPaceFace('sprint', 'wait');
+      return;
+    }
+    this.uiControls.setPaceFace('sneak', sneak);
+    this.uiControls.setPaceFace('sprint', sprint);
+  }
+
   public applyPhantomButtons(isPhantom: boolean, phase: string | null): void {
+    this.phantom = isPhantom;
     if (!isPhantom) {
       this.uiControls.setButtonVisible('interact', true);
       this.uiControls.setButtonVisible('drop', true);
       this.uiControls.setButtonVisible('sneak', true);
       this.uiControls.setButtonVisible('shoot', true);
+      this.uiControls.setButtonVisible('sprint', true);
       this.uiControls.setEnabled('interact', true);
       this.uiControls.setEnabled('drop', true);
       this.uiControls.setEnabled('sneak', true);
       this.uiControls.setEnabled('shoot', false);
+      this.uiControls.setEnabled('sprint', true);
       (this.scene.get('ShellScene') as any)?.setPhantomLabels?.(false);
       return;
     }
@@ -145,10 +170,12 @@ export class UIScene extends Phaser.Scene {
     this.uiControls.setButtonVisible('drop', true);
     this.uiControls.setButtonVisible('sneak', true); // Catch
     this.uiControls.setButtonVisible('shoot', false);
+    this.uiControls.setButtonVisible('sprint', true);
     this.uiControls.setEnabled('interact', st.place);
     this.uiControls.setEnabled('drop', st.drop);
     this.uiControls.setEnabled('sneak', st.catch);
     this.uiControls.setEnabled('shoot', false);
+    this.uiControls.setEnabled('sprint', false);
     (this.scene.get('ShellScene') as any)?.setPhantomLabels?.(true);
   }
 
