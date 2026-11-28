@@ -7,7 +7,7 @@ import type { GameLink } from '../net/ColyseusLobbyService';
 import type { NoisePayload, PhasePayload } from '../net/protocol';
 import { canMove, canOpenSpot, canSeeInside, formatPhaseClock, isWaiting, PHASE_LABEL, phaseRemainingMs, type RoundPhase, type RoundRole } from '../logic/roundPhase';
 import { BEARING_SECTORS } from '../logic/interest';
-import type { MinimapFrame } from '../logic/minimap';
+import { facingAngle, type MinimapFrame } from '../logic/minimap';
 import { canPassBedroomDoor } from '../logic/doorAccess';
 import { LIGHT_MASK_RADIUS, scaledLightRadius } from '../config/lightConfig';
 import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
@@ -993,6 +993,7 @@ export class GameScene extends Phaser.Scene {
       bearings: this.minimapBearings(),
       silhouettes: this.minimapSilhouettes(),
       fullReveal: !net && hasDebugFlag('nolight'),
+      facing: facingAngle(this.player.getFacing()),
     });
   }
 

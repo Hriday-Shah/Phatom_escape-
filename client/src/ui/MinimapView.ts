@@ -1,15 +1,16 @@
 /**
  * Small circular minimap in the game screen. It is a cropped section of the
- * real floor plan (the collision walls and doors of this floor) centred on the
- * player. Only the parts this player's light has revealed are drawn. People the
- * server already allowed this phone to see are silhouettes; anyone else is, at
- * most, a bearing arrow on the rim. A Phantom gets the same map and no arrows.
+ * real floor plan (walls, doors, and furniture footprints of this floor)
+ * centred on the player. Only the parts this player's light has revealed are
+ * drawn. People the server already allowed this phone to see are hooded
+ * silhouettes; you have a facing wedge. Anyone else is, at most, a bearing
+ * arrow on the rim. A Phantom gets the same map and no arrows.
  */
 import Phaser from 'phaser';
 import { FLOOR_GROUND, floorBounds, type FloorId } from '../data/houseFloors';
 import { BEARING_SECTORS } from '../logic/interest';
 import {
-  minimapWalls, pushReveal, silhouettesInWindow, windowToMinimap, MINIMAP_WINDOW,
+  minimapFurniture, minimapWalls, pushReveal, silhouettesInWindow, windowToMinimap, MINIMAP_WINDOW,
   type MinimapFrame, type RevealStamp,
 } from '../logic/minimap';
 import { currentShellLayout } from './currentLayout';
@@ -64,6 +65,7 @@ export class MinimapView {
       Math.round(frame.x / 2), Math.round(frame.y / 2), frame.floor, this.stamps.length,
       bearings.map((b) => `${b.id}:${b.sector}`).join('|'),
       sil.map((p) => `${p.id}:${Math.round(p.x / 2)}:${Math.round(p.y / 2)}`).join('|'),
+      Math.round((frame.facing ?? 99) * 8),
     ].join(';');
     if (this.dirty || key !== this.lastKey) this.redraw(frame, bearings, sil);
     this.lastKey = key;
@@ -123,6 +125,12 @@ export class MinimapView {
       const p = to(w.x, w.y);
       ctx.fillRect(p.x, p.y, Math.max(1, w.width * k), Math.max(1, w.height * k));
     }
+    // Furniture and hide-spot footprints, muted so walls stay the brightest.
+    ctx.fillStyle = '#3e5560';
+    for (const f of minimapFurniture(frame.floor, frame.x, frame.y)) {
+      const p = to(f.x, f.y);
+      ctx.fillRect(p.x, p.y, Math.max(1, f.width * k), Math.max(1, f.height * k));
+    }
     ctx.restore();
     if (!frame.fullReveal && frame.radius > 0) {
       const c = to(frame.x, frame.y);
@@ -163,22 +171,64 @@ export class MinimapView {
       );
     }
 
-    // Silhouettes: a head and shoulders shape, not a dot. Self is pale, in the centre.
+    // Hooded silhouettes. You are larger, pale, with a facing wedge. Teammates
+    // are smaller and wear their colour, so they stay distinct.
     this.people.clear();
-    const unit = box.w / 22;
-    const body = (x: number, y: number, tint: number) => {
-      this.people.fillStyle(0x0b0a10, 1);
-      this.people.fillCircle(x, y - unit * 1.05, unit * 0.95);
-      this.people.fillRoundedRect(x - unit * 1.2, y - unit * 0.2, unit * 2.4, unit * 2.1, unit * 0.9);
+    const unit = box.w / 20;
+    const hood = (x: number, y: number, tint: number, self: boolean) => {
+      const u = unit * (self ? 1 : 0.78);
+      const g = this.people;
+      // Soft glow, stronger on yourself.
+      g.fillStyle(tint, self ? 0.32 : 0.2);
+      g.fillCircle(x, y - u * 0.2, u * (self ? 2.45 : 2.05));
+      const outline = (scale: number, color: number) => {
+        const r = u * 1.08 * scale;
+        g.fillStyle(color, 1);
+        g.fillCircle(x, y - u * 1.05, r);
+        // Hood point.
+        g.fillTriangle(
+          x, y - u * 2.25 * scale,
+          x - u * 0.95 * scale, y - u * 1.15 * scale,
+          x + u * 0.95 * scale, y - u * 1.15 * scale,
+        );
+        g.fillRoundedRect(
+          x - u * 1.35 * scale, y - u * 0.15 * scale,
+          u * 2.7 * scale, u * 2.2 * scale, u * 0.95 * scale,
+        );
+      };
+      outline(1, 0x071018);
+      outline(0.78, tint);
+      if (!self) {
+        // Colour ring so a teammate is not mistaken for you.
+        g.lineStyle(Math.max(1.5, u * 0.22), tint, 1);
+        g.strokeCircle(x, y - u * 0.35, u * 2.05);
+        g.lineStyle(1, 0x071018, 0);
+      }
+    };
+    const wedge = (x: number, y: number, ang: number, tint: number) => {
+      const u = unit;
+      const dist = u * 2.55;
+      const spread = 0.55;
+      const tipX = x + Math.cos(ang) * dist;
+      const tipY = y + Math.sin(ang) * dist;
+      const b1x = x + Math.cos(ang + spread) * u * 0.95;
+      const b1y = y + Math.sin(ang + spread) * u * 0.95;
+      const b2x = x + Math.cos(ang - spread) * u * 0.95;
+      const b2y = y + Math.sin(ang - spread) * u * 0.95;
+      this.people.fillStyle(0x071018, 1);
+      this.people.fillTriangle(
+        tipX + Math.cos(ang) * u * 0.2, tipY + Math.sin(ang) * u * 0.2,
+        b1x, b1y, b2x, b2y,
+      );
       this.people.fillStyle(tint, 1);
-      this.people.fillCircle(x, y - unit * 1.05, unit * 0.68);
-      this.people.fillRoundedRect(x - unit * 0.92, y + unit * 0.05, unit * 1.84, unit * 1.6, unit * 0.7);
+      this.people.fillTriangle(tipX, tipY, b1x, b1y, b2x, b2y);
     };
     const k2 = box.w / MINIMAP_WINDOW;
     for (const p of sil) {
-      body(cx + (p.x - frame.x) * k2, cy + (p.y - frame.y) * k2, p.tint);
+      hood(cx + (p.x - frame.x) * k2, cy + (p.y - frame.y) * k2, p.tint, false);
     }
-    body(cx, cy, 0xe8f0f4);
+    hood(cx, cy, 0xe8f0f4, true);
+    if (frame.facing != null) wedge(cx, cy, frame.facing, 0xe8f0f4);
     this.dirty = false;
   }
 

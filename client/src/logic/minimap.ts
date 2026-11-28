@@ -2,8 +2,8 @@
  * Circular minimap geometry. Fog is this player's own light (seen this round or
  * lit now). Other people are a bearing on the rim, never a dot at their x,y.
  */
-import type { FloorId } from '../data/houseFloors';
-import { floorBounds } from '../data/houseFloors';
+import { getStaticColliders, type Rect } from '../data/colliders';
+import { FLOOR_GROUND, floorBounds, type FloorId } from '../data/houseFloors';
 import type { Box } from '../ui/shellLayout';
 import { BEARING_SECTORS } from './interest';
 import { wallDoorBlockers } from './worldCollision';
@@ -24,11 +24,38 @@ export function windowToMinimap(wx: number, wy: number, cx: number, cy: number, 
   return { x: size / 2 + (wx - cx) * k, y: size / 2 + (wy - cy) * k };
 }
 
+export function rectsInWindow(rects: readonly Rect[], cx: number, cy: number): Rect[] {
+  const h = MINIMAP_WINDOW / 2;
+  return rects.filter((r) => r.x < cx + h && r.x + r.width > cx - h && r.y < cy + h && r.y + r.height > cy - h);
+}
+
 /** Real wall and door rects of this floor (same data collision uses) that touch the window. */
 export function minimapWalls(floor: FloorId, cx: number, cy: number) {
-  const h = MINIMAP_WINDOW / 2;
-  return wallDoorBlockers(false, floor, false).filter((r) =>
-    r.x < cx + h && r.x + r.width > cx - h && r.y < cy + h && r.y + r.height > cy - h);
+  return rectsInWindow(wallDoorBlockers(false, floor, false), cx, cy);
+}
+
+/**
+ * Furniture and hiding-spot footprints (beds, tables, sofas, drawers, and so on)
+ * from the same layout collision uses. Empty on the placeholder upper floor.
+ */
+export function minimapFurniture(floor: FloorId, cx: number, cy: number): Rect[] {
+  if (floor !== FLOOR_GROUND) return [];
+  const c = getStaticColliders(false);
+  const seen = new Set<string>();
+  const out: Rect[] = [];
+  for (const r of [...c.furniture, ...c.spots]) {
+    const key = `${r.x},${r.y},${r.width},${r.height}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return rectsInWindow(out, cx, cy);
+}
+
+/** Angle of a facing vector in screen space, or null when there is no direction. */
+export function facingAngle(facing?: { x: number; y: number } | null): number | null {
+  if (!facing || (facing.x === 0 && facing.y === 0)) return null;
+  return Math.atan2(facing.y, facing.x);
 }
 
 /** Silhouettes that fall inside the circular window. Others stay arrows only. */
@@ -52,6 +79,8 @@ export interface MinimapFrame {
   silhouettes: MinimapSilhouette[];
   /** Offline ?debug=nolight may light the whole floor. Online play leaves this false. */
   fullReveal: boolean;
+  /** Your facing, in screen-space radians. Used for the direction wedge. */
+  facing: number | null;
 }
 
 export interface MinimapFit { ox: number; oy: number; scale: number }

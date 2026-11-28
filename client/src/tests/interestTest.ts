@@ -13,7 +13,7 @@ import {
   minimapWire, posesForViewer, readBearings, teammateBearings, type InterestActor, type InterestPhase,
 } from '../logic/interest';
 import {
-  arrowAnchor, floorToMinimap, MINIMAP_WINDOW, minimapWalls, pushReveal, revealCovers, silhouettesInWindow, windowToMinimap,
+  arrowAnchor, facingAngle, floorToMinimap, MINIMAP_WINDOW, minimapFurniture, minimapWalls, pushReveal, revealCovers, silhouettesInWindow, windowToMinimap,
 } from '../logic/minimap';
 import { minimapBox } from '../ui/shellLayout';
 import { computeShellLayout } from '../ui/shellLayout';
@@ -125,6 +125,13 @@ export function runInterestTest(): void {
   // What reaches the silhouettes is the interest-filtered pose list: no Phantom, no other floor.
   const allowed = posesForViewer(me, [me, mate, phantom, upstairs], chase.phase).map((r) => r[0]);
   assert.ok(!allowed.includes('ph') && !allowed.includes('up'), 'only allowed bodies can become silhouettes');
+
+  const furn = minimapFurniture(FLOOR_GROUND, 560, 424);
+  assert.ok(furn.some((r) => r.width === 120 && r.height === 56), 'the dining table footprint is on the map');
+  assert.ok(furn.every((r) => r.x < 560 + MINIMAP_WINDOW / 2 && r.x + r.width > 560 - MINIMAP_WINDOW / 2));
+  assert.equal(minimapFurniture(FLOOR_UPPER, 560, 424).length, 0, 'the placeholder upper floor has no furniture yet');
+  assert.equal(facingAngle({ x: 1, y: 0 }), 0);
+  assert.equal(facingAngle({ x: 0, y: 0 }), null);
 
   console.log('  ✓ poses, bearings, hidden coordinates, fog, floor-plan minimap');
 }
