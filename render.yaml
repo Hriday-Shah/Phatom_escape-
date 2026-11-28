@@ -20,6 +20,7 @@ services:
         - client/src/home/settings.ts
         - client/src/config/physicsConfig.ts
         - client/src/config/playerConfig.ts
+        - client/src/config/lightConfig.ts
         - client/src/data/**
         - client/src/logic/**
         - client/src/ui/phantomHideSlots.ts
