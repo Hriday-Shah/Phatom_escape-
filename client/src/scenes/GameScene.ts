@@ -1176,7 +1176,9 @@ export class GameScene extends Phaser.Scene {
     const out: MinimapFrame['silhouettes'] = [];
     for (const r of this.netSync.remotePositions()) {
       if (r.away) continue;
-      if (this.roundRole && roles.get(r.id) !== this.roundRole) continue;
+      // Same-role teammates, or a Phantom this player already has a pose for.
+      const them = roles.get(r.id);
+      if (this.roundRole && them !== this.roundRole && !(this.roundRole === 'player' && them === 'phantom')) continue;
       const hex = PLAYER_COLOURS.find((c) => c.id === colours.get(r.id))?.hex ?? '#5FD3E6';
       out.push({ id: r.id, x: r.x, y: r.y, tint: parseInt(hex.slice(1), 16) });
     }

@@ -1607,7 +1607,7 @@ function chaseOf(players = 4, phantoms = 1): HouseLogic {
   return h;
 }
 
-test('interest: a player snapshot has no Phantom, no other floor, and does include a lit teammate', () => {
+test('interest: a player snapshot includes a close Phantom and a lit teammate, not another floor', () => {
   const h = chaseOf(4, 1);
   assert.equal(h.roleOf(h.playerId('s0')!), 'phantom');
   assert.equal(h.roleOf(h.playerId('s1')!), 'player');
@@ -1615,20 +1615,24 @@ test('interest: a player snapshot has no Phantom, no other floor, and does inclu
   const mate = h.playerId('s2')!;
   const upstairs = h.playerId('s3')!;
   const phantom = h.playerId('s0')!;
-  // Close enough to share a light, including across a floor change and onto the Phantom.
+  // Close enough to share a light, including a nearby Phantom on this floor.
   h.setPoseForTest('s1', { x: 400, y: 400, d: 2, m: 0, f: 0 });
   h.setPoseForTest('s2', { x: 440, y: 420, d: 2, m: 1, f: 0 });
   h.setPoseForTest('s3', { x: 420, y: 380, d: 0, m: 0, f: 1 });
   h.setPoseForTest('s0', { x: 408.5, y: 401.5, d: 0, m: 0, f: 0 });
   const snap = h.posesFor(viewer);
   assert.ok(snap.some((row) => row[0] === mate && row[1] === 440 && row[2] === 420), 'teammate in the light on this floor is included');
-  assert.equal(snap.some((row) => row[0] === phantom), false, 'a player snapshot has no Phantom pose');
+  assert.ok(snap.some((row) => row[0] === phantom && row[1] === 408.5 && row[2] === 401.5), 'a close Phantom is in the snapshot');
   assert.equal(snap.some((row) => row[0] === upstairs), false, 'a cross-floor pose is omitted');
   assert.equal(h.canSeeActor(viewer, mate), true);
-  assert.equal(h.canSeeActor(viewer, phantom), false);
+  assert.equal(h.canSeeActor(viewer, phantom), true);
   assert.equal(h.canSeeActor(viewer, upstairs), false);
-  const wire = liveMessages(snap, [], h.bearingsFor(viewer));
-  assert.equal(messageLeaksPoint(wire, 408.5, 401.5), false, 'the live message must not carry the Phantom x,y');
+  // Far away, the Phantom's position is not sent.
+  h.setPoseForTest('s0', { x: 900.5, y: 100.5, d: 0, m: 0, f: 0 });
+  const farSnap = h.posesFor(viewer);
+  assert.equal(farSnap.some((row) => row[0] === phantom), false, 'a far Phantom is omitted');
+  const wire = liveMessages(farSnap, [], h.bearingsFor(viewer));
+  assert.equal(messageLeaksPoint(wire, 900.5, 100.5), false, 'the live message must not carry a hidden Phantom x,y');
   assert.equal(messageLeaksPoint(wire, 420, 380), false, 'the live message must not carry the other floor x,y');
   assert.equal(wire.map.b.some((row) => row[0] === phantom), false, 'never an arrow toward a Phantom');
   assert.equal(wire.map.b.some((row) => row[0] === upstairs), false);
@@ -1956,7 +1960,15 @@ test('flashlights: the Phantom sees a lit beam far off, not a dark player, and n
   assert.equal(h.canSeeActor(p1, p2), true, 'teammate in my beam');
   at('s1', 480, 200, 1, 180);
   assert.equal(h.canSeeActor(p1, p2), false, 'teammate behind my beam');
-  assert.equal(h.canSeeActor(p1, ph), false, 'players never get the Phantom');
+  at('s0', 700, 200, 0, 0);
+  at('s1', 480, 200, 1, 0);
+  assert.equal(h.canSeeActor(p1, ph), true, 'Phantom in the lit cone is seen');
+  at('s1', 480, 200, 1, 180);
+  assert.equal(h.canSeeActor(p1, ph), false, 'Phantom behind the beam is not sent');
+  assert.equal(messageLeaksPoint(h.posesFor(p1), 700, 200), false, 'a far hidden Phantom is not sent');
+  at('s0', 520, 200, 0, 0);
+  at('s1', 480, 200, 0, 180);
+  assert.equal(h.canSeeActor(p1, ph), true, 'Phantom inside the dim radius is seen even with the light off');
   const parsed = parse.pos({ x: 1, y: 2, d: 0, m: 0, f: 0, l: 0, a: 90 });
   assert.equal(parsed?.l, 0);
   assert.equal(parsed?.a, 90);

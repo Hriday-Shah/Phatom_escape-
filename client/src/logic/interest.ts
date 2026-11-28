@@ -6,7 +6,9 @@
  * - a player inside a teammate's lit flashlight cone, with a clear line of sight,
  * - any player whose own flashlight is on, within BEAM_SEEN_RANGE, when the
  *   viewer can see the bulb or a point along the beam.
- * Players never receive a Phantom pose (Stage 5 adds sighting the Phantom).
+ * A player receives a Phantom pose in search and chase only when she is on the
+ * same floor and inside that player's dim radius, or inside their lit flashlight
+ * cone with line of sight. Players wait out hiding, so nothing is sent then.
  * A Phantom receives player poses only in the chase, and only by the rules above:
  * a player with the flashlight off is invisible to her outside her dark vision.
  * The minimap wire is a bearing sector only (no x, no y, no distance).
@@ -90,9 +92,8 @@ export function seesInDark(viewer: InterestActor, subject: InterestActor, los: L
 export function mayShareExactPose(viewer: InterestActor, subject: InterestActor, phase: RoundPhase, los: LosFn = ALWAYS, slack = 0): boolean {
   if (viewer.id === subject.id) return true;
   if (isWaiting(viewer.role, phase) || isWaiting(subject.role, phase)) return false;
-  if (phase === 'search' && (viewer.role === 'phantom' || subject.role === 'phantom')) return false;
   if ((viewer.f ?? 0) !== (subject.f ?? 0)) return false;
-  if (viewer.role === 'player' && subject.role === 'phantom') return false;
+  if (viewer.role === 'player' && subject.role === 'phantom' && phase !== 'search' && phase !== 'chase') return false;
   if (viewer.role === 'phantom' && subject.role === 'player' && phase !== 'chase') return false;
   return seesInDark(viewer, subject, los, slack);
 }

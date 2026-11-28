@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LIGHT_MASK_RADIUS } from '../config/lightConfig';
+import { LIGHT_MASK_RADIUS, PLAYER_DIM_RADIUS } from '../config/lightConfig';
 import { FLOOR_GROUND, FLOOR_UPPER } from '../data/houseFloors';
 import {
   authoritativePoseMap, bearingSector, filterIncomingPoses, liveMessages, messageLeaksPoint,
@@ -31,6 +31,7 @@ const chase: InterestPhase = {
 const me: InterestActor = { id: 'me', role: 'player', x: 400, y: 400, f: FLOOR_GROUND, d: 2, m: 0 };
 const mate: InterestActor = { id: 'mate', role: 'player', x: 440, y: 420, f: FLOOR_GROUND, d: 2, m: 1 };
 const phantom: InterestActor = { id: 'ph', role: 'phantom', x: 408.5, y: 401.5, f: FLOOR_GROUND, d: 0, m: 0 };
+const phantomFar: InterestActor = { id: 'ph', role: 'phantom', x: 900.5, y: 100.5, f: FLOOR_GROUND, d: 0, m: 0 };
 const upstairs: InterestActor = { id: 'up', role: 'player', x: 420, y: 380, f: FLOOR_UPPER, d: 0, m: 0 };
 const far: InterestActor = { id: 'mate', role: 'player', x: 900.5, y: 700.5, f: FLOOR_GROUND, d: 1, m: 1, l: 0 };
 
@@ -43,8 +44,9 @@ export function runInterestTest(): void {
   const actors = [me, mate, phantom, upstairs];
   const visible = posesForViewer(me, actors, 'chase');
   assert.ok(visible.some((row) => row[0] === 'mate' && row[1] === 440 && row[2] === 420), 'teammate in the light is included');
-  assert.equal(visible.some((row) => row[0] === 'ph'), false, 'a player snapshot has no Phantom pose');
+  assert.ok(visible.some((row) => row[0] === 'ph'), 'a close Phantom is in the snapshot');
   assert.equal(visible.some((row) => row[0] === 'up'), false, 'a cross-floor pose is omitted');
+  assert.equal(posesForViewer(me, [me, phantomFar], 'chase').some((row) => row[0] === 'ph'), false, 'a far Phantom is omitted');
 
   const bearings = teammateBearings(me, actors, 'chase');
   assert.ok(bearings.some((row) => row[0] === 'mate'));
@@ -53,11 +55,11 @@ export function runInterestTest(): void {
   assert.deepEqual(teammateBearings({ ...me, role: 'phantom' }, actors, 'chase'), [], 'a Phantom gets no arrows');
 
   // The live messages a phone would receive once the teammate has left the light.
-  const still = posesForViewer(me, [me, far, phantom, upstairs], 'chase');
-  const wire = liveMessages(still, ['mate'], teammateBearings(me, [me, far, phantom, upstairs], 'chase'));
+  const still = posesForViewer(me, [me, far, phantomFar, upstairs], 'chase');
+  const wire = liveMessages(still, ['mate'], teammateBearings(me, [me, far, phantomFar, upstairs], 'chase'));
   assert.equal(wire.poses.p.some((row) => row[0] === 'mate'), false);
   assert.deepEqual(wire.poses.drop, ['mate']);
-  assert.equal(messageLeaksPoint(wire, phantom.x, phantom.y), false, 'Phantom x,y must not be sent');
+  assert.equal(messageLeaksPoint(wire, phantomFar.x, phantomFar.y), false, 'a far Phantom x,y must not be sent');
   assert.equal(messageLeaksPoint(wire, upstairs.x, upstairs.y), false, 'cross-floor x,y must not be sent');
   assert.equal(messageLeaksPoint(wire, far.x, far.y), false, 'a hidden teammate x,y must not be sent');
   assert.equal(wire.map.b.some((row) => row[0] === 'mate'), true, 'the bearing remains without coordinates');
@@ -74,13 +76,13 @@ export function runInterestTest(): void {
   const phase = chase;
   const raw = [
     [me.id, me.x, me.y, 2, 0, 0],
-    [phantom.id, phantom.x, phantom.y, 0, 0, 0],
+    [phantomFar.id, phantomFar.x, phantomFar.y, 0, 0, 0],
     [upstairs.id, upstairs.x, upstairs.y, 0, 0, 1],
     [far.id, far.x, far.y, 1, 1, 0, 0, 180],
     [mate.id, mate.x, mate.y, 2, 1, 0],
   ] as const;
   const kept = filterIncomingPoses(raw, 'me', phase);
-  assert.equal(messageLeaksPoint(kept, phantom.x, phantom.y), false);
+  assert.equal(messageLeaksPoint(kept, phantomFar.x, phantomFar.y), false);
   assert.equal(messageLeaksPoint(kept, upstairs.x, upstairs.y), false);
   assert.equal(messageLeaksPoint(kept, far.x, far.y), false);
   assert.ok(kept.some((row) => row[0] === 'mate'));
@@ -122,16 +124,17 @@ export function runInterestTest(): void {
   const nearBody = { id: 'mate', x: 440, y: 420, tint: 1 };
   const farBody = { id: 'far', x: 400 + MINIMAP_WINDOW, y: 400, tint: 2 };
   assert.deepEqual(silhouettesInWindow([nearBody, farBody], 400, 400).map((s) => s.id), ['mate'], 'outside the crop is not drawn');
-  // What reaches the silhouettes is the interest-filtered pose list: no Phantom, no other floor.
+  // What reaches the silhouettes is the interest-filtered pose list: no far Phantom, no other floor.
   const allowed = posesForViewer(me, [me, mate, phantom, upstairs], chase.phase).map((r) => r[0]);
-  assert.ok(!allowed.includes('ph') && !allowed.includes('up'), 'only allowed bodies can become silhouettes');
+  assert.ok(allowed.includes('ph') && allowed.includes('mate') && !allowed.includes('up'), 'a close Phantom can be a silhouette; another floor cannot');
 
   const furn = minimapFurniture(FLOOR_GROUND, 560, 424);
   assert.ok(furn.some((r) => r.width === 120 && r.height === 56), 'the dining table footprint is on the map');
   assert.ok(furn.every((r) => r.x < 560 + MINIMAP_WINDOW / 2 && r.x + r.width > 560 - MINIMAP_WINDOW / 2));
-  const up = minimapFurniture(FLOOR_UPPER, 620, -350);
+  const up = minimapFurniture(FLOOR_UPPER, 580, -150);
   assert.ok(up.some((r) => r.width === 110 && r.height === 58), 'floor 2 furniture (the piano) is on the map');
-  assert.ok(minimapWalls(FLOOR_UPPER, 620, -350).length > 4, 'floor 2 walls are on the map');
+  assert.ok(minimapWalls(FLOOR_UPPER, 580, -150).length >= 4, 'floor 2 walls are on the map');
+  assert.ok(MINIMAP_WINDOW >= 260 && MINIMAP_WINDOW <= 347, 'the crop is about 1.5–2× tighter than the old 520 window');
   assert.equal(minimapShowsFullPlan('phantom'), true);
   assert.equal(minimapShowsFullPlan('player'), false);
   assert.ok(allMinimapFurniture(FLOOR_UPPER).length >= up.length, 'the Phantom map lists every floor 2 footprint');
@@ -152,7 +155,20 @@ export function runInterestTest(): void {
   assert.equal(mayShareExactPose(ph, { ...lit, l: 0, x: 80 }, 'chase'), true, 'except inside her dark vision');
   assert.equal(mayShareExactPose(ph, { ...lit, x: 200 }, 'chase', () => false), false, 'walls hide a beam');
   assert.equal(mayShareExactPose(ph, lit, 'search'), false, 'no player poses for the Phantom outside the chase');
-  assert.equal(mayShareExactPose({ ...lit, id: 'me' }, { ...ph, x: 440 }, 'chase'), false, 'players never get the Phantom (Stage 5)');
+  const hunter: InterestActor = { id: 'me', role: 'player', x: 0, y: 0, f: 0, d: 2, a: 0, l: 1 };
+  const closePh: InterestActor = { id: 'ph', role: 'phantom', x: 40, y: 0, f: 0, l: 0 };
+  const conePh: InterestActor = { id: 'ph', role: 'phantom', x: 200, y: 0, f: 0, l: 0 };
+  const behindPh: InterestActor = { id: 'ph', role: 'phantom', x: -200, y: 0, f: 0, l: 0 };
+  assert.equal(mayShareExactPose(hunter, closePh, 'chase'), true, 'Phantom inside the 72px dim radius is seen');
+  assert.equal(mayShareExactPose(hunter, closePh, 'search'), true, 'the same rule holds in search');
+  assert.ok(Math.hypot(closePh.x - hunter.x, closePh.y - hunter.y) < PLAYER_DIM_RADIUS);
+  assert.equal(mayShareExactPose(hunter, conePh, 'chase'), true, 'Phantom in the lit cone with LOS is seen');
+  assert.equal(mayShareExactPose({ ...hunter, l: 0 }, conePh, 'chase'), false, 'flashlight off: not in dim radius, not seen');
+  assert.equal(mayShareExactPose(hunter, behindPh, 'chase'), false, 'Phantom behind the beam is not sent');
+  assert.equal(mayShareExactPose(hunter, { ...conePh, f: 1 }, 'chase'), false, 'cross-floor Phantom is omitted');
+  assert.equal(mayShareExactPose(hunter, conePh, 'chase', () => false), false, 'a wall hides a cone but not dim-radius sight');
+  assert.equal(mayShareExactPose(hunter, closePh, 'hiding'), false, 'waiting players get no Phantom pose');
+  assert.equal(mayShareExactPose(hunter, conePh, 'ended'), false, 'only search and chase share a Phantom pose');
   assert.equal(facingAngle({ x: 1, y: 0 }), 0);
   assert.equal(facingAngle({ x: 0, y: 0 }), null);
 

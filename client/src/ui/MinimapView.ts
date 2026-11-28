@@ -4,15 +4,14 @@
  * centred on the player. Only the parts this player's light has revealed are
  * drawn. People the server already allowed this phone to see are hooded
  * silhouettes; you have a facing wedge. Anyone else is, at most, a bearing
- * arrow on the rim. A Phantom gets the full floor plan, unfogged, and no arrows.
+ * arrow on the rim. A Phantom gets the same tighter crop, unfogged and at constant brightness, and no arrows.
  */
 import Phaser from 'phaser';
 import { FLOOR_GROUND, floorBounds, type FloorId } from '../data/houseFloors';
 import { BEARING_SECTORS } from '../logic/interest';
 import {
-  allMinimapFurniture, allMinimapWalls, floorToMinimap, minimapFurniture, minimapShowsFullPlan,
-  minimapWalls, pushReveal, silhouettesInWindow, windowToMinimap, MINIMAP_WINDOW,
-  type MinimapFrame, type RevealStamp,
+  minimapFurniture, minimapShowsFullPlan, minimapWalls, pushReveal, silhouettesInWindow,
+  windowToMinimap, MINIMAP_WINDOW, type MinimapFrame, type RevealStamp,
 } from '../logic/minimap';
 import { currentShellLayout } from './currentLayout';
 import { minimapBox } from './shellLayout';
@@ -63,11 +62,11 @@ export class MinimapView {
       }
     }
     if (this.floor !== frame.floor) { this.floor = frame.floor; this.dirty = true; }
-    const sil = fullPlan ? [...frame.silhouettes] : silhouettesInWindow(frame.silhouettes, frame.x, frame.y);
+    const sil = silhouettesInWindow(frame.silhouettes, frame.x, frame.y);
     const seen = new Set(sil.map((p) => p.id));
     const bearings = frame.role === 'phantom' ? [] : frame.bearings.filter((b) => !seen.has(b.id));
     const key = [
-      Math.round(frame.x / 2), Math.round(frame.y / 2), frame.floor, fullPlan ? 'full' : this.stamps.length,
+      Math.round(frame.x / 2), Math.round(frame.y / 2), frame.floor, fullPlan ? 'clear' : this.stamps.length,
       bearings.map((b) => `${b.id}:${b.sector}`).join('|'),
       sil.map((p) => `${p.id}:${Math.round(p.x / 2)}:${Math.round(p.y / 2)}`).join('|'),
       Math.round((frame.facing ?? 99) * 8),
@@ -104,22 +103,14 @@ export class MinimapView {
     if (!tex) return;
     const ctx = tex.getContext();
     const fullPlan = minimapShowsFullPlan(frame.role);
-    const b = floorBounds(frame.floor);
-    // Phantom: fit the whole floor in the circle. Players: a cropped, fogged window.
-    const side = PX * Math.SQRT1_2;
-    const margin = (PX - side) / 2;
-    const fitScale = side / Math.max(b.width, b.height);
-    const ox = margin + (side - b.width * fitScale) / 2;
-    const oy = margin + (side - b.height * fitScale) / 2;
-    const to = fullPlan
-      ? (wx: number, wy: number) => ({ x: ox + (wx - b.x) * fitScale, y: oy + (wy - b.y) * fitScale })
-      : (wx: number, wy: number) => windowToMinimap(wx, wy, frame.x, frame.y, PX);
-    const k = fullPlan ? fitScale : PX / MINIMAP_WINDOW;
+    const to = (wx: number, wy: number) => windowToMinimap(wx, wy, frame.x, frame.y, PX);
+    const k = PX / MINIMAP_WINDOW;
     ctx.clearRect(0, 0, PX, PX);
     ctx.save();
     ctx.beginPath();
     ctx.arc(PX / 2, PX / 2, PX / 2 - 1, 0, Math.PI * 2);
     ctx.clip();
+    // Phantom: the whole crop is lit at a constant brightness. Players start in fog.
     ctx.fillStyle = fullPlan ? '#1c2d33' : '#080c12';
     ctx.fillRect(0, 0, PX, PX);
     if (!fullPlan) {
@@ -137,14 +128,12 @@ export class MinimapView {
       ctx.clip(reveal);
     }
     ctx.fillStyle = '#c5d4dc';
-    const walls = fullPlan ? allMinimapWalls(frame.floor) : minimapWalls(frame.floor, frame.x, frame.y);
-    for (const w of walls) {
+    for (const w of minimapWalls(frame.floor, frame.x, frame.y)) {
       const p = to(w.x, w.y);
       ctx.fillRect(p.x, p.y, Math.max(1, w.width * k), Math.max(1, w.height * k));
     }
     ctx.fillStyle = '#3e5560';
-    const furn = fullPlan ? allMinimapFurniture(frame.floor) : minimapFurniture(frame.floor, frame.x, frame.y);
-    for (const f of furn) {
+    for (const f of minimapFurniture(frame.floor, frame.x, frame.y)) {
       const p = to(f.x, f.y);
       ctx.fillRect(p.x, p.y, Math.max(1, f.width * k), Math.max(1, f.height * k));
     }
@@ -241,22 +230,11 @@ export class MinimapView {
       this.people.fillTriangle(tipX, tipY, b1x, b1y, b2x, b2y);
     };
     const k2 = box.w / MINIMAP_WINDOW;
-    const at = (wx: number, wy: number) => {
-      if (fullPlan) return floorToMinimap(frame.floor, wx, wy, box);
-      return { x: cx + (wx - frame.x) * k2, y: cy + (wy - frame.y) * k2 };
-    };
     for (const p of sil) {
-      const pos = at(p.x, p.y);
-      hood(pos.x, pos.y, p.tint, false);
+      hood(cx + (p.x - frame.x) * k2, cy + (p.y - frame.y) * k2, p.tint, false);
     }
-    if (fullPlan) {
-      const self = at(frame.x, frame.y);
-      hood(self.x, self.y, 0xe8f0f4, true);
-      if (frame.facing != null) wedge(self.x, self.y, frame.facing, 0xe8f0f4);
-    } else {
-      hood(cx, cy, 0xe8f0f4, true);
-      if (frame.facing != null) wedge(cx, cy, frame.facing, 0xe8f0f4);
-    }
+    hood(cx, cy, 0xe8f0f4, true);
+    if (frame.facing != null) wedge(cx, cy, frame.facing, 0xe8f0f4);
     this.dirty = false;
   }
 

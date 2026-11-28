@@ -27,7 +27,7 @@ export class RemotePlayer {
   private labelLift = 0;
   private floorLevel: FloorId = FLOOR_GROUND;
   private sameFloorVisible = true;
-  /** Search hides Phantoms from the house, and hides the house from a Phantom. */
+  /** Waiting or outside the house hides the body; interest already decided who is in remotes. */
   private roleVisible = true;
   private role: RoundRole = 'player';
   private showPhantomMark = false;
@@ -68,7 +68,10 @@ export class RemotePlayer {
 
   setVisible(v: boolean): void {
     const show = v && this.sameFloorVisible && this.roleVisible;
-    this.body.setVisible(show); this.tint?.setVisible(show); this.label.setVisible(show);
+    this.body.setVisible(show);
+    // The Phantom has no hoodie tint; never turn it back on after setRole.
+    this.tint?.setVisible(show && this.role !== 'phantom');
+    this.label.setVisible(show);
   }
 
   setFloor(floor: FloorId): void {

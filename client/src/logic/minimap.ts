@@ -16,8 +16,8 @@ export interface MinimapBearing { id: string; sector: number; tint: number }
 
 export interface MinimapSilhouette { id: string; x: number; y: number; tint: number }
 
-/** World pixels across the circle: a cropped section of the floor plan around the player. */
-export const MINIMAP_WINDOW = 520;
+/** World pixels across the circle: a cropped section of the floor plan around you. */
+export const MINIMAP_WINDOW = 300;
 
 /** World point to circle-local pixels (0..size), centred on the player. */
 export function windowToMinimap(wx: number, wy: number, cx: number, cy: number, size: number): { x: number; y: number } {
@@ -30,7 +30,11 @@ export function rectsInWindow(rects: readonly Rect[], cx: number, cy: number): R
   return rects.filter((r) => r.x < cx + h && r.x + r.width > cx - h && r.y < cy + h && r.y + r.height > cy - h);
 }
 
-/** The Phantom sees the whole floor plan, unfogged and at constant brightness. Players keep exploration fog. */
+/**
+ * The Phantom's crop is unfogged and at constant brightness (no exploration
+ * shading). Players keep a tighter crop with exploration fog. Both stay centred
+ * on the local body.
+ */
 export function minimapShowsFullPlan(role: RoundRole | null): boolean {
   return role === 'phantom';
 }
