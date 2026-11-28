@@ -69,6 +69,10 @@ export interface GameLink {
   sendSkipHiding(): void;
   sendSetPaperCode(code: string[]): void;
   sendUnlockBedroom(): void;
+  sendCutWire(): void;
+  sendBattery(op: 'insert' | 'remove', slot: number): void;
+  sendCar(op: 'place' | 'remove', slot: number): void;
+  sendWalkOut(): void;
   sendMinigameStart(): void;
   sendMinigameWin(log: LogEvent[]): void;
   sendMinigameClose(): void;
@@ -500,6 +504,10 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   sendSkipHiding(): void { if (!this.left) this.room.send('skipHiding', {}); }
   sendSetPaperCode(code: string[]): void { if (!this.left) this.room.send('setPaperCode', { code }); }
   sendUnlockBedroom(): void { if (!this.left) this.room.send('unlockBedroom', {}); }
+  sendCutWire(): void { this.send('cutWire', {}); }
+  sendBattery(op: 'insert' | 'remove', slot: number): void { this.send('battery', { op, slot }); }
+  sendCar(op: 'place' | 'remove', slot: number): void { this.send('car', { op, slot }); }
+  sendWalkOut(): void { this.send('walkOut', {}); }
   sendItemDrop(x: number, y: number, spotId?: string | null): void { if (!this.left) this.room.send('itemDrop', { x, y, spotId: spotId ?? null }); }
   sendMinigameStart(): void { if (!this.left) this.room.send('minigameStart', {}); }
   sendMinigameWin(log: LogEvent[]): void { if (!this.left) this.room.send('minigameWin', { log }); }

@@ -26,12 +26,17 @@ import {
 } from '../../client/src/logic/footsteps';
 import type { FootstepPayload, PaceView } from '../../client/src/net/protocol';
 import { ItemRound, RoundPublic, createServerRoundFrom, hidingSpotList } from '../../client/src/logic/itemRound';
-import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type WorldItem } from '../../client/src/logic/items';
+import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type ToyCarColour, type WorldItem } from '../../client/src/logic/items';
 import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/bedroomHide';
 import { hideInstanceAlreadyPlaced, hideVariantRequired } from '../../client/src/logic/hidePlacement';
 import { canPassBedroomDoor, nearBedroomDoor } from '../../client/src/logic/doorAccess';
 import { hidingComplete } from '../../client/src/ui/phantomHideSlots';
 import { makeEscapeCode, type EscapeCode } from '../../client/src/logic/escapeCode';
+import {
+  crossedMainDoor, emptyPuzzle, exitPose, isToyColour,
+  nearMainDoor, outsideMainDoor, puzzleReady, stationRangeError, type PuzzleSnapshot,
+} from '../../client/src/logic/escapePuzzle';
+import { puzzleStation, type PuzzleStation } from '../../client/src/data/upperFloorLayout';
 import { DEV_SKIP_HIDING } from '../../client/src/logic/devFlags';
 import { houseLayout } from '../../client/src/data/houseLayout';
 import { onlineSpawnSlots } from '../../client/src/logic/onlineSpawn';
@@ -78,7 +83,12 @@ export interface RoundView {
   endsAt: number;
   serverNow: number;
   roles: RoundRoleRow[];
-  result?: 'phantom-wins';
+  result?: 'phantom-wins' | 'escaped';
+  /** Set when a player walks out. Absent on a time-up win. */
+  winnerId?: string;
+  winnerName?: string;
+  /** Wire, battery slots, car colours, and whether the main door is open. */
+  puzzle?: PuzzleSnapshot;
   entries?: RoundEntry[];
   /** Hiding does not expire on a timer. */
   untimedHiding?: boolean;
@@ -105,7 +115,9 @@ interface RoundClock {
   endsAt: number;
   searchMs: number;
   chaseMs: number;
-  result?: 'phantom-wins';
+  result?: 'phantom-wins' | 'escaped';
+  winnerId?: string;
+  winnerName?: string;
 }
 
 const COLOUR_IDS = new Set<string>(PLAYER_COLOURS.map((c) => c.id));
@@ -232,6 +244,11 @@ export class HouseLogic {
   /** Drawer noise captured when the host presses Start. */
   private drawerNoise: DrawerNoise = 'off';
   private bedroomUnlocked = false;
+  private wireCut = false;
+  private batterySlots: (string | null)[] = emptyPuzzle().batteries;
+  private carSlots: (ToyCarColour | null)[] = emptyPuzzle().cars;
+  private carItems: (string | null)[] = emptyPuzzle().cars.map(() => null);
+  private doorOpen = false;
 
   constructor(readonly code: string, private readonly rng: () => number = defaultRng) {}
 
@@ -360,6 +377,7 @@ export class HouseLogic {
       init.items = []; // Phantom places the kit, including the controller; paper code is not a hidden item.
       this.items = new ItemRound(init);
       this.bedroomUnlocked = false;
+      this.resetPuzzle();
       // Only Phantoms spawn in the house during hiding. Everyone else waits outside it.
       const players = this.lobby?.state.players ?? [];
       this.assignRoles(players.map((p) => p.id));
@@ -495,6 +513,11 @@ export class HouseLogic {
     }
     const view: RoundView = { phase: r.phase, endsAt: r.endsAt, serverNow: now, roles };
     if (r.result) view.result = r.result;
+    if (r.winnerId) {
+      view.winnerId = r.winnerId;
+      view.winnerName = r.winnerName;
+    }
+    view.puzzle = this.puzzleView();
     if (entries && entries.length) view.entries = entries;
     if (r.phase === 'hiding') {
       view.untimedHiding = true;
@@ -800,7 +823,7 @@ export class HouseLogic {
       p.f = floor;
       if (poseOnFloor(p, PLAYER_BODY_RADIUS) && !pointBlocked(p.x, p.y, movementBlockersForFloor(floor), PLAYER_BODY_RADIUS)) {
         this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
-        return p;
+        return this.finishMove(id, role, prev.pose, p);
       }
     }
     const elapsed = Math.max(0, now - prev.at);
@@ -828,7 +851,7 @@ export class HouseLogic {
       }
       this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
       this.noteFootstep(id, prev.pose, p, this.settledPace(id, now).mode, now);
-      return p;
+      return this.finishMove(id, role, prev.pose, p);
     }
     const dx = p.x - prev.pose.x, dy = p.y - prev.pose.y;
     const dist = Math.hypot(dx, dy);
@@ -842,7 +865,8 @@ export class HouseLogic {
     p.d = p.d ?? prev.pose.d;
     p.m = p.m ?? prev.pose.m;
     const passBedroom = canPassBedroomDoor(role, this.bedroomUnlocked, false);
-    const blockers = movementBlockersForFloor(prev.pose.f, false, passBedroom);
+    const passMain = this.doorOpen;
+    const blockers = movementBlockersForFloor(prev.pose.f, false, passBedroom, passMain);
     const slid = resolveMove(prev.pose, p, blockers, max, PLAYER_BODY_RADIUS);
     if (slid.x !== p.x || slid.y !== p.y) this.corrections++;
     p.x = slid.x;
@@ -870,7 +894,7 @@ export class HouseLogic {
     const creditMs = Math.max(0, budgetMs - spentMs);
     this.poses.set(id, { pose: p, at: now, dirty: true, creditMs });
     this.noteFootstep(id, prev.pose, p, pace.mode, now);
-    return p;
+    return this.finishMove(id, role, prev.pose, p);
   }
 
   /**
@@ -1010,6 +1034,196 @@ export class HouseLogic {
     }
     this.items.setCode(code);
     this.phaseDirty = true;
+    return { ok: true };
+  }
+
+  puzzleView(): PuzzleSnapshot {
+    return {
+      wireCut: this.wireCut,
+      batteries: [...this.batterySlots],
+      cars: [...this.carSlots],
+      doorOpen: this.doorOpen,
+    };
+  }
+
+  isDoorOpen(): boolean { return this.doorOpen; }
+
+  private resetPuzzle(): void {
+    const blank = emptyPuzzle();
+    this.wireCut = false;
+    this.batterySlots = blank.batteries;
+    this.carSlots = blank.cars;
+    this.carItems = blank.cars.map(() => null);
+    this.doorOpen = false;
+  }
+
+  /** First pose through the open main door during chase wins. Search and the Phantom do not. */
+  private finishMove(id: string, role: RoundRole, prev: Pose, next: Pose): Pose {
+    if (this.doorOpen && this.round?.phase === 'chase' && role === 'player' && crossedMainDoor(prev, next)) {
+      this.awardEscape(id);
+    }
+    return next;
+  }
+
+  private awardEscape(playerId: string): void {
+    if (!this.round || this.round.phase === 'ended' || this.round.winnerId) return;
+    const name = this.lobby?.state.players.find((p) => p.id === playerId)?.nickname ?? 'A player';
+    this.round.phase = 'ended';
+    this.round.result = 'escaped';
+    this.round.winnerId = playerId;
+    this.round.winnerName = name;
+    this.round.endsAt = this.clockNow;
+    this.phaseDirty = true;
+  }
+
+  private refreshDoor(): void {
+    if (!this.doorOpen && puzzleReady(this.puzzleView(), this.items?.code)) this.doorOpen = true;
+    this.phaseDirty = true;
+  }
+
+  /** A player in search or chase. The Phantom, and hiding, are refused. */
+  private puzzlePlayer(session: string): { ok: true; id: string; pose: Pose } | { ok: false; error: string } {
+    const id = this.bySession.get(session);
+    if (!id || !this.started || !this.items || !this.round) return { ok: false, error: 'not-started' };
+    if ((this.roles.get(id) ?? 'player') !== 'player') return { ok: false, error: 'not-allowed' };
+    const phase = this.round.phase;
+    if (phase !== 'search' && phase !== 'chase') return { ok: false, error: 'not-allowed' };
+    const pose = this.poseOf(id);
+    if (!pose) return { ok: false, error: 'too-far' };
+    return { ok: true, id, pose };
+  }
+
+  private atStation(pose: Pose, stationId: PuzzleStation['id']): { ok: true; station: PuzzleStation } | { ok: false; error: string } {
+    const station = puzzleStation(stationId);
+    if (!station) return { ok: false, error: 'no-station' };
+    const error = stationRangeError(pose, station);
+    if (error) return { ok: false, error };
+    return { ok: true, station };
+  }
+
+  private park(item: WorldItem, station: PuzzleStation, slot: number): void {
+    item.heldBy = null;
+    item.spotId = `station:${station.id}:${slot}`;
+    item.x = station.x;
+    item.y = station.y;
+    item.f = station.floor;
+  }
+
+  private toHand(item: WorldItem, playerId: string, pose: Pose): void {
+    item.heldBy = playerId;
+    item.spotId = null;
+    item.x = pose.x;
+    item.y = pose.y;
+    item.f = pose.f ?? 0;
+  }
+
+  private readSlot(msg: unknown, kind: 'battery' | 'car', limit: number): { op: 'insert' | 'remove' | 'place'; slot?: number } | null {
+    if (!isObj(msg) || typeof msg.op !== 'string') return null;
+    const allowed = kind === 'battery' ? ['insert', 'remove'] : ['place', 'remove'];
+    if (!allowed.includes(msg.op)) return null;
+    if (msg.slot === undefined) return { op: msg.op as 'insert' | 'remove' | 'place' };
+    if (!finite(msg.slot) || !Number.isInteger(msg.slot) || msg.slot < 0 || msg.slot >= limit) return null;
+    return { op: msg.op as 'insert' | 'remove' | 'place', slot: msg.slot };
+  }
+
+  cutWire(session: string): { ok: boolean; error?: string } {
+    const actor = this.puzzlePlayer(session);
+    if (!actor.ok) return actor;
+    const at = this.atStation(actor.pose, 'main_door_wire');
+    if (!at.ok) return at;
+    if (this.wireCut) return { ok: true };
+    const held = this.items!.heldBy(actor.id);
+    if (!held || held.kind !== 'wire_cutter') return { ok: false, error: 'wrong-item' };
+    this.wireCut = true;
+    this.refreshDoor();
+    return { ok: true };
+  }
+
+  battery(session: string, msg: unknown): { ok: boolean; error?: string } {
+    const actor = this.puzzlePlayer(session);
+    if (!actor.ok) return actor;
+    const at = this.atStation(actor.pose, 'battery_station');
+    if (!at.ok) return at;
+    const parsed = this.readSlot(msg, 'battery', this.batterySlots.length);
+    if (!parsed) return { ok: false, error: 'bad-slot' };
+    if (this.doorOpen) return { ok: false, error: 'door-open' };
+    if (parsed.op === 'insert') {
+      const held = this.items!.heldBy(actor.id);
+      if (!held || held.kind !== 'battery') return { ok: false, error: 'wrong-item' };
+      const slot = parsed.slot ?? this.batterySlots.findIndex((s) => s == null);
+      if (slot < 0) return { ok: false, error: 'full' };
+      if (this.batterySlots[slot]) return { ok: false, error: 'slot-taken' };
+      this.batterySlots[slot] = held.id;
+      this.park(held, at.station, slot);
+      this.refreshDoor();
+      return { ok: true };
+    }
+    const slot = parsed.slot ?? [...this.batterySlots].reverse().findIndex((s) => s != null);
+    const index = parsed.slot ?? (slot < 0 ? -1 : this.batterySlots.length - 1 - slot);
+    if (index < 0 || !this.batterySlots[index]) return { ok: false, error: 'empty' };
+    if (this.items!.heldBy(actor.id)) return { ok: false, error: 'hands-full' };
+    const item = this.items!.items.find((i) => i.id === this.batterySlots[index]);
+    if (!item) return { ok: false, error: 'empty' };
+    this.batterySlots[index] = null;
+    this.toHand(item, actor.id, actor.pose);
+    this.refreshDoor();
+    return { ok: true };
+  }
+
+  car(session: string, msg: unknown): { ok: boolean; error?: string } {
+    const actor = this.puzzlePlayer(session);
+    if (!actor.ok) return actor;
+    const at = this.atStation(actor.pose, 'car_table');
+    if (!at.ok) return at;
+    const parsed = this.readSlot(msg, 'car', this.carSlots.length);
+    if (!parsed) return { ok: false, error: 'bad-slot' };
+    if (this.doorOpen) return { ok: false, error: 'door-open' };
+    if (parsed.op === 'place') {
+      const held = this.items!.heldBy(actor.id);
+      if (!held || held.kind !== 'toy_car' || !isToyColour(held.variant)) return { ok: false, error: 'wrong-item' };
+      if (this.carSlots.includes(held.variant)) return { ok: false, error: 'already-placed' };
+      const slot = parsed.slot ?? this.carSlots.findIndex((s) => s == null);
+      if (slot < 0) return { ok: false, error: 'full' };
+      if (this.carSlots[slot]) return { ok: false, error: 'slot-taken' };
+      this.carSlots[slot] = held.variant;
+      this.carItems[slot] = held.id;
+      this.park(held, at.station, slot);
+      this.refreshDoor();
+      return { ok: true };
+    }
+    const fallback = [...this.carSlots].reverse().findIndex((s) => s != null);
+    const index = parsed.slot ?? (fallback < 0 ? -1 : this.carSlots.length - 1 - fallback);
+    if (index < 0 || !this.carItems[index]) return { ok: false, error: 'empty' };
+    if (this.items!.heldBy(actor.id)) return { ok: false, error: 'hands-full' };
+    const item = this.items!.items.find((i) => i.id === this.carItems[index]);
+    if (!item) return { ok: false, error: 'empty' };
+    this.carSlots[index] = null;
+    this.carItems[index] = null;
+    this.toHand(item, actor.id, actor.pose);
+    this.refreshDoor();
+    return { ok: true };
+  }
+
+  /**
+   * Explicit walk-out. Chase only, and only once the door is open. A pose that
+   * crosses the threshold during chase wins the same way (see finishMove).
+   */
+  walkOut(session: string): { ok: boolean; error?: string } {
+    const actor = this.puzzlePlayer(session);
+    if (!actor.ok) return actor;
+    if (this.round!.phase !== 'chase') return { ok: false, error: 'not-allowed' };
+    if (!this.doorOpen) return { ok: false, error: 'shut' };
+    if ((actor.pose.f ?? 0) !== 0) return { ok: false, error: 'wrong-floor' };
+    if (!nearMainDoor(actor.pose) && !outsideMainDoor(actor.pose)) return { ok: false, error: 'too-far' };
+    if (!outsideMainDoor(actor.pose)) {
+      const out = exitPose(actor.pose);
+      const prev = this.poses.get(actor.id);
+      const pose: Pose = { ...actor.pose, x: out.x, y: out.y, f: 0, m: 1 };
+      if (prev) prev.pose = pose;
+      else this.poses.set(actor.id, { pose, at: this.clockNow, dirty: true, creditMs: 0 });
+      if (prev) prev.dirty = true;
+    }
+    this.awardEscape(actor.id);
     return { ok: true };
   }
 

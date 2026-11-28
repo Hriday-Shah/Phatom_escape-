@@ -23,6 +23,7 @@ import { runHidePlacementTest } from './hidePlacementTest';
 import { runInterestTest } from './interestTest';
 import { runPaceTest } from './paceTest';
 import { runFootstepTest } from './footstepTest';
+import { runEscapePuzzleTest } from './escapePuzzleTest';
 
 console.log('Running tests...\n');
 
@@ -48,6 +49,7 @@ try {
   runInterestTest();
   runPaceTest();
   runFootstepTest();
+  runEscapePuzzleTest();
   console.log('\n✅ All tests passed!');
   process.exit(0);
 } catch (error) {

@@ -93,6 +93,17 @@ export const PLACEHOLDER_ART: Record<string, { w: number; h: number; draw: Draw 
   ph_wire: { w: 8, h: 14, draw: (px) => {
     px(0, 0, 8, 14, EDGE); px(1, 1, 6, 12, '#4a4e52'); px(2, 3, 1, 9, '#c83a2a'); px(4, 3, 1, 9, '#2a6ac8'); px(6, 3, 1, 9, '#d8b82a');
   } },
+  /** Cut wire box: the same housing with a gap in each lead. No approved sprite yet. */
+  ph_wire_cut: { w: 8, h: 14, draw: (px) => {
+    px(0, 0, 8, 14, EDGE); px(1, 1, 6, 12, '#4a4e52');
+    px(2, 3, 1, 3, '#c83a2a'); px(2, 9, 1, 3, '#c83a2a');
+    px(4, 3, 1, 3, '#2a6ac8'); px(4, 9, 1, 3, '#2a6ac8');
+    px(6, 3, 1, 3, '#d8b82a'); px(6, 9, 1, 3, '#d8b82a');
+  } },
+  /** Empty groove on the car table. Filled slots use the approved toy-car sprites. */
+  ph_car_slot: { w: 14, h: 8, draw: (px, w, h) => {
+    px(0, 0, w, h, EDGE); px(1, 1, w - 2, h - 2, '#1a120c'); px(2, 2, w - 4, 1, WOOD_L);
+  } },
 };
 
 /** Register every placeholder that has no approved texture under the same key. */

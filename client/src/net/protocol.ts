@@ -52,6 +52,7 @@ export const WAKE_MAX_MS = 75000;
 export const WAKING_TEXT = 'Waking up the game server… free hosting can take up to a minute.';
 
 import type { RoundPhase, RoundRole } from '../logic/roundPhase';
+import type { PuzzleSnapshot } from '../logic/escapePuzzle';
 
 /** Server phase clock. `endsAt` and `serverNow` are server epoch milliseconds. */
 export interface PhasePayload {
@@ -59,7 +60,12 @@ export interface PhasePayload {
   endsAt: number;
   serverNow: number;
   roles: { id: string; role: RoundRole }[];
-  result?: 'phantom-wins';
+  result?: 'phantom-wins' | 'escaped';
+  /** Who walked out. Set only when `result` is `escaped`. */
+  winnerId?: string;
+  winnerName?: string;
+  /** Wire, batteries, cars, and the main door. Present once the round has started. */
+  puzzle?: PuzzleSnapshot;
   entries?: { id: string; x: number; y: number; f: number }[];
   untimedHiding?: boolean;
   bedroomUnlocked?: boolean;

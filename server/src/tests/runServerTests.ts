@@ -16,7 +16,10 @@ import { houseLayout } from '../../../client/src/data/houseLayout';
 import { FLOOR_GROUND, FLOOR_UPPER, STAIR_LAND_GROUND, STAIR_LAND_UPPER, poseInsideFloor } from '../../../client/src/data/houseFloors';
 import { movementBlockersForFloor, spotFloor, STAIR_PAD_GROUND, STAIR_PAD_UPPER } from '../../../client/src/logic/floorMovement';
 import type { FloorId } from '../../../client/src/data/houseFloors';
-import { PUZZLE_STATIONS, upperFloorLayout } from '../../../client/src/data/upperFloorLayout';
+import { PUZZLE_STATIONS, puzzleStation, upperFloorLayout } from '../../../client/src/data/upperFloorLayout';
+import { doorThresholdY, mainDoorRect } from '../../../client/src/logic/escapePuzzle';
+import type { EscapeCode } from '../../../client/src/logic/escapeCode';
+import type { ItemKind, ToyCarColour } from '../../../client/src/logic/items';
 import { isOpenSurfaceSpot } from '../../../client/src/data/allSpots';
 import { solvingLog, replayWin, createPuzzle } from '../../../client/src/logic/minigames/replay';
 import { DEV_SKIP_HIDING } from '../../../client/src/logic/devFlags';
@@ -2095,6 +2098,262 @@ test('footsteps reach a Phantom by pace and distance, and never name the walker'
   const phantomStep = self.h.move(self.phantom, { x: from.x + 4, y: from.y, d: 2, m: 1, f: 0 }, t0 + 200);
   assert.ok(phantomStep);
   assert.equal(self.h.takeFootsteps().length, 0, 'the Phantom does not plant footsteps');
+});
+
+console.log('Stage 4 escape puzzle');
+
+const CODE: EscapeCode = ['red', 'blue', 'violet', 'yellow'];
+
+function holdItem(h: HouseLogic, session: string, kind: ItemKind, variant?: string): void {
+  const pid = h.playerId(session)!;
+  for (const item of h.items!.items) {
+    if (item.heldBy === pid) item.heldBy = null;
+  }
+  h.items!.items.push({
+    id: `hand-${kind}-${variant ?? 'x'}-${h.items!.items.length}`,
+    kind,
+    variant,
+    spotId: null,
+    x: 0,
+    y: 0,
+    f: 0,
+    heldBy: pid,
+  });
+}
+
+function atStation(h: HouseLogic, session: string, id: 'car_table' | 'main_door_wire' | 'battery_station', now: number, dx = 0, dy = 0, floor?: FloorId): void {
+  const station = puzzleStation(id)!;
+  stand(h, session, station.x + dx, station.y + dy, now, floor ?? station.floor);
+}
+
+function searchPlayers(): { h: HouseLogic; player: string; other: string; phantom: string } {
+  const h = room(3, () => 0);
+  h.updateSettings('s0', { patch: { hidingMinutes: 1, searchMinutes: 1, chaseMinutes: 5, phantoms: 1 } });
+  assert.equal(h.start('s0', 0).ok, true);
+  h.items!.setCode(CODE);
+  enterSearch(h, 60_000);
+  return { h, player: sessionRole(h, 'player'), other: [...['s0', 's1', 's2']].find((s) => s !== sessionRole(h, 'player') && s !== sessionRole(h, 'phantom'))!, phantom: sessionRole(h, 'phantom') };
+}
+
+function crossDoor(h: HouseLogic, session: string, now: number) {
+  const door = mainDoorRect();
+  const x = door.x + door.width / 2;
+  const insideY = door.y - 40;
+  stand(h, session, x, insideY, now, 0);
+  return h.move(session, { x, y: doorThresholdY() + 24, d: 0, m: 1, f: 0 }, now + 1000);
+}
+
+test('each puzzle job is refused out of reach, on the wrong floor, with the wrong item, and during hiding', () => {
+  const hiding = room(2, () => 0);
+  hiding.start('s0', 0);
+  hiding.items!.setCode(CODE);
+  const hider = sessionRole(hiding, 'player');
+  atStation(hiding, hider, 'main_door_wire', 10);
+  holdItem(hiding, hider, 'wire_cutter');
+  assert.equal(hiding.cutWire(hider).error, 'not-allowed', 'wire during hiding');
+  atStation(hiding, hider, 'battery_station', 11);
+  holdItem(hiding, hider, 'battery', '1');
+  assert.equal(hiding.battery(hider, { op: 'insert', slot: 0 }).error, 'not-allowed', 'battery during hiding');
+  atStation(hiding, hider, 'car_table', 12);
+  holdItem(hiding, hider, 'toy_car', 'red');
+  assert.equal(hiding.car(hider, { op: 'place', slot: 0 }).error, 'not-allowed', 'car during hiding');
+  assert.equal(hiding.puzzleView().wireCut, false);
+  assert.equal(hiding.puzzleView().doorOpen, false);
+
+  const { h, player, phantom } = searchPlayers();
+  const wire = puzzleStation('main_door_wire')!;
+  const battery = puzzleStation('battery_station')!;
+  const table = puzzleStation('car_table')!;
+  atStation(h, player, 'main_door_wire', 70_000, 0, wire.reach + 40);
+  holdItem(h, player, 'wire_cutter');
+  assert.equal(h.cutWire(player).error, 'too-far', 'wire out of reach');
+  atStation(h, player, 'main_door_wire', 70_100, 0, 0, wire.floor === 0 ? 1 : 0);
+  assert.equal(h.cutWire(player).error, 'wrong-floor', 'wire on the wrong floor');
+  atStation(h, player, 'main_door_wire', 70_200);
+  holdItem(h, player, 'battery', '1');
+  assert.equal(h.cutWire(player).error, 'wrong-item', 'wire without the cutter');
+  atStation(h, phantom, 'main_door_wire', 70_300);
+  holdItem(h, phantom, 'wire_cutter');
+  assert.equal(h.cutWire(phantom).error, 'not-allowed', 'the Phantom cannot cut the wire');
+
+  atStation(h, player, 'battery_station', 70_400, 0, battery.reach + 40);
+  holdItem(h, player, 'battery', '1');
+  assert.equal(h.battery(player, { op: 'insert', slot: 0 }).error, 'too-far', 'battery out of reach');
+  atStation(h, player, 'battery_station', 70_500, 0, 0, battery.floor === 0 ? 1 : 0);
+  assert.equal(h.battery(player, { op: 'insert', slot: 0 }).error, 'wrong-floor', 'battery on the wrong floor');
+  atStation(h, player, 'battery_station', 70_600);
+  holdItem(h, player, 'wire_cutter');
+  assert.equal(h.battery(player, { op: 'insert', slot: 0 }).error, 'wrong-item', 'battery slot wants a battery');
+  atStation(h, phantom, 'battery_station', 70_700);
+  holdItem(h, phantom, 'battery', '1');
+  assert.equal(h.battery(phantom, { op: 'insert', slot: 0 }).error, 'not-allowed', 'the Phantom cannot insert a battery');
+
+  atStation(h, player, 'car_table', 70_800, 0, table.reach + 40);
+  holdItem(h, player, 'toy_car', 'red');
+  assert.equal(h.car(player, { op: 'place', slot: 0 }).error, 'too-far', 'car out of reach');
+  atStation(h, player, 'car_table', 70_900, 0, 0, table.floor === 0 ? 1 : 0);
+  assert.equal(h.car(player, { op: 'place', slot: 0 }).error, 'wrong-floor', 'car on the wrong floor');
+  atStation(h, player, 'car_table', 71_000);
+  holdItem(h, player, 'battery', '2');
+  assert.equal(h.car(player, { op: 'place', slot: 0 }).error, 'wrong-item', 'car slot wants a toy car');
+  atStation(h, phantom, 'car_table', 71_100);
+  holdItem(h, phantom, 'toy_car', 'red');
+  assert.equal(h.car(phantom, { op: 'place', slot: 0 }).error, 'not-allowed', 'the Phantom cannot place a car');
+  assert.equal(h.puzzleView().doorOpen, false);
+});
+
+function openTheDoor(h: HouseLogic, session: string, now: number): void {
+  atStation(h, session, 'main_door_wire', now);
+  holdItem(h, session, 'wire_cutter');
+  assert.equal(h.cutWire(session).ok, true);
+  for (let i = 0; i < 4; i++) {
+    atStation(h, session, 'battery_station', now + 10 + i);
+    holdItem(h, session, 'battery', String(i + 1));
+    assert.equal(h.battery(session, { op: 'insert', slot: i }).ok, true, `battery ${i}`);
+  }
+  CODE.forEach((colour, slot) => {
+    atStation(h, session, 'car_table', now + 30 + slot);
+    holdItem(h, session, 'toy_car', colour);
+    assert.equal(h.car(session, { op: 'place', slot }).ok, true, colour);
+  });
+}
+
+test('the door stays shut until the wire is cut, all four batteries are in, and the cars match the code', () => {
+  const { h, player } = searchPlayers();
+  atStation(h, player, 'main_door_wire', 70_000);
+  holdItem(h, player, 'wire_cutter');
+  assert.equal(h.cutWire(player).ok, true);
+  assert.equal(h.puzzleView().wireCut, true);
+  assert.equal(h.puzzleView().doorOpen, false, 'wire alone does not open the door');
+  for (let i = 0; i < 4; i++) {
+    atStation(h, player, 'battery_station', 70_100 + i);
+    holdItem(h, player, 'battery', String(i + 1));
+    assert.equal(h.battery(player, { op: 'insert', slot: i }).ok, true);
+  }
+  assert.equal(h.puzzleView().batteries.filter(Boolean).length, 4);
+  assert.equal(h.puzzleView().doorOpen, false, 'wire and batteries are not enough');
+  const wrong: ToyCarColour[] = ['yellow', 'violet', 'blue', 'red'];
+  wrong.forEach((colour, slot) => {
+    atStation(h, player, 'car_table', 70_200 + slot);
+    holdItem(h, player, 'toy_car', colour);
+    assert.equal(h.car(player, { op: 'place', slot }).ok, true);
+  });
+  assert.equal(h.puzzleView().doorOpen, false, 'the wrong car order stays shut');
+  const blocked = crossDoor(h, player, 80_000);
+  assert.ok(blocked);
+  assert.ok(blocked.y <= doorThresholdY(), `the shut door still blocks (ended y=${blocked.y})`);
+  for (let slot = 3; slot >= 0; slot--) {
+    atStation(h, player, 'car_table', 80_100 + slot);
+    const held = h.items!.heldBy(h.playerId(player)!);
+    if (held) held.heldBy = null;
+    assert.equal(h.car(player, { op: 'remove', slot }).ok, true, `take car ${slot}`);
+  }
+  CODE.forEach((colour, slot) => {
+    atStation(h, player, 'car_table', 80_200 + slot);
+    holdItem(h, player, 'toy_car', colour);
+    assert.equal(h.car(player, { op: 'place', slot }).ok, true);
+  });
+  assert.equal(h.puzzleView().doorOpen, true, 'the right order opens the door');
+  assert.deepEqual(h.puzzleView().cars, CODE);
+});
+
+test('batteries and cars can be taken back before the door opens, and not after', () => {
+  const { h, player } = searchPlayers();
+  atStation(h, player, 'battery_station', 70_000);
+  holdItem(h, player, 'battery', '1');
+  assert.equal(h.battery(player, { op: 'insert', slot: 0 }).ok, true);
+  assert.equal(h.items!.heldBy(h.playerId(player)!), undefined, 'inserting consumes the hand');
+  holdItem(h, player, 'wire_cutter');
+  assert.equal(h.battery(player, { op: 'remove', slot: 0 }).error, 'hands-full', 'remove waits for an empty hand');
+  const cutter = h.items!.heldBy(h.playerId(player)!);
+  if (cutter) cutter.heldBy = null;
+  assert.equal(h.battery(player, { op: 'remove', slot: 0 }).ok, true);
+  assert.equal(h.items!.heldBy(h.playerId(player)!)?.kind, 'battery', 'an empty hand gets the battery back');
+  assert.equal(h.puzzleView().batteries[0], null);
+  atStation(h, player, 'car_table', 70_100);
+  holdItem(h, player, 'toy_car', 'red');
+  assert.equal(h.car(player, { op: 'place', slot: 0 }).ok, true);
+  assert.equal(h.car(player, { op: 'remove', slot: 0 }).ok, true);
+  assert.equal(h.puzzleView().cars[0], null);
+  assert.equal(h.puzzleView().doorOpen, false);
+  openTheDoor(h, player, 71_000);
+  assert.equal(h.puzzleView().doorOpen, true);
+  atStation(h, player, 'battery_station', 72_000);
+  assert.equal(h.battery(player, { op: 'remove', slot: 0 }).error, 'door-open');
+  assert.equal(h.puzzleView().batteries.filter(Boolean).length, 4);
+  atStation(h, player, 'car_table', 72_100);
+  assert.equal(h.car(player, { op: 'remove', slot: 0 }).error, 'door-open');
+  assert.deepEqual(h.puzzleView().cars, CODE);
+  atStation(h, player, 'main_door_wire', 72_200);
+  assert.equal(h.cutWire(player).ok, true, 'the cut wire stays cut');
+  assert.equal(h.puzzleView().wireCut, true);
+});
+
+test('the first pose across the open door in chase wins, and a second player does not', () => {
+  const { h, player, other } = searchPlayers();
+  openTheDoor(h, player, 70_000);
+  h.advance(h.roundView()!.endsAt);
+  assert.equal(h.roundView()!.phase, 'chase');
+  const won = crossDoor(h, player, 130_000);
+  assert.ok(won);
+  assert.ok(won.y > doorThresholdY(), `the winner crossed (y=${won.y})`);
+  const view = h.roundView()!;
+  assert.equal(view.phase, 'ended');
+  assert.equal(view.result, 'escaped');
+  assert.equal(view.winnerId, h.playerId(player));
+  assert.equal(view.winnerName, pl(h, player).nickname);
+  const second = crossDoor(h, other, 140_000);
+  assert.equal(second, null, 'movement stops once someone has escaped');
+  assert.equal(h.roundView()!.winnerId, h.playerId(player), 'the second player does not win');
+});
+
+test('walking out during search is refused even if the door is open, and the Phantom cannot escape', () => {
+  const { h, player, phantom } = searchPlayers();
+  openTheDoor(h, player, 70_000);
+  assert.equal(h.puzzleView().doorOpen, true);
+  assert.equal(h.roundView()!.phase, 'search');
+  atStation(h, player, 'battery_station', 80_000);
+  const door = mainDoorRect();
+  stand(h, player, door.x + door.width / 2, door.y - 20, 80_100, 0);
+  assert.equal(h.walkOut(player).error, 'not-allowed', 'walk-out during search');
+  const slipped = crossDoor(h, player, 80_200);
+  assert.ok(slipped);
+  assert.equal(h.roundView()!.phase, 'search', 'leaving during search does not end the round');
+  assert.equal(h.roundView()!.result, undefined);
+  h.advance(h.roundView()!.endsAt);
+  assert.equal(h.roundView()!.phase, 'chase');
+  stand(h, phantom, door.x + door.width / 2, door.y - 20, 130_000, 0);
+  assert.equal(h.walkOut(phantom).error, 'not-allowed', 'the Phantom cannot walk out');
+  const phantomStep = crossDoor(h, phantom, 131_000);
+  assert.ok(phantomStep);
+  assert.equal(h.roundView()!.phase, 'chase', 'the Phantom crossing does not win');
+  assert.equal(h.roundView()!.winnerId, undefined);
+});
+
+test('reconnecting mid-puzzle keeps the wire, batteries, and cars, and host migration does too', () => {
+  const { h, player, phantom } = searchPlayers();
+  atStation(h, player, 'main_door_wire', 70_000);
+  holdItem(h, player, 'wire_cutter');
+  assert.equal(h.cutWire(player).ok, true);
+  atStation(h, player, 'battery_station', 70_100);
+  holdItem(h, player, 'battery', '1');
+  assert.equal(h.battery(player, { op: 'insert', slot: 0 }).ok, true);
+  atStation(h, player, 'battery_station', 70_110);
+  holdItem(h, player, 'battery', '2');
+  assert.equal(h.battery(player, { op: 'insert', slot: 1 }).ok, true);
+  atStation(h, player, 'car_table', 70_200);
+  holdItem(h, player, 'toy_car', 'red');
+  assert.equal(h.car(player, { op: 'place', slot: 0 }).ok, true);
+  const before = h.puzzleView();
+  assert.equal(h.drop(player), true);
+  assert.equal(h.reconnect(player), true);
+  assert.deepEqual(h.puzzleView(), before, 'reconnect keeps the puzzle');
+  assert.equal(h.roundView()!.puzzle?.wireCut, true);
+  const host = h.snapshot().hostId;
+  h.leave(phantom);
+  assert.notEqual(h.snapshot().hostId, host, 'the host migrates');
+  assert.deepEqual(h.puzzleView(), before, 'host migration keeps the puzzle');
+  assert.equal(h.puzzleView().doorOpen, false);
 });
 
 console.log(`\n✅ ${n} server tests passed`);

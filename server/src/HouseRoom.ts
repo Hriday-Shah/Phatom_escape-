@@ -8,6 +8,8 @@
  *                     | pace {mode:'sneak'|'sprint'}
  *                     | itemPickup {id} | itemDrop {x, y, spotId}
  *                     | minigameStart {} | minigameWin {log} | minigameClose {} | minigameInput {index}
+ *                     | cutWire {} | battery {op:'insert'|'remove', slot?} | car {op:'place'|'remove', slot?}
+ *                     | walkOut {}
  *   server -> client: welcome {selfId} | lobby PublicLobby | rejected {action, error}
  *                     | rejected {action:'spot', id, open} (toggle refused: draw this open flag)
  *                     | kicked {} | poses {p: [id, x, y, d, m, f][], drop?: id[]} | spot {id, open, by}
@@ -16,7 +18,7 @@
  *                     | round {minigame, gameSeed, items} | items {items} (per-client, never every spot's contents)
  *                     | minigameStartOk {minigame, gameSeed, puzzle} | minigameReveal {index, face}
  *                     | codeReveal {code} (winner only)
- *                     | phase {phase, endsAt, serverNow, roles, result?, entries?}
+ *                     | phase {phase, endsAt, serverNow, roles, result?, winnerId?, winnerName?, puzzle?, entries?}
  *                     | noise {id, x, y, level} drawer ripple, or {x, y, floor, kind} footstep
  *                       (Phantom phones only; footsteps carry no player id)
  *                     | held {x, y, f} (this phone may not walk in this phase; stand here)
@@ -182,6 +184,20 @@ export class HouseRoom extends Room {
         this.pushPhase();
       } else client.send('rejected', { action: 'unlockBedroom', error: r.error });
     });
+    const puzzleAction = (type: string, run: (client: Client, msg: unknown) => { ok: boolean; error?: string }) => {
+      this.onMessage(type, (client, msg) => {
+        if (!this.allow(client, 'act')) return;
+        const r = run(client, msg);
+        if (r.ok) {
+          this.sendItemsToAll();
+          this.pushPhase();
+        } else client.send('rejected', { action: type, error: r.error });
+      });
+    };
+    puzzleAction('cutWire', (c) => this.logic.cutWire(c.sessionId));
+    puzzleAction('battery', (c, m) => this.logic.battery(c.sessionId, m));
+    puzzleAction('car', (c, m) => this.logic.car(c.sessionId, m));
+    puzzleAction('walkOut', (c) => this.logic.walkOut(c.sessionId));
     this.onMessage('minigameStart', (client) => {
       if (!this.allow(client, 'act')) return;
       const r = this.logic.startMinigame(client.sessionId);

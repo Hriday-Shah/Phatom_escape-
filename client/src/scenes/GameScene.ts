@@ -15,10 +15,12 @@ import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/W
 import { bedroomHideError } from '../logic/bedroomHide';
 import {
   getSelectedHideSlot,
+  hideEscapeResult,
   hideHideMenu,
   hidePhantomReveal,
   hidePhantomHidingActions,
   hidePlacementErrorMessage,
+  showEscapeResult,
   showPhantomHideControls,
   showPhantomReveal,
   updateHideMenu,
@@ -44,6 +46,11 @@ import { ItemDirector } from '../items/ItemDirector';
 import { FloorView } from '../objects/FloorView';
 import { composeWindowRects, FLOOR_UPPER, worldPixelBounds } from '../data/houseFloors';
 import { upperFloorLayout, PUZZLE_STATIONS } from '../data/upperFloorLayout';
+import {
+  batterySlotPoint, carSlotPoint, CAR_SLOTS, doorArtFor, DOOR_ART, emptyPuzzle, escapeLine, puzzleAction, puzzlePrompt,
+  type PuzzleSnapshot,
+} from '../logic/escapePuzzle';
+import { toyCarArtKey } from '../logic/items';
 import { ALL_HIDING_SPOTS } from '../data/allSpots';
 import type { FloorId } from '../data/houseFloors';
 
@@ -66,6 +73,10 @@ export class GameScene extends Phaser.Scene {
   private wallGroup!: Phaser.Physics.Arcade.StaticGroup;
   private doorGroup!: Phaser.Physics.Arcade.StaticGroup;
   private bedroomDoorBodies: Phaser.GameObjects.Rectangle[] = [];
+  private mainDoorBodies: Phaser.GameObjects.Rectangle[] = [];
+  private mainDoorArt: Phaser.GameObjects.Image | null = null;
+  private carSlotSprites: Phaser.GameObjects.Image[] = [];
+  private batterySlotSprites: Phaser.GameObjects.Image[] = [];
   private revealTimer: Phaser.Time.TimerEvent | null = null;
   private uiScene!: Phaser.Scene;
   private lightLayer: LightLayer | null = null;
@@ -154,7 +165,8 @@ export class GameScene extends Phaser.Scene {
     const target = () => {
       if (this.outside) return;
       this.hidingSpotManager.update(this.player.getPosition(), this.player.getFacing());
-      const override = this.items?.promptOverride();
+      const station = this.puzzlePromptText();
+      const override = station ?? this.items?.promptOverride();
       if (override) (this.uiScene as any)?.showHidingSpotPrompt?.(override);
       else if (!this.hidingSpotManager.highlighted()) {
         (this.uiScene as any)?.hideHidingSpotPrompt?.();
@@ -169,6 +181,7 @@ export class GameScene extends Phaser.Scene {
       hideHideMenu();
       hidePhantomHidingActions();
       hidePhantomReveal();
+      hideEscapeResult();
       showOpenDoorButton(false);
       showTakeItemButton(false);
       this.items?.destroy();
@@ -400,6 +413,7 @@ export class GameScene extends Phaser.Scene {
     this.hidingSpotManager.setInputEnabled(!blind && !waiting && open);
     this.hidingSpotManager.autoPickup = !(role === 'phantom' && view.phase === 'hiding');
     this.syncDoorAccess();
+    this.syncEscapeScreen();
     this.syncLightRadius();
     this.syncRevealBanner();
     this.syncHideMenu();
@@ -432,6 +446,85 @@ export class GameScene extends Phaser.Scene {
     const pass = canPassBedroomDoor(this.roundRole, unlocked, debugUnlock);
     this.player.setPassBedroom(pass);
     this.setBedroomDoorSolid(!pass);
+    const doorOpen = !!this.phaseView?.puzzle?.doorOpen;
+    this.player.setPassMain(doorOpen);
+    this.setMainDoorSolid(!doorOpen);
+    this.syncPuzzleArt();
+  }
+
+  private setMainDoorSolid(solid: boolean): void {
+    for (const body of this.mainDoorBodies) {
+      const phys = body.body as Phaser.Physics.Arcade.StaticBody | undefined;
+      if (phys) phys.enable = solid;
+      if ((body as any).doorData) (body as any).doorData.locked = solid;
+    }
+  }
+
+  private puzzleNow(): PuzzleSnapshot {
+    return this.phaseView?.puzzle ?? emptyPuzzle();
+  }
+
+  private heldItem(): { kind: string; variant?: string } | null {
+    const net = this.registry.get('net') as GameLink | null | undefined;
+    const self = net?.selfId;
+    if (!self) return null;
+    const held = this.items?.worldItems().find((item) => item.heldBy === self);
+    return held ? { kind: held.kind, variant: held.variant } : null;
+  }
+
+  private currentPuzzleOp() {
+    if (!this.player || !this.roundRole || !this.roundPhaseName) return null;
+    return puzzleAction({
+      pose: { x: this.player.x, y: this.player.y, f: this.player.getFloor() },
+      role: this.roundRole,
+      phase: this.roundPhaseName,
+      held: this.heldItem(),
+      puzzle: this.puzzleNow(),
+    });
+  }
+
+  private puzzlePromptText(): string | null {
+    const touch = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
+    return puzzlePrompt(this.currentPuzzleOp(), touch);
+  }
+
+  private tryPuzzleAction(): boolean {
+    const op = this.currentPuzzleOp();
+    const net = this.registry.get('net') as GameLink | null | undefined;
+    if (!op || !net) return false;
+    if (op.action === 'cut-wire') net.sendCutWire();
+    else if (op.action === 'battery') net.sendBattery(op.op, op.slot);
+    else if (op.action === 'car') net.sendCar(op.op, op.slot);
+    else net.sendWalkOut();
+    return true;
+  }
+
+  private syncPuzzleArt(): void {
+    const puzzle = this.puzzleNow();
+    const key = DOOR_ART[doorArtFor(puzzle)];
+    if (this.mainDoorArt && this.textures.exists(key)) this.mainDoorArt.setTexture(key);
+    this.floorView.setWireCut(puzzle.wireCut);
+    puzzle.cars.forEach((colour, i) => {
+      const spr = this.carSlotSprites[i];
+      if (!spr) return;
+      const art = colour ? toyCarArtKey(colour) : 'ph_car_slot';
+      if (this.textures.exists(art)) spr.setTexture(art).setVisible(true);
+      else spr.setVisible(false);
+    });
+    puzzle.batteries.forEach((id, i) => {
+      this.batterySlotSprites[i]?.setVisible(!!id);
+    });
+  }
+
+  private syncEscapeScreen(): void {
+    const view = this.phaseView;
+    if (!view || view.phase !== 'ended' || view.result !== 'escaped') {
+      hideEscapeResult();
+      return;
+    }
+    const net = this.registry.get('net') as GameLink | null | undefined;
+    const self = !!view.winnerId && view.winnerId === net?.selfId;
+    showEscapeResult(escapeLine(self, view.winnerName || 'A player'));
   }
 
   private setBedroomDoorSolid(solid: boolean): void {
@@ -566,7 +659,13 @@ export class GameScene extends Phaser.Scene {
     const ui = this.uiScene as { setPhaseLine?: (text: string) => void } | undefined;
     if (!ui?.setPhaseLine || !this.phaseView || !this.roundRole || !this.roundPhaseName) return;
     if (this.roundPhaseName === 'ended') {
-      ui.setPhaseLine(PHASE_LABEL.ended);
+      if (this.phaseView.result === 'escaped') {
+        const net = this.registry.get('net') as GameLink | null | undefined;
+        const self = !!this.phaseView.winnerId && this.phaseView.winnerId === net?.selfId;
+        ui.setPhaseLine(escapeLine(self, this.phaseView.winnerName || 'A player'));
+      } else {
+        ui.setPhaseLine(PHASE_LABEL.ended);
+      }
       return;
     }
     const who = this.roundRole === 'phantom' ? 'Phantom' : 'Player';
@@ -656,7 +755,7 @@ export class GameScene extends Phaser.Scene {
       if (door.id === 'bedroom_door') {
         textureKey = isLocked ? 'door_locked' : (this.textures.exists('door_open') ? 'door_open' : 'door');
       } else if (door.id === 'main_door') {
-        textureKey = 'main_door'; // main_door is always locked in stage 1
+        textureKey = DOOR_ART.closed;
       }
       
       let doorSprite: Phaser.GameObjects.GameObject;
@@ -668,6 +767,7 @@ export class GameScene extends Phaser.Scene {
           .setScale(2)
           .setDepth(0);
         doorSprite = image;
+        if (door.id === 'main_door') this.mainDoorArt = image;
       } else {
         // Fallback to rectangle
         doorSprite = this.add.rectangle(
@@ -702,6 +802,7 @@ export class GameScene extends Phaser.Scene {
           if (i === 0) (body as any).doorData = doorData;
           this.doorGroup.add(body);
           if (door.id === 'bedroom_door') this.bedroomDoorBodies.push(body);
+          if (door.id === 'main_door') this.mainDoorBodies.push(body);
         });
       }
     });
@@ -817,10 +918,30 @@ export class GameScene extends Phaser.Scene {
     for (const r of rects) {
       this.wallGroup.add(this.add.rectangle(r.x + r.width / 2, r.y + r.height / 2, r.width, r.height, 0x000000, 0));
     }
-    // Stage 4 placeholder: four battery slots on the bathroom's east wall (no logic yet).
+    // Battery station frame (placeholder). Filled slots are drawn over it.
     const bat = PUZZLE_STATIONS.find((p) => p.id === 'battery_station');
     if (bat && this.textures.exists('ph_battery_station')) {
       this.add.image(bat.x, bat.y, 'ph_battery_station').setOrigin(0.5).setScale(2).setDepth(0.5);
+    }
+    this.createStationSlots();
+  }
+
+  /** Cars on the library table and batteries in the bathroom grooves. */
+  private createStationSlots(): void {
+    for (let i = 0; i < CAR_SLOTS; i++) {
+      const at = carSlotPoint(i);
+      const key = this.textures.exists('ph_car_slot') ? 'ph_car_slot' : 'item_toy_car_red';
+      if (!this.textures.exists(key)) continue;
+      this.carSlotSprites.push(this.add.image(at.x, at.y, key).setScale(1).setDepth(1));
+    }
+    const slots = emptyPuzzle().batteries.length;
+    if (this.textures.exists('item_battery')) {
+      for (let i = 0; i < slots; i++) {
+        const at = batterySlotPoint(i);
+        this.batterySlotSprites.push(
+          this.add.image(at.x, at.y, 'item_battery').setScale(0.5).setDepth(0.6).setVisible(false),
+        );
+      }
     }
   }
 
@@ -877,6 +998,7 @@ export class GameScene extends Phaser.Scene {
   private onInteract(): void {
     if (this.roundRole && this.roundPhaseName && !canOpenSpot(this.roundRole, this.roundPhaseName)) return;
     if (this.outside) return;
+    if (this.tryPuzzleAction()) return;
     if (this.items?.onUse()) return;
     // Check for door interaction
     const nearbyDoor = this.checkNearbyDoor();
