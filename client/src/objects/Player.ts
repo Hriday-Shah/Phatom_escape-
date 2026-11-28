@@ -12,6 +12,7 @@ import { FacingFilter } from '../logic/facingFilter';
 import { FLOOR_GROUND, type FloorId } from '../data/houseFloors';
 import type { FloorPose } from '../logic/floorMovement';
 import { movementBlockersForFloor, resolveStairAfterMove } from '../logic/floorMovement';
+import { facingDegrees } from '../config/lightConfig';
 import { integrateSlide, wallDoorBlockers } from '../logic/worldCollision';
 import { DEFAULT_HOODIE_TINT } from '../lobby/lobby';
 import type { RoundRole } from '../logic/roundPhase';
@@ -205,6 +206,16 @@ export class Player {
 
 
   /** Switch between the player hoodie sheet and the Phantom walk sheet. */
+  /** Player's flashlight switch (the Phantom has none). */
+  public flashlight = true;
+  public flashlightOn(): boolean { return this.role !== 'phantom' && this.flashlight; }
+  /** Facing in whole degrees, 0 = east, clockwise (screen y down). */
+  public facingDegrees(): number {
+    const f = this.getFacing();
+    return facingDegrees(f.x, f.y);
+  }
+  public getRole(): RoundRole { return this.role; }
+
   public setRole(role: RoundRole): void {
     if (role === this.role) return;
     this.role = role;

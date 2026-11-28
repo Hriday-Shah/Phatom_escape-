@@ -1,5 +1,20 @@
 import Phaser from 'phaser';
 import { Rect } from '../logic/spotTargeting';
+import { AMBIENT_LIGHT, FLASHLIGHT_HALF_ANGLE, FLASHLIGHT_RANGE } from '../config/lightConfig';
+
+/** A flashlight to draw: origin (world px) and facing (degrees, 0 = east, clockwise). */
+export interface Beam { x: number; y: number; deg: number }
+
+/** What lights this phone's view this frame. */
+export interface LightState {
+  /** Dim silhouette radius around this body, and how much of the dark it lifts (0..1). */
+  dimRadius: number;
+  dimStrength: number;
+  /** Own flashlight, or null when off / none (the Phantom). */
+  own: Beam | null;
+  /** Other people's lit flashlights this phone may see. */
+  others: Beam[];
+}
 
 /**
  * What casts shadows: 'furniture' (default) = walls, locked doors, hiding spots and
@@ -40,8 +55,8 @@ export class LightLayer {
   static readonly MARGIN = 48;
   /** World px each occluder rect is grown by, so neighbouring rects' shadows overlap. */
   static readonly SEAM = 0.75;
-  /** Opacity of the darkness (1 = pitch black). */
-  static readonly DARKNESS = 0.97;
+  /** Opacity of the darkness (1 = pitch black: there is no ambient light). */
+  static readonly DARKNESS = 1 - AMBIENT_LIGHT;
   /**
    * Light brush: the approved fx_light_mask (208x208 art px, alpha 1 = light at the centre to 0
    * at radius 104 art px). Swap the art by replacing that PNG / manifest entry.
@@ -64,6 +79,10 @@ export class LightLayer {
   private brush: Phaser.GameObjects.Image;
   private shadows: Phaser.GameObjects.Graphics;
   private punch: Phaser.GameObjects.Graphics;
+  private glow: Phaser.GameObjects.Image;
+  private cone: Phaser.GameObjects.Graphics;
+  private light: LightState = { dimRadius: 0, dimStrength: 0, own: null, others: [] };
+  private lightSig = '';
   private lastX = NaN;
   private lastY = NaN;
   /** Redraw count (QA / perf scripts). */
@@ -80,8 +99,12 @@ export class LightLayer {
     // Erase brush at the mask's worldSize (416 world px = radius 208) in texel units.
     this.brush = scene.make.image({ key: LightLayer.MASK_KEY, add: false })
       .setOrigin(0.5).setDisplaySize(d, d);
+    this.glow = scene.make.image({ key: LightLayer.MASK_KEY, add: false }).setOrigin(0.5);
+    this.cone = scene.make.graphics({}, false);
     this.shadows = scene.make.graphics({}, false);
     this.punch = scene.make.graphics({}, false);
+    this.light.dimRadius = radius;
+    this.light.dimStrength = 1;
     this.createTexture();
   }
 
@@ -100,6 +123,63 @@ export class LightLayer {
   }
 
   public getRadius(): number { return this.radius; }
+
+  /**
+   * Set the dim circle and the flashlights. A change forces the next update()
+   * to redraw; the same state again costs nothing.
+   */
+  public setLights(state: LightState): void {
+    const q = (b: Beam | null) => (b ? `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.deg)}` : '-');
+    const sig = `${state.dimRadius}|${state.dimStrength}|${q(state.own)}|${state.others.map(q).join(';')}`;
+    this.light = { ...state, others: [...state.others] };
+    if (state.dimRadius !== this.radius && state.dimRadius > 0) this.setRadius(state.dimRadius);
+    if (sig !== this.lightSig) { this.lightSig = sig; this.lastX = NaN; }
+  }
+
+  /** Farthest world px any light of this phone reaches (shadow range). */
+  private reach(): number {
+    return Math.max(this.radius, this.light.own || this.light.others.length ? FLASHLIGHT_RANGE : 0);
+  }
+
+  /**
+   * Erase this frame's light from `target` (texel space, origin ox,oy): the dim
+   * circle at its strength, then each flashlight as three stacked fans (a soft
+   * core and edge) plus a small glow at the bulb.
+   */
+  private eraseLight(target: Phaser.GameObjects.RenderTexture, px: number, py: number, ox: number, oy: number): void {
+    const res = LightLayer.RES;
+    const L = this.light;
+    if (L.dimRadius > 0 && L.dimStrength > 0) {
+      this.brush.setAlpha(Math.min(1, L.dimStrength));
+      target.erase(this.brush, (px - ox) / res, (py - oy) / res);
+      this.brush.setAlpha(1);
+    }
+    const beams = [...(L.own ? [{ b: L.own, k: 1 }] : []), ...L.others.map((b) => ({ b, k: 0.85 }))];
+    if (!beams.length) return;
+    const g = this.cone;
+    g.clear();
+    const layers: [number, number, number][] = [[1, 1, 0.6], [0.85, 0.72, 0.5], [0.6, 0.45, 0.5]];
+    for (const { b, k } of beams) {
+      const cx = (b.x - ox) / res, cy = (b.y - oy) / res;
+      const a0 = b.deg * Math.PI / 180;
+      for (const [rk, hk, alpha] of layers) {
+        const r = (FLASHLIGHT_RANGE * rk) / res, half = FLASHLIGHT_HALF_ANGLE * hk;
+        const pts = [{ x: cx, y: cy }];
+        for (let i = 0; i <= 10; i++) {
+          const t = a0 - half + (2 * half * i) / 10;
+          pts.push({ x: cx + Math.cos(t) * r, y: cy + Math.sin(t) * r });
+        }
+        g.fillStyle(0xffffff, alpha * k);
+        g.fillPoints(pts, true);
+      }
+    }
+    target.erase(g);
+    for (const { b, k } of beams) {
+      const d = 44 / res;
+      this.glow.setDisplaySize(d, d).setAlpha(0.9 * k);
+      target.erase(this.glow, (b.x - ox) / res, (b.y - oy) / res);
+    }
+  }
 
   /** (Re)build the darkness texture for the current camera view; call on resize. */
   public createTexture(): void {
@@ -143,16 +223,16 @@ export class LightLayer {
     const ox = Math.floor((cx - (rt.width * res) / 2) / res) * res;
     const oy = Math.floor((cy - (rt.height * res) / 2) / res) * res;
     rt.setPosition(ox, oy);
-    const lx = (px - ox) / res, ly = (py - oy) / res;
 
     rt.clear();
     rt.fill(0x000000, 1);
-    rt.erase(this.brush, lx, ly);
+    this.eraseLight(rt, px, py, ox, oy);
 
     // Shadow quads: every edge of an occluder rect in range that faces away from the player,
     // projected away from the player (together: the rect's whole shadow beyond it).
     const g = this.shadows;
-    const far = this.radius * 3;
+    const reach = this.reach();
+    const far = reach * 3;
     const quad = (x1: number, y1: number, x2: number, y2: number) => {
       const p1 = { x: x1, y: y1 }, p2 = { x: x2, y: y2 };
       const p3 = project(px, py, p2, far), p4 = project(px, py, p1, far);
@@ -162,7 +242,7 @@ export class LightLayer {
       g.clear();
       g.fillStyle(0x000000, 1);
       for (const r of rects) {
-        if (distToRect(px, py, r) > this.radius) continue;
+        if (distToRect(px, py, r) > reach) continue;
         const x0 = r.x, y0 = r.y, x1 = r.x + r.width, y1 = r.y + r.height;
         if (py > y0) quad(x0, y0, x1, y0); // top edge (player below it)
         if (py < y1) quad(x0, y1, x1, y1); // bottom edge
@@ -181,16 +261,16 @@ export class LightLayer {
       const gPunch = this.punch;
       gPunch.clear();
       gPunch.fillStyle(0xffffff, 1);
-      const reach = this.radius + LightLayer.SEAM * 2;
+      const punchReach = reach + LightLayer.SEAM * 2;
       for (const r of this.furnRects) {
-        if (distToRect(px, py, r) > reach) continue;
+        if (distToRect(px, py, r) > punchReach) continue;
         gPunch.fillRect((r.x - ox) / res, (r.y - oy) / res, r.width / res, r.height / res);
       }
       rt.erase(gPunch);
       const inv = this.outside;
       inv.clear();
       inv.fill(0x000000, 1);
-      inv.erase(this.brush, lx, ly);
+      this.eraseLight(inv, px, py, ox, oy);
       rt.draw(inv, 0, 0);
     }
     drawShadows(this.wallRects);
@@ -209,6 +289,8 @@ export class LightLayer {
     this.rt.destroy();
     this.outside?.destroy();
     this.brush.destroy();
+    this.glow.destroy();
+    this.cone.destroy();
     this.shadows.destroy();
     this.punch.destroy();
   }

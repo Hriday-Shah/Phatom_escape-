@@ -31,6 +31,9 @@ export class RemotePlayer {
   private roleVisible = true;
   private role: RoundRole = 'player';
   private showPhantomMark = false;
+  /** Flashlight on (1) / off (0), and facing in degrees, from the latest pose. */
+  flash = 0;
+  facingDeg: number | null = null;
 
   constructor(private scene: Phaser.Scene, readonly id: string, nickname: string, colour: string, x: number, y: number) {
     const art = scene.textures.exists('player') && scene.textures.exists('player_tint');

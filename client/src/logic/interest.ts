@@ -1,11 +1,19 @@
 /**
- * Who may learn an exact pose (stage 3 interest). Same floor and same role are
- * required, and a teammate must stand inside this phone's light. A doorway does
- * not hide someone who is still in that circle: there is no wall ray.
- * Players never receive a Phantom pose. Phantoms never receive a player pose.
+ * Who may learn an exact pose (stage 3 interest, in the dark). Nobody has
+ * ambient light. Same floor is always required, and then:
+ * - anyone inside the viewer's dark-vision radius (faint silhouettes; no wall ray,
+ *   so a doorway does not hide someone standing right there),
+ * - a player inside a teammate's lit flashlight cone, with a clear line of sight,
+ * - any player whose own flashlight is on, within BEAM_SEEN_RANGE, when the
+ *   viewer can see the bulb or a point along the beam.
+ * Players never receive a Phantom pose (Stage 5 adds sighting the Phantom).
+ * A Phantom receives player poses only in the chase, and only by the rules above:
+ * a player with the flashlight off is invisible to her outside her dark vision.
  * The minimap wire is a bearing sector only (no x, no y, no distance).
  */
-import { LIGHT_MASK_RADIUS, scaledLightRadius } from '../config/lightConfig';
+import {
+  BEAM_PROBE, BEAM_SEEN_RANGE, FLASHLIGHT_RANGE, darkVisionRadius, hasFlashlight, inFlashCone,
+} from '../config/lightConfig';
 import type { RoundPhase, RoundRole } from './roundPhase';
 import { isWaiting } from './roundPhase';
 
@@ -20,6 +28,10 @@ export interface InterestActor {
   f: number;
   d?: number;
   m?: number;
+  /** Flashlight on (1) or off (0). Missing means on. A Phantom has none. */
+  l?: number;
+  /** Facing in whole degrees, 0 = east, clockwise. Missing falls back to `d`. */
+  a?: number;
 }
 
 export interface InterestPhase {
@@ -27,26 +39,62 @@ export interface InterestPhase {
   roles: readonly { id: string; role: RoundRole }[];
 }
 
-/** [id, x, y, dir, moving, floor]. Floor is always present on the wire. */
-export type WirePose = [string, number, number, number, number, number];
+/** [id, x, y, dir, moving, floor, flashlight, facingDeg]. Floor is always present on the wire. */
+export type WirePose = [string, number, number, number, number, number, number, number];
 
-export function lightRadiusFor(role: RoundRole, phase: RoundPhase): number {
-  return scaledLightRadius(LIGHT_MASK_RADIUS, role, phase);
+/** Clear line of sight on floor `f` (walls and locked doors). The server passes the real one. */
+export type LosFn = (f: number, ax: number, ay: number, bx: number, by: number) => boolean;
+const ALWAYS: LosFn = () => true;
+
+/** Body radius used to widen the cone test (a shoulder in the beam counts). */
+const BODY = 16;
+
+export function flashlightOn(a: InterestActor): boolean {
+  return hasFlashlight(a.role) && a.l !== 0;
+}
+
+export function facingOf(a: InterestActor): number {
+  if (typeof a.a === 'number' && Number.isFinite(a.a)) return a.a;
+  return [90, 180, 0, 270][a.d ?? 0] ?? 90;
+}
+
+/** Point BEAM_PROBE along a lit beam. */
+export function beamProbe(a: InterestActor): { x: number; y: number } {
+  const r = facingOf(a) * Math.PI / 180;
+  return { x: a.x + Math.cos(r) * BEAM_PROBE, y: a.y + Math.sin(r) * BEAM_PROBE };
+}
+
+/** Viewer can make out `subject` in the dark (same floor assumed). */
+export function seesInDark(viewer: InterestActor, subject: InterestActor, los: LosFn = ALWAYS, slack = 0): boolean {
+  const dist = Math.hypot(subject.x - viewer.x, subject.y - viewer.y);
+  if (dist <= darkVisionRadius(viewer.role) + slack) return true;
+  const f = viewer.f ?? 0;
+  if (flashlightOn(viewer)) {
+    const ang = dist > 1 ? Math.atan(BODY / dist) : 0;
+    if (inFlashCone(viewer.x, viewer.y, facingOf(viewer), subject.x, subject.y, ang + (slack ? 0.1 : 0), FLASHLIGHT_RANGE + BODY + slack)
+      && los(f, viewer.x, viewer.y, subject.x, subject.y)) return true;
+  }
+  if (flashlightOn(subject) && dist <= BEAM_SEEN_RANGE + slack) {
+    if (los(f, viewer.x, viewer.y, subject.x, subject.y)) return true;
+    const p = beamProbe(subject);
+    if (los(f, subject.x, subject.y, p.x, p.y) && los(f, viewer.x, viewer.y, p.x, p.y)) return true;
+  }
+  return false;
 }
 
 /**
  * Exact x,y of `subject` may be sent to `viewer`. Own pose is always allowed
- * (the phone is already standing there). Everyone else needs the same role,
- * the same floor, and to be inside the viewer's light.
+ * (the phone is already standing there). `slack` (world px) relaxes the
+ * distance checks for the phone's own defence-in-depth filter.
  */
-export function mayShareExactPose(viewer: InterestActor, subject: InterestActor, phase: RoundPhase): boolean {
+export function mayShareExactPose(viewer: InterestActor, subject: InterestActor, phase: RoundPhase, los: LosFn = ALWAYS, slack = 0): boolean {
   if (viewer.id === subject.id) return true;
   if (isWaiting(viewer.role, phase) || isWaiting(subject.role, phase)) return false;
   if (phase === 'search' && (viewer.role === 'phantom' || subject.role === 'phantom')) return false;
-  if (viewer.role !== subject.role) return false;
   if ((viewer.f ?? 0) !== (subject.f ?? 0)) return false;
-  const dist = Math.hypot(subject.x - viewer.x, subject.y - viewer.y);
-  return dist <= lightRadiusFor(viewer.role, phase);
+  if (viewer.role === 'player' && subject.role === 'phantom') return false;
+  if (viewer.role === 'phantom' && subject.role === 'player' && phase !== 'chase') return false;
+  return seesInDark(viewer, subject, los, slack);
 }
 
 /** Sector 0 is east (+x), then clockwise in screen space (y grows down). Null when there is no direction. */
@@ -84,16 +132,16 @@ export function interestSignature(poses: readonly WirePose[]): string {
 }
 
 export function wirePose(a: InterestActor): WirePose {
-  return [a.id, a.x, a.y, a.d ?? 0, a.m ?? 0, a.f ?? 0];
+  return [a.id, a.x, a.y, a.d ?? 0, a.m ?? 0, a.f ?? 0, flashlightOn(a) ? 1 : 0, Math.round(facingOf(a))];
 }
 
-export function posesForViewer(viewer: InterestActor, actors: readonly InterestActor[], phase: RoundPhase): WirePose[] {
-  return actors.filter((a) => mayShareExactPose(viewer, a, phase)).map(wirePose);
+export function posesForViewer(viewer: InterestActor, actors: readonly InterestActor[], phase: RoundPhase, los: LosFn = ALWAYS): WirePose[] {
+  return actors.filter((a) => mayShareExactPose(viewer, a, phase, los)).map(wirePose);
 }
 
 /** Pose broadcast. `drop` is ids to forget, never coordinates. */
 export function poseWire(p: readonly WirePose[], drop: readonly string[]): { p: WirePose[]; drop?: string[] } {
-  const msg: { p: WirePose[]; drop?: string[] } = { p: p.map((row) => [row[0], row[1], row[2], row[3], row[4], row[5]]) };
+  const msg: { p: WirePose[]; drop?: string[] } = { p: p.map((row) => [row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7]]) };
   if (drop.length) msg.drop = [...drop];
   return msg;
 }
@@ -139,11 +187,20 @@ export function readBearings(raw: unknown): [string, number][] {
   return out;
 }
 
-type LoosePose = readonly [string, number, number, number?, number?, number?];
+type LoosePose = readonly [string, number, number, number?, number?, number?, number?, number?];
 
 function asWire(row: LoosePose): WirePose {
-  return [row[0], row[1], row[2], row[3] ?? 0, row[4] ?? 0, row[5] ?? 0];
+  const d = row[3] ?? 0;
+  return [row[0], row[1], row[2], d, row[4] ?? 0, row[5] ?? 0, row[6] ?? 1, row[7] ?? ([90, 180, 0, 270][d] ?? 90)];
 }
+
+function actorOf(row: LoosePose, id: string, role: RoundRole): InterestActor {
+  const w = asWire(row);
+  return { id, role, x: w[1], y: w[2], d: w[3], f: w[5], l: w[6], a: w[7] };
+}
+
+/** Phones re-check with no wall rays and this much slack: the server already ran the strict test. */
+const CLIENT_SLACK = 24;
 
 /** Drop poses this phone must not remember. Own pose is kept. */
 export function filterIncomingPoses(
@@ -159,9 +216,9 @@ export function filterIncomingPoses(
     const myRole = phase.roles.find((r) => r.id === selfId)?.role;
     const theirRole = phase.roles.find((r) => r.id === row[0])?.role;
     if (!myRole || !theirRole) continue;
-    const viewer: InterestActor = { id: selfId, role: myRole, x: self[1], y: self[2], f: self[5] ?? 0 };
-    const subject: InterestActor = { id: row[0], role: theirRole, x: row[1], y: row[2], f: row[5] ?? 0 };
-    if (!mayShareExactPose(viewer, subject, phase.phase)) continue;
+    const viewer = actorOf(self, selfId, myRole);
+    const subject = actorOf(row, row[0], theirRole);
+    if (!mayShareExactPose(viewer, subject, phase.phase, ALWAYS, CLIENT_SLACK)) continue;
     kept.push(asWire(row));
   }
   return kept;

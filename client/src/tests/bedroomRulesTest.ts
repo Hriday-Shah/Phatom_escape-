@@ -5,7 +5,7 @@ import {
   BEDROOM_KEY_ERROR, BEDROOM_LIMIT_ERROR, autoPlaceHiddenItems, bedroomHideError, bedroomItemCount, isBedroomSpot,
 } from '../logic/bedroomHide';
 import {
-  PLAYER_LIGHT_RADIUS_SCALE, PHANTOM_CHASE_LIGHT_RADIUS_SCALE, lightRadiusScale, scaledLightRadius,
+  AMBIENT_LIGHT, PHANTOM_DARK_VISION_RADIUS, PLAYER_DIM_RADIUS, darkVisionRadius, hasFlashlight, inFlashCone,
 } from '../config/lightConfig';
 import { hidingSpotList } from '../logic/itemRound';
 import type { ItemKind, WorldItem } from '../logic/items';
@@ -62,19 +62,19 @@ export function runBedroomRulesTest(): void {
   assert.equal(losBlockers(false, FLOOR_GROUND).length, wallDoorBlockers(false, FLOOR_GROUND, false).length);
   assert.ok(wallDoorBlockers(false, FLOOR_GROUND, true).length < wallDoorBlockers(false, FLOOR_GROUND, false).length);
 
-  assert.equal(PLAYER_LIGHT_RADIUS_SCALE, 0.82);
-  assert.equal(PHANTOM_CHASE_LIGHT_RADIUS_SCALE, 0.55);
-  assert.equal(lightRadiusScale('player', 'search'), 0.82);
-  assert.equal(lightRadiusScale('player', 'chase'), 0.82);
-  assert.equal(lightRadiusScale('phantom', 'hiding'), 0.82);
-  assert.equal(lightRadiusScale('phantom', 'search'), 0.82);
-  assert.equal(lightRadiusScale('phantom', 'chase'), 0.55);
-  assert.equal(Math.round(scaledLightRadius(200, 'phantom', 'chase')), 110);
-  assert.equal(Math.round(scaledLightRadius(200, 'player', 'chase')), 164);
+  assert.equal(AMBIENT_LIGHT, 0, 'no ambient light');
+  assert.equal(darkVisionRadius('player'), PLAYER_DIM_RADIUS);
+  assert.equal(darkVisionRadius('phantom'), PHANTOM_DARK_VISION_RADIUS);
+  assert.ok(PHANTOM_DARK_VISION_RADIUS > PLAYER_DIM_RADIUS && PHANTOM_DARK_VISION_RADIUS < 120, 'small dark vision');
+  assert.equal(hasFlashlight('player'), true);
+  assert.equal(hasFlashlight('phantom'), false, 'the Phantom has no flashlight');
+  assert.equal(inFlashCone(0, 0, 0, 200, 10), true, 'ahead is lit');
+  assert.equal(inFlashCone(0, 0, 0, -50, 0), false, 'behind is dark');
+  assert.equal(inFlashCone(0, 0, 90, 0, 200), true, 'facing down lights below');
 
   assert.deepEqual(phantomButtonState('hiding'), { place: true, drop: true, catch: false });
   assert.deepEqual(phantomButtonState('chase'), { place: false, drop: false, catch: true });
 
-  console.log('  ✓ bedroom hide rules, door pass, and light scales');
+  console.log('  ✓ bedroom hide rules, door pass, and darkness config');
   console.log('\n✅ BEDROOM RULES TEST PASSED');
 }

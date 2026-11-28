@@ -70,6 +70,8 @@ export interface MinimapFrame {
   x: number;
   y: number;
   radius: number;
+  /** More circles lit this frame (the flashlight beam). */
+  extraReveal?: { x: number; y: number; r: number }[];
   role: RoundRole | null;
   bearings: MinimapBearing[];
   /**
@@ -120,7 +122,8 @@ export function revealCovers(stamps: readonly RevealStamp[], floor: FloorId, x: 
 /** Append a light circle unless the last stamp on this floor already covers the step. */
 export function pushReveal(stamps: readonly RevealStamp[], floor: FloorId, x: number, y: number, r: number): RevealStamp[] {
   if (!(r > 0)) return stamps as RevealStamp[];
-  const last = [...stamps].reverse().find((s) => s.floor === floor);
-  if (last && Math.hypot(last.x - x, last.y - y) < Math.max(8, r * 0.2) && Math.abs(last.r - r) < 1) return stamps as RevealStamp[];
+  // Look at the last few stamps on this floor: the dim circle and the beam alternate.
+  const recent = [...stamps].reverse().filter((s) => s.floor === floor).slice(0, 8);
+  if (recent.some((l) => Math.hypot(l.x - x, l.y - y) < Math.max(8, r * 0.2) && Math.abs(l.r - r) < 1)) return stamps as RevealStamp[];
   return [...stamps, { floor, x, y, r }];
 }

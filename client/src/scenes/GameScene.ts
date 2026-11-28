@@ -10,7 +10,7 @@ import { BEARING_SECTORS } from '../logic/interest';
 import { facingAngle, type MinimapFrame } from '../logic/minimap';
 import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../logic/pace';
 import { canPassBedroomDoor } from '../logic/doorAccess';
-import { LIGHT_MASK_RADIUS, scaledLightRadius } from '../config/lightConfig';
+import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE } from '../config/lightConfig';
 import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
 import { bedroomHideError } from '../logic/bedroomHide';
 import {
@@ -33,7 +33,7 @@ import { spawnNoiseRipple } from '../objects/NoiseRipple';
 import { Furniture, houseLayout } from '../data/houseLayout';
 import { createComposedWalls } from '../utils/wallRenderer';
 import { wallBodyRects, isDoorLocked } from '../data/colliders';
-import { LIGHT_OCCLUDERS, LightLayer } from '../objects/LightLayer';
+import { LIGHT_OCCLUDERS, LightLayer, type LightState } from '../objects/LightLayer';
 import { PLAYER_BODY_RADIUS } from '../objects/Player';
 import { gameDpr } from '../config/display';
 import { hasDebugFlag } from '../config/debugFlags';
@@ -42,7 +42,7 @@ import { snappedCameraZoom } from '../logic/cameraZoom';
 import { onlineStartPoint } from '../logic/onlineSpawn';
 import { ItemDirector } from '../items/ItemDirector';
 import { FloorView } from '../objects/FloorView';
-import { composeWindowRects, FLOOR_GROUND, FLOOR_UPPER, worldPixelBounds } from '../data/houseFloors';
+import { composeWindowRects, FLOOR_UPPER, worldPixelBounds } from '../data/houseFloors';
 import { upperFloorLayout, PUZZLE_STATIONS } from '../data/upperFloorLayout';
 import { ALL_HIDING_SPOTS } from '../data/allSpots';
 import type { FloorId } from '../data/houseFloors';
@@ -66,7 +66,6 @@ export class GameScene extends Phaser.Scene {
   private wallGroup!: Phaser.Physics.Arcade.StaticGroup;
   private doorGroup!: Phaser.Physics.Arcade.StaticGroup;
   private bedroomDoorBodies: Phaser.GameObjects.Rectangle[] = [];
-  private baseLightRadius = 0;
   private revealTimer: Phaser.Time.TimerEvent | null = null;
   private uiScene!: Phaser.Scene;
   private lightLayer: LightLayer | null = null;
@@ -215,6 +214,7 @@ export class GameScene extends Phaser.Scene {
     this.events.on('drop', this.onDrop, this);
     this.events.on('sneak', this.onSneak, this);
     this.events.on('sprint', this.onSprint, this);
+    this.events.on('flashlight', this.onFlashlight, this);
 
     // Items / mini-game (after UIScene exists so the slot and overlay can be placed).
     this.items = new ItemDirector(this as any);
@@ -242,27 +242,60 @@ export class GameScene extends Phaser.Scene {
 
   private createLight(): void {
     const debugUnlock = hasDebugFlag('unlock');
+    const U = upperFloorLayout;
+    // Both floors share one darkness layer: floor 2 has its own world rect.
     const wallsAndDoors = [
       ...houseLayout.walls,
       ...houseLayout.doors.filter((d) => isDoorLocked(d.id, d.locked, debugUnlock)),
+      ...U.walls,
     ];
     const furniture = LIGHT_OCCLUDERS === 'furniture' ? [
       ...houseLayout.hidingSpots,
       ...houseLayout.furniture.filter((f) => f.blocking),
+      ...U.hidingSpots,
+      ...U.furniture.filter((f) => f.blocking),
     ] : [];
-    this.baseLightRadius = GameScene.lightRadius(this.cache.json.get('artManifest'));
-    this.lightLayer = new LightLayer(
-      this, scaledLightRadius(this.baseLightRadius, this.roundRole, this.roundPhaseName), wallsAndDoors, furniture,
-    );
+    this.lightLayer = new LightLayer(this, darkVisionRadius(this.roundRole), wallsAndDoors, furniture);
     // After Arcade has synced the body to the sprite (POST_UPDATE), so the light never lags.
-    const sync = () => this.lightLayer?.update(this.player.x, this.player.y);
+    const sync = () => {
+      if (!this.lightLayer) return;
+      this.lightLayer.setLights(this.lightState());
+      this.lightLayer.update(this.player.x, this.player.y);
+    };
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, sync);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, sync);
       this.lightLayer?.destroy();
       this.lightLayer = null;
     });
+    this.lightLayer.setLights(this.lightState());
     this.lightLayer.update(this.player.x, this.player.y, true);
+  }
+
+  /**
+   * No ambient light. A dim silhouette circle (wider dark vision for the Phantom),
+   * this player's flashlight when it is on, and the lit flashlights of people this
+   * phone has a pose for (the server's interest filter decides who that is).
+   */
+  private lightState(): LightState {
+    const role = this.roundRole;
+    const own = this.player.flashlightOn()
+      ? { x: this.player.x, y: this.player.y, deg: this.player.facingDegrees() }
+      : null;
+    return {
+      dimRadius: darkVisionRadius(role),
+      dimStrength: dimStrength(role),
+      own,
+      others: this.netSync?.remoteBeams() ?? [],
+    };
+  }
+
+  /** Flashlight button (players only). */
+  private onFlashlight(): void {
+    if (this.roundRole === 'phantom') return;
+    this.player.flashlight = !this.player.flashlight;
+    const ui = this.uiScene as { setFlashlight?: (on: boolean) => void } | undefined;
+    ui?.setFlashlight?.(this.player.flashlight);
   }
 
   /** Ground-floor art lives in the floor container; upper placeholder in its own container. */
@@ -283,13 +316,28 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Floor the camera last showed (a change plays the stairs transition). */
+  private shownFloor: FloorId | null = null;
+
   private applyHouseFloor(floor: FloorId): void {
+    const changed = this.shownFloor !== null && this.shownFloor !== floor;
+    this.shownFloor = floor;
     this.floorView.showFloor(floor);
     const b = this.floorView.cameraBounds(floor);
     this.physics.world.setBounds(b.x, b.y, b.width, b.height);
-    this.cameras.main.setBounds(b.x, b.y, b.width, b.height);
+    const cam = this.cameras.main;
+    cam.setBounds(b.x, b.y, b.width, b.height);
+    if (changed) {
+      // Stairs (item 7): cut to the new floor under a short fade from black, centred on
+      // the landing, instead of the follow camera sweeping across the world.
+      cam.centerOn(this.player.x, this.player.y);
+      cam.resetFX();
+      cam.fadeIn(GameScene.STAIRS_FADE_MS, 0, 0, 0);
+      this.lightLayer?.update(this.player.x, this.player.y, true);
+    }
     this.hidingSpotManager.setActiveFloor(floor);
-    if (this.lightLayer) this.lightLayer.setVisible(floor === FLOOR_GROUND);
+    // The dark covers both floors (it used to be ground only).
+    this.lightLayer?.setVisible(true);
   }
 
   private updateCameraZoom(): void {
@@ -384,8 +432,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private syncLightRadius(): void {
-    if (!this.lightLayer || !this.baseLightRadius) return;
-    this.lightLayer.setRadius(scaledLightRadius(this.baseLightRadius, this.roundRole, this.roundPhaseName));
+    this.lightLayer?.setLights(this.lightState());
+    const ui = this.uiScene as { setFlashlight?: (on: boolean, show?: boolean) => void } | undefined;
+    const waiting = !!(this.roundRole && this.roundPhaseName && isWaiting(this.roundRole, this.roundPhaseName));
+    ui?.setFlashlight?.(this.player.flashlight, this.roundRole !== 'phantom' && !waiting);
   }
 
   private syncRevealBanner(): void {
@@ -798,6 +848,8 @@ export class GameScene extends Phaser.Scene {
     this.interactKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.E);
     this.dropKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
     this.searchKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.F);
+    // L toggles the flashlight on a keyboard.
+    this.input.keyboard!.on('keydown-L', () => this.onFlashlight());
   }
 
   private onInteract(): void {
@@ -1034,6 +1086,9 @@ export class GameScene extends Phaser.Scene {
   /** Most a prompt correction may move the camera per 60 Hz frame, in world px. */
   static readonly CAMERA_STEP = 3;
 
+  /** Fade-in after taking the stairs. Short enough not to feel like a load screen. */
+  static readonly STAIRS_FADE_MS = 280;
+
   /** CSS px kept between the prompt's bottom edge and a highlighted spot. */
   static readonly PROMPT_CLEARANCE_CSS = 6;
 
@@ -1063,14 +1118,21 @@ export class GameScene extends Phaser.Scene {
     if (!ui?.setMinimap || !this.player) return;
     const waiting = !!(this.roundRole && this.roundPhaseName && isWaiting(this.roundRole, this.roundPhaseName));
     const net = this.registry.get('net') as GameLink | null | undefined;
-    const base = this.baseLightRadius || LIGHT_MASK_RADIUS;
-    const radius = this.lightLayer?.getRadius() ?? scaledLightRadius(base, this.roundRole, this.roundPhaseName);
+    const radius = darkVisionRadius(this.roundRole);
+    // The flashlight reveals the map too: a stamp half-way along the beam.
+    const beam = this.player.flashlightOn() ? this.player.facingDegrees() * Math.PI / 180 : null;
+    const extraReveal = beam == null ? [] : [{
+      x: this.player.x + Math.cos(beam) * FLASHLIGHT_RANGE * 0.55,
+      y: this.player.y + Math.sin(beam) * FLASHLIGHT_RANGE * 0.55,
+      r: FLASHLIGHT_RANGE * 0.42,
+    }];
     ui.setMinimap({
       show: !this.outside && !waiting,
       floor: this.player.getFloor(),
       x: this.player.x,
       y: this.player.y,
       radius,
+      extraReveal,
       role: this.roundRole,
       bearings: this.minimapBearings(),
       silhouettes: this.minimapSilhouettes(),

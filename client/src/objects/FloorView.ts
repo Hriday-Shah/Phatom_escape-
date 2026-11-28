@@ -110,15 +110,16 @@ export class FloorView {
         ? sc.add.tileSprite(r.x, r.y, r.width, r.height, key).setOrigin(0, 0).setTileScale(2, 2).setDepth(-2)
         : sc.add.rectangle(r.x + r.width / 2, r.y + r.height / 2, r.width, r.height, r.floorColor).setDepth(-2));
     }
-    // Stairwell at the top-middle of Living room 2 (the steps go down through the north wall).
+    // Stairwell at the top-middle of Living room 2: the steps go down to the south.
     const p = STAIR_PAD_UPPER;
     const g = sc.add.graphics().setDepth(-1);
-    g.fillStyle(0x3d2e22, 1).fillRect(p.x, p.y, p.width, p.height + 6);
+    g.fillStyle(0x5a4538, 1).fillRect(p.x - 4, p.y - 2, p.width + 8, p.height + 6);
+    g.fillStyle(0x2a1e16, 1).fillRect(p.x + 4, p.y + 2, p.width - 8, p.height - 2);
     g.lineStyle(2, 0xc4a882, 0.9);
-    for (let i = 0; i < 4; i++) g.lineBetween(p.x + 6, p.y + 4 + i * 8, p.x + p.width - 6, p.y + 4 + i * 8);
-    g.lineStyle(2, 0xffd080, 0.9).strokeRect(p.x, p.y, p.width, p.height + 6);
+    for (let i = 0; i < 4; i++) g.lineBetween(p.x + 8, p.y + 5 + i * 6, p.x + p.width - 8, p.y + 5 + i * 6);
+    g.lineStyle(2, 0xffd080, 0.9).strokeRect(p.x, p.y, p.width, p.height);
     parts.push(g);
-    const walls = createComposedWalls(sc, L.width, L.height, L.walls, [], [{ x: p.x, y: p.y - 10, width: p.width, height: 10 }],
+    const walls = createComposedWalls(sc, L.width, L.height, L.walls, [], [],
       { key: 'walls_composed_f2', origin: { x: UPPER_DECK.x, y: UPPER_DECK.y } });
     if (walls) parts.push(walls);
     else for (const w of L.walls) parts.push(sc.add.rectangle(w.x + w.width / 2, w.y + w.height / 2, w.width, w.height, 0x3a3a3a).setDepth(-1));

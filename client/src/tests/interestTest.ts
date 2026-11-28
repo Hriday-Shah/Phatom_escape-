@@ -10,7 +10,7 @@ import { LIGHT_MASK_RADIUS } from '../config/lightConfig';
 import { FLOOR_GROUND, FLOOR_UPPER } from '../data/houseFloors';
 import {
   authoritativePoseMap, bearingSector, filterIncomingPoses, liveMessages, messageLeaksPoint,
-  minimapWire, posesForViewer, readBearings, teammateBearings, type InterestActor, type InterestPhase,
+  minimapWire, mayShareExactPose, posesForViewer, readBearings, teammateBearings, type InterestActor, type InterestPhase, type WirePose,
 } from '../logic/interest';
 import {
   arrowAnchor, facingAngle, floorToMinimap, MINIMAP_WINDOW, minimapFurniture, minimapWalls, pushReveal, revealCovers, silhouettesInWindow, windowToMinimap,
@@ -32,7 +32,7 @@ const me: InterestActor = { id: 'me', role: 'player', x: 400, y: 400, f: FLOOR_G
 const mate: InterestActor = { id: 'mate', role: 'player', x: 440, y: 420, f: FLOOR_GROUND, d: 2, m: 1 };
 const phantom: InterestActor = { id: 'ph', role: 'phantom', x: 408.5, y: 401.5, f: FLOOR_GROUND, d: 0, m: 0 };
 const upstairs: InterestActor = { id: 'up', role: 'player', x: 420, y: 380, f: FLOOR_UPPER, d: 0, m: 0 };
-const far: InterestActor = { id: 'mate', role: 'player', x: 900.5, y: 700.5, f: FLOOR_GROUND, d: 1, m: 1 };
+const far: InterestActor = { id: 'mate', role: 'player', x: 900.5, y: 700.5, f: FLOOR_GROUND, d: 1, m: 1, l: 0 };
 
 export function runInterestTest(): void {
   console.log('Interest and minimap');
@@ -76,7 +76,7 @@ export function runInterestTest(): void {
     [me.id, me.x, me.y, 2, 0, 0],
     [phantom.id, phantom.x, phantom.y, 0, 0, 0],
     [upstairs.id, upstairs.x, upstairs.y, 0, 0, 1],
-    [far.id, far.x, far.y, 1, 1, 0],
+    [far.id, far.x, far.y, 1, 1, 0, 0, 180],
     [mate.id, mate.x, mate.y, 2, 1, 0],
   ] as const;
   const kept = filterIncomingPoses(raw, 'me', phase);
@@ -85,7 +85,7 @@ export function runInterestTest(): void {
   assert.equal(messageLeaksPoint(kept, far.x, far.y), false);
   assert.ok(kept.some((row) => row[0] === 'mate'));
 
-  const prev = new Map(raw.map((row) => [row[0], [row[0], row[1], row[2], row[3], row[4], row[5]] as [string, number, number, number, number, number]]));
+  const prev = new Map(raw.map((row) => [row[0], [row[0], row[1], row[2], row[3], row[4], row[5], 1, 0] as WirePose]));
   const next = authoritativePoseMap(prev, { p: kept, drop: [] }, 'me', phase);
   assert.equal(next.has('ph'), false);
   assert.equal(next.has('up'), false);
@@ -129,7 +129,26 @@ export function runInterestTest(): void {
   const furn = minimapFurniture(FLOOR_GROUND, 560, 424);
   assert.ok(furn.some((r) => r.width === 120 && r.height === 56), 'the dining table footprint is on the map');
   assert.ok(furn.every((r) => r.x < 560 + MINIMAP_WINDOW / 2 && r.x + r.width > 560 - MINIMAP_WINDOW / 2));
-  assert.equal(minimapFurniture(FLOOR_UPPER, 560, 424).length, 0, 'the placeholder upper floor has no furniture yet');
+  const up = minimapFurniture(FLOOR_UPPER, 620, -350);
+  assert.ok(up.some((r) => r.width === 110 && r.height === 58), 'floor 2 furniture (the piano) is on the map');
+  assert.ok(minimapWalls(FLOOR_UPPER, 620, -350).length > 4, 'floor 2 walls are on the map');
+
+  // Darkness: flashlight cones, the off switch, and the Phantom seeing beams.
+  const p1: InterestActor = { id: 'me', role: 'player', x: 0, y: 0, f: 0, d: 2, a: 0, l: 1 };
+  const ahead: InterestActor = { id: 'mate', role: 'player', x: 200, y: 20, f: 0, l: 0 };
+  const behind: InterestActor = { id: 'mate', role: 'player', x: -200, y: 0, f: 0, l: 0 };
+  assert.equal(mayShareExactPose(p1, ahead, 'chase'), true, 'a teammate in my beam is seen');
+  assert.equal(mayShareExactPose(p1, behind, 'chase'), false, 'a dark teammate behind me is not');
+  assert.equal(mayShareExactPose({ ...p1, l: 0 }, ahead, 'chase'), false, 'my flashlight off: only dark vision');
+  assert.equal(mayShareExactPose(p1, { ...behind, l: 1 }, 'chase'), true, 'a lit flashlight is seen from behind');
+  const ph: InterestActor = { id: 'ph', role: 'phantom', x: 0, y: 0, f: 0, l: 1, a: 0 };
+  const lit: InterestActor = { id: 'mate', role: 'player', x: 450, y: 0, f: 0, l: 1, a: 180 };
+  assert.equal(mayShareExactPose(ph, lit, 'chase'), true, 'the Phantom spots a lit flashlight from far away');
+  assert.equal(mayShareExactPose(ph, { ...lit, l: 0 }, 'chase'), false, 'flashlight off: invisible to the Phantom');
+  assert.equal(mayShareExactPose(ph, { ...lit, l: 0, x: 80 }, 'chase'), true, 'except inside her dark vision');
+  assert.equal(mayShareExactPose(ph, { ...lit, x: 200 }, 'chase', () => false), false, 'walls hide a beam');
+  assert.equal(mayShareExactPose(ph, lit, 'search'), false, 'no player poses for the Phantom outside the chase');
+  assert.equal(mayShareExactPose({ ...lit, id: 'me' }, { ...ph, x: 440 }, 'chase'), false, 'players never get the Phantom (Stage 5)');
   assert.equal(facingAngle({ x: 1, y: 0 }), 0);
   assert.equal(facingAngle({ x: 0, y: 0 }), null);
 

@@ -41,15 +41,20 @@ export function floorBounds(floor: FloorId): Rect {
 
 /** Walk-on pads: ground to go up, upper to go down (see logic/floorMovement.ts). */
 export const STAIR_PAD_GROUND: Rect = { x: 565, y: 118, width: 110, height: 28 };
-/** Floor 2: the stairs come up at the top-middle of Living room 2, flush with its north wall. */
-export const STAIR_PAD_UPPER: Rect = { x: 565, y: -630, width: 110, height: 30 };
+/**
+ * Floor 2: the stairs come up at the top-middle of Living room 2. A phone that
+ * climbs while holding "up" steps off at the landing between the stairwell and
+ * the north wall, so it walks into the wall, never straight back down. Going
+ * down is a step south into the stairwell (this pad).
+ */
+export const STAIR_PAD_UPPER: Rect = { x: 565, y: -588, width: 110, height: 28 };
 
 /** Landings after a stair transition (see logic/floorMovement.ts stair pads). */
 /** South of the ground stair pad so a landing does not immediately re-trigger going up. */
 /** 40px south of the ground pad (which ends at y=146) so descent does not instantly re-ride up. */
 export const STAIR_LAND_GROUND = { x: 620, y: 186 };
-/** 45px south of the floor-2 pad (which ends at y=-600), facing into Living room 2. */
-export const STAIR_LAND_UPPER = { x: 620, y: -555 };
+/** Floor-2 landing: north of the stairwell (pad top y=-588), 2px clear of the north wall. */
+export const STAIR_LAND_UPPER = { x: 620, y: -612 };
 
 export function normaliseFloor(f: unknown): FloorId {
   return f === FLOOR_UPPER ? FLOOR_UPPER : FLOOR_GROUND;

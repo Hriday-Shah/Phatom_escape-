@@ -5,7 +5,8 @@
  * for bodies that left that set. Hidden x,y are not included.
  * `map` is bearings only: [playerId, sector 0..7]. No distance and no coordinates.
  */
-export type PoseTuple = [string, number, number, number, number, number?];
+/** [id, x, y, dir, moving, floor?, flashlight?, facingDeg?] */
+export type PoseTuple = [string, number, number, number, number, number?, number?, number?];
 /** Teammate bearing. Sector 0 is east. Never a coordinate. */
 export type BearingTuple = [string, number];
 export interface MapPayload { b: BearingTuple[] }

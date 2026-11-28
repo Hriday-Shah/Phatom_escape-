@@ -14,7 +14,7 @@ import {
   RoundPhase, RoundRole, canMove, canOpenSpot, canSeeInside, minutesToMs, pickPhantoms,
 } from '../../client/src/logic/roundPhase';
 import {
-  type InterestActor, interestSignature, mayShareExactPose, phaseEntriesFor, posesForViewer, teammateBearings, type WirePose,
+  type InterestActor, type LosFn, interestSignature, mayShareExactPose, phaseEntriesFor, posesForViewer, teammateBearings, type WirePose,
 } from '../../client/src/logic/interest';
 import { displayNickname } from '../../client/src/home/settings';
 import { randomBytes, randomInt } from 'node:crypto';
@@ -55,7 +55,13 @@ export interface PublicLobby {
 }
 
 /** One remote-visible pose: world x/y, direction 0..3 (down, left, right, up), moving 0/1, floor f. */
-export interface Pose { x: number; y: number; d: number; m: number; f: number }
+export interface Pose {
+  x: number; y: number; d: number; m: number; f: number;
+  /** Flashlight on (1) / off (0). Missing = on. Ignored for a Phantom. */
+  l?: number;
+  /** Facing, whole degrees (0 = east, clockwise). Missing = from `d`. */
+  a?: number;
+}
 
 export interface RoundRoleRow { id: string; role: RoundRole }
 /** Where a Phantom is put when chase starts (the entrance). Sent once, with that phase change. */
@@ -148,7 +154,11 @@ export const parse = {
     if (Math.abs(m.x) > WORLD_LIMIT || Math.abs(m.y) > WORLD_LIMIT) return null;
     const d = m.d === 0 || m.d === 1 || m.d === 2 || m.d === 3 ? m.d : 0;
     const f = normaliseFloor(m.f);
-    return { x: Math.round(m.x * 10) / 10, y: Math.round(m.y * 10) / 10, d, m: m.m === 1 || m.m === true ? 1 : 0, f };
+    const pose: Pose = { x: Math.round(m.x * 10) / 10, y: Math.round(m.y * 10) / 10, d, m: m.m === 1 || m.m === true ? 1 : 0, f };
+    if (m.l === 0 || m.l === false) pose.l = 0;
+    else if (m.l === 1 || m.l === true) pose.l = 1;
+    if (finite(m.a)) pose.a = ((Math.round(m.a) % 360) + 360) % 360;
+    return pose;
   },
   spot(m: unknown): { id: string; open: boolean } | null {
     return isObj(m) && typeof m.id === 'string' && SPOT_ID.test(m.id) && typeof m.open === 'boolean' ? { id: m.id, open: m.open } : null;
@@ -161,6 +171,14 @@ export const parse = {
 };
 
 interface Track { pose: Pose; at: number; dirty: boolean; creditMs: number }
+
+/** Walls and locked doors block a flashlight beam (furniture does not). */
+const LOS_CACHE = new Map<number, ReturnType<typeof losBlockers>>();
+const SERVER_LOS: LosFn = (f, ax, ay, bx, by) => {
+  let b = LOS_CACHE.get(f);
+  if (!b) { b = losBlockers(false, f); LOS_CACHE.set(f, b); }
+  return hasLineOfSight(ax, ay, bx, by, b);
+};
 
 export class HouseLogic {
   private lobby: LobbyRoom | null = null;
@@ -488,7 +506,7 @@ export class HouseLogic {
     const viewer = actors.find((a) => a.id === viewerId);
     const subject = actors.find((a) => a.id === subjectId);
     if (!viewer || !subject) return false;
-    return mayShareExactPose(viewer, subject, this.round?.phase ?? 'ended');
+    return mayShareExactPose(viewer, subject, this.round?.phase ?? 'ended', SERVER_LOS);
   }
 
   /** Poses this phone may hold, including its own. Hidden bodies are absent. */
@@ -496,7 +514,7 @@ export class HouseLogic {
     const actors = this.interestActors();
     const viewer = actors.find((a) => a.id === viewerId);
     if (!viewer) return [];
-    return posesForViewer(viewer, actors, this.round?.phase ?? 'ended');
+    return posesForViewer(viewer, actors, this.round?.phase ?? 'ended', SERVER_LOS);
   }
 
   /** Bearing sectors toward other players on this floor. Empty for a Phantom. No coordinates. */
@@ -550,6 +568,8 @@ export class HouseLogic {
         f: t.pose.f ?? FLOOR_GROUND,
         d: t.pose.d,
         m: t.pose.m,
+        l: t.pose.l,
+        a: t.pose.a,
       });
     }
     return out;

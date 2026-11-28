@@ -35,6 +35,9 @@ export interface NetPlayerSource {
   /** Put the body on a pose the server already stored (reload / rejoin). */
   place(x: number, y: number, floor?: FloorId): void;
   setRole(role: RoundRole): void;
+  /** Flashlight state and facing (whole degrees) for the dark (optional in tests). */
+  flashlightOn?(): boolean;
+  facingDegrees?(): number;
 }
 export interface NetSpots {
   setOpen(id: string, open: boolean): void;
@@ -45,7 +48,7 @@ export interface NetSpots {
 export class NetSync {
   private remotes = new Map<string, RemotePlayer>();
   private unsubs: (() => void)[] = [];
-  private lastSent = { x: NaN, y: NaN, d: -1, m: -1, f: -1, at: 0 };
+  private lastSent = { x: NaN, y: NaN, d: -1, m: -1, f: -1, at: 0, l: -1, a: -1 };
   private nextSend = 0;
   private lastMoveDir = 0;
   /** Send the current pose on the next tick (the link just came back; the server never saw the last ones). */
@@ -103,6 +106,7 @@ export class NetSync {
       else this.adopt(self[1], self[2], f);
     }
     const keep = new Set<string>([this.link.selfId]);
+    const them = (id: string) => this.roles.get(id);
     for (const row of poses) {
       const [id, x, y, d, m, fRaw] = row;
       if (id === this.link.selfId) continue;
@@ -115,6 +119,8 @@ export class NetSync {
       const remote = this.remote(id, x, y);
       if (!remote) continue;
       remote.setFloor(f);
+      remote.flash = row[6] ?? (them(row[0]) === 'phantom' ? 0 : 1);
+      remote.facingDeg = row[7] ?? null;
       remote.setSameFloorVisible(true);
       remote.buffer.push({ t: now, x, y, d, m, f });
     }
@@ -130,9 +136,11 @@ export class NetSync {
     const them = this.roles.get(row[0]);
     if (!them) return false;
     return mayShareExactPose(
-      { id: this.link.selfId, role: this.role, x: self[1], y: self[2], f: self[5] ?? FLOOR_GROUND },
-      { id: row[0], role: them, x: row[1], y: row[2], f: row[5] ?? FLOOR_GROUND },
+      { id: this.link.selfId, role: this.role, x: self[1], y: self[2], d: self[3], f: self[5] ?? FLOOR_GROUND, l: self[6], a: self[7] },
+      { id: row[0], role: them, x: row[1], y: row[2], d: row[3], f: row[5] ?? FLOOR_GROUND, l: row[6], a: row[7] },
       this.phase,
+      undefined,
+      24, // the server ran the strict check (with walls); allow for the phone's newer pose
     );
   }
 
@@ -190,7 +198,7 @@ export class NetSync {
       this.me.place(entry.x, entry.y, (entry.f ?? FLOOR_GROUND) as FloorId);
       this.sent = [];
       this.sentOnce = true;
-      this.lastSent = { x: entry.x, y: entry.y, d: 0, m: 0, f: entry.f ?? 0, at: performance.now() };
+      this.lastSent = { x: entry.x, y: entry.y, d: 0, m: 0, f: entry.f ?? 0, at: performance.now(), l: -1, a: -1 };
     } else if ((view.phase === 'chase' && this.role === 'phantom') || (view.phase === 'search' && this.role === 'player')) {
       // Let in while this phone was away: the next pose snapshot is the entrance, not a slide.
       this.sent = [];
@@ -205,7 +213,7 @@ export class NetSync {
     this.me.place(p.x, p.y, f);
     this.sent = [];
     this.sentOnce = true;
-    this.lastSent = { x: p.x, y: p.y, d: this.lastSent.d, m: 0, f: p.f ?? 0, at: performance.now() };
+    this.lastSent = { x: p.x, y: p.y, d: this.lastSent.d, m: 0, f: p.f ?? 0, at: performance.now(), l: -1, a: -1 };
   }
 
   private applyRoleVisibility(): void {
@@ -241,14 +249,17 @@ export class NetSync {
     this.lastMoveDir = intent.d;
     const { d, m } = intent;
     const f = this.me.getFloor();
+    const l = this.me.flashlightOn?.() === false ? 0 : 1;
+    // 15-degree steps: enough for the cone, without a send for every wobble of the stick.
+    const a = this.me.facingDegrees ? (Math.round(this.me.facingDegrees() / 15) * 15) % 360 : -1;
     const s = this.lastSent;
-    if (!this.resend && x === s.x && y === s.y && d === s.d && m === s.m && f === s.f && now - s.at < 1000) return;
+    if (!this.resend && x === s.x && y === s.y && d === s.d && m === s.m && f === s.f && l === s.l && a === s.a && now - s.at < 1000) return;
     this.resend = false;
     this.sentOnce = true;
-    this.lastSent = { x, y, d, m, f, at: now };
+    this.lastSent = { x, y, d, m, f, at: now, l, a };
     this.sent.push({ x, y });
     if (this.sent.length > 24) this.sent.shift();
-    this.link.sendPose(x, y, d, m, f);
+    this.link.sendPose(x, y, d, m, f, l, a >= 0 ? a : undefined);
   }
 
   /** Our own broadcast pose: the point the other phone is drawing. */
@@ -257,6 +268,17 @@ export class NetSync {
     this.sent = r.pending;
     if (r.dx || r.dy) this.me.shift(r.dx, r.dy);
     if (this.me.getFloor() !== floor) this.me.setFloor(floor, x, y);
+  }
+
+  /** Lit flashlights this phone may draw (other people on this floor whose beam is on). */
+  remoteBeams(): { x: number; y: number; deg: number }[] {
+    const f = this.me.getFloor();
+    const out: { x: number; y: number; deg: number }[] = [];
+    for (const r of this.remotes.values()) {
+      if (r.isAway || r.getFloor() !== f || !r.flash || r.facingDeg == null) continue;
+      out.push({ x: r.x, y: r.y, deg: r.facingDeg });
+    }
+    return out;
   }
 
   /** QA: remote players' drawn positions and state. */

@@ -54,7 +54,8 @@ export class MinimapView {
       const next = pushReveal(this.stamps, frame.floor, b.x + b.width / 2, b.y + b.height / 2, Math.hypot(b.width, b.height));
       if (next !== this.stamps) { this.stamps = next; this.dirty = true; }
     } else if (frame.radius > 0) {
-      const next = pushReveal(this.stamps, frame.floor, frame.x, frame.y, frame.radius);
+      let next = pushReveal(this.stamps, frame.floor, frame.x, frame.y, frame.radius);
+      for (const e of frame.extraReveal ?? []) next = pushReveal(next, frame.floor, e.x, e.y, e.r);
       if (next !== this.stamps) { this.stamps = next; this.dirty = true; }
     }
     if (this.floor !== frame.floor) { this.floor = frame.floor; this.dirty = true; }

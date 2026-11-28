@@ -94,6 +94,25 @@ export class UIScene extends Phaser.Scene {
       if (this.phantom) return;
       this.scene.get('GameScene').events.emit('sprint');
     });
+
+    // Flashlight on / off (players only; an HTML button right of Quit).
+    const light = document.getElementById('pe-flashlight') as HTMLButtonElement | null;
+    if (light) {
+      const ac = new AbortController();
+      light.addEventListener('click', (e) => { e.preventDefault(); this.scene.get('GameScene').events.emit('flashlight'); }, { signal: ac.signal });
+      for (const ev of ['pointerdown', 'touchstart', 'mousedown']) light.addEventListener(ev, (e) => e.stopPropagation(), { signal: ac.signal });
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { ac.abort(); light.hidden = true; });
+      this.setFlashlight(true, !this.phantom);
+    }
+  }
+
+  /** Flashlight button state; `show` false hides it (Phantom phones have no flashlight). */
+  public setFlashlight(on: boolean, show?: boolean): void {
+    const b = document.getElementById('pe-flashlight') as HTMLButtonElement | null;
+    if (!b) return;
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.textContent = on ? 'Light on' : 'Light off';
+    if (show !== undefined) b.hidden = !show;
   }
 
   private applyCamera(): void {

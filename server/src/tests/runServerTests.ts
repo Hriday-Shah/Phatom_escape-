@@ -13,7 +13,10 @@ import { liveMessages, messageLeaksPoint } from '../../../client/src/logic/inter
 import { BEDROOM_KEY_ERROR, BEDROOM_LIMIT_ERROR, bedroomItemCount, isBedroomSpot } from '../../../client/src/logic/bedroomHide';
 import { houseLayout } from '../../../client/src/data/houseLayout';
 import { FLOOR_GROUND, FLOOR_UPPER, STAIR_LAND_GROUND, STAIR_LAND_UPPER, poseInsideFloor } from '../../../client/src/data/houseFloors';
-import { movementBlockersForFloor, STAIR_PAD_GROUND, STAIR_PAD_UPPER } from '../../../client/src/logic/floorMovement';
+import { movementBlockersForFloor, spotFloor, STAIR_PAD_GROUND, STAIR_PAD_UPPER } from '../../../client/src/logic/floorMovement';
+import type { FloorId } from '../../../client/src/data/houseFloors';
+import { PUZZLE_STATIONS, upperFloorLayout } from '../../../client/src/data/upperFloorLayout';
+import { isOpenSurfaceSpot } from '../../../client/src/data/allSpots';
 import { solvingLog, replayWin, createPuzzle } from '../../../client/src/logic/minigames/replay';
 
 let n = 0;
@@ -39,27 +42,28 @@ function room(players = 3, rng: () => number = () => 0): HouseLogic {
 }
 const pl = (h: HouseLogic, s: string) => h.snapshot().players.find((p) => p.id === h.playerId(s))!;
 
-function beside(spotId: string): { x: number; y: number } {
+function beside(spotId: string): { x: number; y: number; f: FloorId } {
   const s = spotById(spotId);
   if (!s) throw new Error(`no spot ${spotId}`);
-  const blockers = movementBlockers();
+  const f = spotFloor(spotId);
+  const blockers = movementBlockersForFloor(f);
   const cx = s.x + s.width / 2, cy = s.y + s.height / 2;
   for (const d of [20, 28, 36, 48, 60, 70, 84]) {
     for (const [dx, dy] of [[0, d], [0, -d], [d, 0], [-d, 0], [d, d], [-d, d], [d, -d], [-d, -d]]) {
-      const p = { x: cx + dx, y: cy + dy };
-      if (!pointBlocked(p.x, p.y, blockers) && canUseSpot(p, spotId)) return p;
+      const p = { x: cx + dx, y: cy + dy, f };
+      if (!pointBlocked(p.x, p.y, blockers) && (f === FLOOR_GROUND || poseInsideFloor(p.x, p.y, f, PLAYER_BODY_RADIUS)) && canUseSpot(p, spotId)) return p;
     }
   }
   throw new Error(`no walkable pose beside ${spotId}`);
 }
 
-function stand(h: HouseLogic, session: string, x: number, y: number, now = Date.now()): void {
-  h.setPoseForTest(session, { x, y, d: 0, m: 0, f: 0 }, now);
+function stand(h: HouseLogic, session: string, x: number, y: number, now = Date.now(), f: FloorId = 0): void {
+  h.setPoseForTest(session, { x, y, d: 0, m: 0, f }, now);
 }
 
 function standAtSpot(h: HouseLogic, session: string, spotId: string, now = Date.now()): { x: number; y: number } {
   const p = beside(spotId);
-  stand(h, session, p.x, p.y, now);
+  stand(h, session, p.x, p.y, now, p.f);
   return p;
 }
 
@@ -1395,7 +1399,7 @@ test('bedroom floor drops count toward the 3-item cap', () => {
   assert.equal(bedroomItemCount(h.items!.items), 3);
 });
 
-test('walking north from the floor-2 landing reaches the down stair pad', () => {
+test('walking south from the floor-2 landing reaches the down stair pad', () => {
   const h = room(1);
   h.start('s0', 0);
   h.setPoseForTest('s0', { x: STAIR_LAND_UPPER.x, y: STAIR_LAND_UPPER.y, d: 2, m: 1, f: FLOOR_UPPER }, 1000);
@@ -1404,7 +1408,7 @@ test('walking north from the floor-2 landing reaches the down stair pad', () => 
   assert.equal(pose.f, FLOOR_UPPER);
   for (let i = 0; i < 80; i++) {
     now += 1000 / 12;
-    const got = h.move('s0', { x: pose.x, y: pose.y - 16, d: 3, m: 1, f: pose.f }, now);
+    const got = h.move('s0', { x: pose.x, y: pose.y + 16, d: 0, m: 1, f: pose.f }, now);
     assert.ok(got, 'move accepted while walking to the down pad');
     pose = got;
     if (pose.f === FLOOR_GROUND) break;
@@ -1417,11 +1421,11 @@ test('walking north from the floor-2 landing reaches the down stair pad', () => 
 test('stairs: descent from several approaches, a one-shot landing, and an up-down-up trip', () => {
   const approaches: { x: number; y: number; label: string }[] = [
     { x: STAIR_LAND_UPPER.x, y: STAIR_LAND_UPPER.y, label: 'upper landing' },
-    { x: 580, y: -575, label: 'north-east from the west of the pad' },
-    { x: 660, y: -575, label: 'north-west from the east of the pad' },
-    { x: 620, y: -585, label: 'due north just below the pad' },
-    { x: 545, y: -612, label: 'beside the pad, west' },
-    { x: 695, y: -612, label: 'beside the pad, east' },
+    { x: 580, y: -540, label: 'north-east from below the stairwell' },
+    { x: 660, y: -540, label: 'north-west from below the stairwell' },
+    { x: 620, y: -545, label: 'due north from below the stairwell' },
+    { x: 545, y: -574, label: 'beside the stairwell, west' },
+    { x: 695, y: -574, label: 'beside the stairwell, east' },
   ];
   for (const a of approaches) {
     const h = room(1);
@@ -1449,8 +1453,8 @@ test('stairs: descent from several approaches, a one-shot landing, and an up-dow
   let pose = h.poseForTest('s0')!;
   for (let i = 0; i < 80; i++) {
     now += 1000 / 12;
-    const got = h.move('s0', { x: pose.x, y: pose.y - 16, d: 3, m: 1, f: pose.f }, now);
-    assert.ok(got, 'step north accepted');
+    const got = h.move('s0', { x: pose.x, y: pose.y + 16, d: 0, m: 1, f: pose.f }, now);
+    assert.ok(got, 'step south accepted');
     pose = got;
     if (pose.f === FLOOR_GROUND) break;
   }
@@ -1608,8 +1612,13 @@ test('interest: a player snapshot has no Phantom, no other floor, and does inclu
   assert.equal(wire.map.b.some((row) => row[0] === phantom), false, 'never an arrow toward a Phantom');
   assert.equal(wire.map.b.some((row) => row[0] === upstairs), false);
   assert.ok(wire.map.b.some((row) => row[0] === mate && row.length === 2));
+  // In the dark: flashlights off and outside her dark vision, the Phantom gets no player poses.
+  h.setPoseForTest('s0', { x: 700, y: 250, d: 0, m: 0, f: 0 });
+  for (const [s, x, y] of [['s1', 400, 400], ['s2', 440, 420], ['s3', 420, 380]] as const) {
+    h.setPoseForTest(s, { x, y, d: 2, m: 0, f: s === 's3' ? 1 : 0, l: 0 });
+  }
   const asPhantom = h.posesFor(phantom);
-  assert.ok(asPhantom.every((row) => row[0] === phantom), 'a Phantom snapshot has no player poses');
+  assert.ok(asPhantom.every((row) => row[0] === phantom), 'a Phantom snapshot has no dark player poses');
   assert.deepEqual(h.bearingsFor(phantom), [], 'a Phantom map has no arrows');
   assert.equal(messageLeaksPoint(liveMessages(asPhantom, [], h.bearingsFor(phantom)), 400, 400), false);
   assert.equal(messageLeaksPoint(liveMessages(asPhantom, [], []), 440, 420), false);
@@ -1808,6 +1817,147 @@ test('a sprinting player still cannot pass through a wall', () => {
     phone = got;
   }
   assert.ok(phone.y > 50, `shared slide sprinted through the wall to y=${phone.y}`);
+});
+
+console.log('Floor 2, flashlights and stairs');
+
+/** Walkable cells of floor 2 reachable from the stairs landing, using the shared collision. */
+function upperReachable(): Array<{ x: number; y: number }> {
+  const blockers = movementBlockersForFloor(FLOOR_UPPER);
+  const step = 8;
+  const key = (x: number, y: number) => `${x},${y}`;
+  const start = { x: STAIR_LAND_UPPER.x, y: STAIR_LAND_UPPER.y };
+  const seen = new Set([key(start.x, start.y)]);
+  const out = [start];
+  for (let i = 0; i < out.length; i++) {
+    const c = out[i]!;
+    for (const [dx, dy] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
+      const n = { x: c.x + dx!, y: c.y + dy! };
+      if (seen.has(key(n.x, n.y))) continue;
+      seen.add(key(n.x, n.y));
+      if (!poseInsideFloor(n.x, n.y, FLOOR_UPPER, PLAYER_BODY_RADIUS) || pointBlocked(n.x, n.y, blockers)) continue;
+      if (moveHitsWall(c.x, c.y, n.x, n.y, blockers)) continue;
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+test('floor 2: every room, hide spot and station is reachable from the stairs landing', () => {
+  const cells = upperReachable();
+  for (const r of upperFloorLayout.rooms) {
+    assert.ok(cells.some((c) => c.x > r.x + 20 && c.x < r.x + r.width - 20 && c.y > r.y + 20 && c.y < r.y + r.height - 20),
+      `room ${r.id} reachable`);
+  }
+  const upperSpots = hidingSpotList().filter((sp) => spotFloor(sp.id) === FLOOR_UPPER);
+  assert.ok(upperSpots.length >= 12, 'floor 2 has its hide spots');
+  for (const sp of upperSpots) {
+    assert.ok(cells.some((c) => canUseSpot({ ...c, f: FLOOR_UPPER }, sp.id)), `spot ${sp.id} usable from a walkable cell`);
+  }
+  for (const st of PUZZLE_STATIONS.filter((p) => p.floor === FLOOR_UPPER)) {
+    assert.ok(cells.some((c) => Math.hypot(c.x - st.x, c.y - st.y) <= st.reach + PLAYER_BODY_RADIUS), `station ${st.id} reachable`);
+  }
+  const battery = PUZZLE_STATIONS.find((p) => p.id === 'battery_station')!;
+  assert.equal(battery.floor, FLOOR_GROUND);
+  assert.equal(battery.slots, 4);
+});
+
+test('floor 2: the server walks a phone through each doorway into Living room 2', () => {
+  const h = room(1);
+  h.start('s0', 0);
+  for (const o of upperFloorLayout.openings) {
+    const mid = { x: o.x + o.width / 2, y: o.y + o.height / 2 };
+    // Start 60px inside the side room, walk to 60px inside Living room 2.
+    const from = mid.x < 600 ? { x: mid.x - 60, y: mid.y } : { x: mid.x + 60, y: mid.y };
+    const goal = mid.x < 600 ? { x: mid.x + 60, y: mid.y } : { x: mid.x - 60, y: mid.y };
+    let pose = { ...from, d: 0, m: 0, f: FLOOR_UPPER as FloorId };
+    let now = 1000;
+    h.setPoseForTest('s0', pose, now);
+    for (let i = 0; i < 20 && Math.abs(pose.x - goal.x) > 2; i++) {
+      now += 100;
+      const nx = pose.x + Math.sign(goal.x - pose.x) * Math.min(16, Math.abs(goal.x - pose.x));
+      const got = h.move('s0', { x: nx, y: pose.y, d: 1, m: 1, f: pose.f }, now);
+      assert.ok(got, `move through ${o.id}`);
+      pose = { x: got.x, y: got.y, d: got.d, m: got.m, f: got.f as FloorId };
+    }
+    assert.ok(Math.abs(pose.x - goal.x) <= 2, `${o.id}: reached Living room 2 (ended ${pose.x.toFixed(1)},${pose.y.toFixed(1)})`);
+  }
+});
+
+test('floor 2: the Phantom hides upstairs; a table top shows its item without opening', () => {
+  const h = room(2, () => 0);
+  h.updateSettings('s0', { patch: { hidingMinutes: 1, searchMinutes: 1 } });
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  const player = sessionRole(h, 'player');
+  h.items!.placeControllerForTest('sofa_d1');
+  const onTable = hideAt(h, phantom, 'stun_gun', 'f2_round_table', undefined, 1);
+  assert.equal(onTable.ok, true, onTable.error);
+  const inCloset = hideAt(h, phantom, 'room_key', 'f2_closet_d1', undefined, 2);
+  assert.equal(inCloset.ok, true, inCloset.error);
+  const tableItem = h.items!.items.find((i) => i.spotId === 'f2_round_table')!;
+  assert.equal(tableItem.f, FLOOR_UPPER, 'upstairs item is on floor 2');
+  // Wrong floor: standing at the same x/y on the ground floor is refused.
+  const p = beside('f2_bed');
+  stand(h, phantom, p.x, p.y, 3, FLOOR_GROUND);
+  assert.equal(h.placeHiddenItem(phantom, 'battery', 'f2_bed', '1').ok, false, 'wrong floor refused');
+  enterSearch(h, 60_000);
+  const pid = h.playerId(player)!;
+  standAtSpot(h, player, 'f2_round_table', 60_100);
+  assert.ok(isOpenSurfaceSpot('f2_round_table'));
+  assert.equal(h.setSpot(player, { id: 'f2_round_table', open: false }), null, 'a table top never closes');
+  const seen = h.itemListFor(pid).map((i) => i.spotId);
+  assert.ok(seen.includes('f2_round_table'), 'table-top item visible without opening');
+  assert.ok(!seen.includes('f2_closet_d1'), 'closet item hidden until opened');
+  standAtSpot(h, player, 'f2_closet_d1', 60_200);
+  assert.ok(h.setSpot(player, { id: 'f2_closet_d1', open: true }), 'player opens the closet upstairs');
+  assert.ok(h.itemListFor(pid).some((i) => i.spotId === 'f2_closet_d1'), 'closet item visible once open');
+});
+
+test('flashlights: the Phantom sees a lit beam far off, not a dark player, and never through walls', () => {
+  const h = chaseOf(3, 1);
+  const ph = h.playerId('s0')!, p1 = h.playerId('s1')!, p2 = h.playerId('s2')!;
+  const at = (s: string, x: number, y: number, l: 0 | 1, a: number) =>
+    h.setPoseForTest(s, { x, y, d: 0, m: 0, f: FLOOR_GROUND, l, a }, 200_000);
+  at('s0', 480, 200, 0, 0);
+  at('s2', 200, 250, 1, 0); // bedroom, light on, behind a wall
+  at('s1', 720, 200, 1, 180);
+  assert.equal(h.canSeeActor(ph, p1), true, 'lit player across the room is seen');
+  at('s1', 720, 200, 0, 180);
+  assert.equal(h.canSeeActor(ph, p1), false, 'flashlight off: invisible at range');
+  assert.equal(messageLeaksPoint(h.posesFor(ph), 720, 200), false, 'dark player position not sent');
+  at('s1', 530, 200, 0, 180);
+  assert.equal(h.canSeeActor(ph, p1), true, 'dark player inside dark vision is seen');
+  assert.equal(h.canSeeActor(ph, p2), false, 'beam behind a wall is not seen');
+  // Teammates: only inside your own lit cone (or right next to you).
+  at('s1', 480, 200, 1, 0);
+  at('s2', 680, 210, 0, 0);
+  assert.equal(h.canSeeActor(p1, p2), true, 'teammate in my beam');
+  at('s1', 480, 200, 1, 180);
+  assert.equal(h.canSeeActor(p1, p2), false, 'teammate behind my beam');
+  assert.equal(h.canSeeActor(p1, ph), false, 'players never get the Phantom');
+  const parsed = parse.pos({ x: 1, y: 2, d: 0, m: 0, f: 0, l: 0, a: 90 });
+  assert.equal(parsed?.l, 0);
+  assert.equal(parsed?.a, 90);
+});
+
+test('stairs: holding up after climbing never bounces the phone back down', () => {
+  const h = room(1);
+  h.start('s0', 0);
+  let pose = { x: 620, y: STAIR_PAD_GROUND.y + STAIR_PAD_GROUND.height + 30, d: 3, m: 1, f: FLOOR_GROUND as FloorId };
+  let now = 1000;
+  h.setPoseForTest('s0', pose, now);
+  let ups = 0;
+  for (let i = 0; i < 40; i++) {
+    now += 100;
+    const got = h.move('s0', { x: pose.x, y: pose.y - 16, d: 3, m: 1, f: pose.f }, now);
+    assert.ok(got, 'step north accepted');
+    if (got.f !== pose.f) ups++;
+    pose = { x: got.x, y: got.y, d: got.d, m: got.m, f: got.f as FloorId };
+  }
+  assert.equal(pose.f, FLOOR_UPPER, 'climbed');
+  assert.equal(ups, 1, 'exactly one floor change');
+  assert.ok(Math.abs(pose.y - STAIR_LAND_UPPER.y) <= 2, 'stayed on the landing against the north wall');
 });
 
 console.log(`\n✅ ${n} server tests passed`);
