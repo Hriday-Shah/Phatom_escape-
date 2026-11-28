@@ -32,6 +32,7 @@ import type { EscapeCode } from '../../client/src/logic/escapeCode';
 import { houseLayout } from '../../client/src/data/houseLayout';
 import { onlineSpawnSlots } from '../../client/src/logic/onlineSpawn';
 import { FLOOR_GROUND, normaliseFloor, poseInsideFloor } from '../../client/src/data/houseFloors';
+import { isOpenSurfaceSpot, openSurfaceSpotIds } from '../../client/src/data/allSpots';
 import {
   resolveStairAfterMove,
   movementBlockersForFloor,
@@ -583,7 +584,7 @@ export class HouseLogic {
     if (!this.canSeeHouse(playerId)) return [];
     const pose = this.poseOf(playerId);
     if (!pose) return [];
-    const open = new Set(this.openSpots());
+    const open = new Set(this.viewableSpots());
     const pf = pose.f ?? FLOOR_GROUND;
     const blockers = losBlockers(false, pf);
     const out: PublicItem[] = [];
@@ -626,7 +627,7 @@ export class HouseLogic {
     const itemId = isObj(msg) && typeof msg.id === 'string' && msg.id.length <= 48 ? msg.id : null;
     if (!itemId) return { ok: false, error: 'no-item' };
     const pose = this.poseOf(id) ?? { x: 0, y: 0, d: 0, m: 0, f: FLOOR_GROUND };
-    return this.items.pickup(id, itemId, pose, this.openSpots());
+    return this.items.pickup(id, itemId, pose, this.viewableSpots());
   }
 
   dropItem(session: string, msg: unknown): { ok: boolean; error?: string } {
@@ -636,7 +637,7 @@ export class HouseLogic {
     if (!isObj(msg) || !finite(msg.x) || !finite(msg.y)) return { ok: false, error: 'bad-pos' };
     const spot = typeof msg.spotId === 'string' && SPOT_ID.test(msg.spotId) ? msg.spotId : null;
     const pose = this.poseOf(id) ?? { x: 0, y: 0, d: 0, m: 0, f: FLOOR_GROUND };
-    return this.items.drop(id, msg.x, msg.y, spot, pose, this.openSpots());
+    return this.items.drop(id, msg.x, msg.y, spot, pose, this.viewableSpots());
   }
 
   startMinigame(session: string, now = Date.now()): { ok: boolean; error?: string; minigame?: string; gameSeed?: number; puzzle?: PlayView } {
@@ -977,7 +978,8 @@ export class HouseLogic {
       return { ok: false, error: 'already-hidden' };
     }
     const pose = this.poseOf(by);
-    if (!pose || pose.f !== FLOOR_GROUND || !canUseSpot(pose, spotId)) {
+    const spotF = spotFloor(spotId);
+    if (!pose || pose.f !== spotF || !canUseSpot(pose, spotId)) {
       return { ok: false, error: 'too-far' };
     }
     if (held) {
@@ -988,7 +990,7 @@ export class HouseLogic {
       held.heldBy = null;
       held.x = spot.x + spot.width / 2;
       held.y = spot.y + spot.height / 2;
-      held.f = FLOOR_GROUND;
+      held.f = spotF;
       this.closeHideSpot(spotId);
       return { ok: true };
     }
@@ -1002,7 +1004,7 @@ export class HouseLogic {
       spotId,
       x: spot.x + spot.width / 2,
       y: spot.y + spot.height / 2,
-      f: FLOOR_GROUND,
+      f: spotF,
       heldBy: null,
     };
     this.items.items.push(item);
@@ -1042,7 +1044,9 @@ export class HouseLogic {
     // Only real house spots (unknown ids such as kitchen_d1 are refused).
     if (!spotById(d.id)) return null;
     const pose = this.poseOf(by);
-    if (!pose || pose.f !== FLOOR_GROUND || spotFloor(d.id) !== FLOOR_GROUND || !canUseSpot(pose, d.id)) return null;
+    // A table top is always open: nothing to open or close.
+    if (isOpenSurfaceSpot(d.id)) return null;
+    if (!pose || pose.f !== spotFloor(d.id) || !canUseSpot(pose, d.id)) return null;
     if (this.spots.get(d.id) === d.open) return null;
     this.spots.set(d.id, d.open);
     if (d.open) this.spotOpener.set(d.id, by);
@@ -1070,7 +1074,13 @@ export class HouseLogic {
   }
   /** Every open spot (the full state a (re)joining client applies; anything else is closed). */
   openSpots(): string[] { return [...this.spots].filter(([, o]) => o).map(([id]) => id); }
-  isSpotOpen(id: string): boolean { return this.spots.get(id) === true; }
+  /** Open spots plus table tops, whose contents are always in view. */
+  private viewableSpots(): string[] {
+    const open = this.openSpots();
+    for (const id of openSurfaceSpotIds()) if (!open.includes(id)) open.push(id);
+    return open;
+  }
+  isSpotOpen(id: string): boolean { return isOpenSurfaceSpot(id) || this.spots.get(id) === true; }
 
   /**
    * When a toggle was not applied, the open flag the phone should draw.

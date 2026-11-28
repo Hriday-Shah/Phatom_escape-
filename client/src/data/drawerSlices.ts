@@ -105,5 +105,14 @@ export const DRAWER_UNITS: Record<string, DrawerUnit> = {
   },
 };
 
+/** Floor 2 reuses approved multi-section art under its own spot ids (same art size). */
+function alias(unit: DrawerUnit, name: string): DrawerUnit {
+  return { texture: unit.texture, sections: unit.sections.map((s) => ({ ...s, label: s.label.replace(/^[^-]+ -/, `${name} -`) })) };
+}
+DRAWER_UNITS.f2_closet = alias(DRAWER_UNITS.closet_drawers, 'Closet');
+DRAWER_UNITS.f2_living_shelf = alias(DRAWER_UNITS.wall_shelf, 'Small Shelf');
+DRAWER_UNITS.f2_tall_shelf = alias(DRAWER_UNITS.sideboard, 'Tall Shelf');
+DRAWER_UNITS.f2_library_sofa = alias(DRAWER_UNITS.sofa, 'Library Sofa');
+
 export const baseTextureKey = (unit: DrawerUnit): string => `${unit.texture}_base`;
 export const sectionOpenTextureKey = (unit: DrawerUnit, drawer: number): string => `${unit.texture}_d${drawer}_open`;

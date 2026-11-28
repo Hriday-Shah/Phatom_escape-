@@ -4,6 +4,7 @@
  */
 import { getStaticColliders, type Rect } from '../data/colliders';
 import { FLOOR_GROUND, floorBounds, type FloorId } from '../data/houseFloors';
+import { upperFloorLayout } from '../data/upperFloorLayout';
 import type { Box } from '../ui/shellLayout';
 import { BEARING_SECTORS } from './interest';
 import { wallDoorBlockers } from './worldCollision';
@@ -36,11 +37,10 @@ export function minimapWalls(floor: FloorId, cx: number, cy: number) {
 
 /**
  * Furniture and hiding-spot footprints (beds, tables, sofas, drawers, and so on)
- * from the same layout collision uses. Empty on the placeholder upper floor.
+ * from the same layout collision uses, on either floor.
  */
 export function minimapFurniture(floor: FloorId, cx: number, cy: number): Rect[] {
-  if (floor !== FLOOR_GROUND) return [];
-  const c = getStaticColliders(false);
+  const c = floor === FLOOR_GROUND ? getStaticColliders(false) : getStaticColliders(false, undefined, upperFloorLayout);
   const seen = new Set<string>();
   const out: Rect[] = [];
   for (const r of [...c.furniture, ...c.spots]) {

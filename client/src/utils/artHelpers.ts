@@ -63,4 +63,13 @@ export const HIDING_SPOT_TEXTURES: Record<string, string> = {
   'ottoman': 'ottoman',
   'stove': 'stove',
   'fridge': 'fridge',
+  // Floor 2: the approved bed, plus placeholders from objects/placeholderArt.ts.
+  'f2_bed': 'bed',
+  'f2_round_table': 'ph_round_table',
+  'f2_plant_shelf': 'ph_plant_shelf',
+  'f2_store_shelf_top': 'ph_long_shelf',
+  'f2_store_shelf_bottom': 'ph_long_shelf_b',
+  'f2_store_small_shelf': 'ph_small_shelf',
+  'f2_piano_bench': 'ph_piano_bench',
+  'f2_bookshelf': 'ph_bookshelf',
 };

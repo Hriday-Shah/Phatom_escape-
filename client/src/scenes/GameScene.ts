@@ -42,7 +42,9 @@ import { snappedCameraZoom } from '../logic/cameraZoom';
 import { onlineStartPoint } from '../logic/onlineSpawn';
 import { ItemDirector } from '../items/ItemDirector';
 import { FloorView } from '../objects/FloorView';
-import { composeWindowRects, FLOOR_GROUND, worldPixelBounds } from '../data/houseFloors';
+import { composeWindowRects, FLOOR_GROUND, FLOOR_UPPER, worldPixelBounds } from '../data/houseFloors';
+import { upperFloorLayout, PUZZLE_STATIONS } from '../data/upperFloorLayout';
+import { ALL_HIDING_SPOTS } from '../data/allSpots';
 import type { FloorId } from '../data/houseFloors';
 
 export { snappedCameraZoom };
@@ -111,6 +113,7 @@ export class GameScene extends Phaser.Scene {
     this.createWalls();
     this.createDoors();
     this.createFurniture();
+    this.createUpperFloorBodies();
 
     // Create player at spawn point (supports ?spawn=kitchen for dev/screenshots)
     const spawnPoint = this.onlineSpawn(this.getSpawnPoint());
@@ -136,7 +139,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.centerOn(this.player.x, this.player.y);
 
     // Create hiding spot manager
-    this.hidingSpotManager = new HidingSpotManager(this, houseLayout.hidingSpots);
+    this.hidingSpotManager = new HidingSpotManager(this, [...ALL_HIDING_SPOTS]);
     this.hidingSpotManager.setWallGroup(this.wallGroup);
     this.applyHouseFloor(this.player.getFloor());
     this.mountGroundFloorArt();
@@ -268,6 +271,11 @@ export class GameScene extends Phaser.Scene {
     for (const child of [...this.children.list]) {
       if (!(child instanceof Phaser.GameObjects.GameObject)) continue;
       if (child === host || child === this.floorView.upper || child === this.floorView.stairsLayer) continue;
+      // Floor-2 hiding-spot art belongs to the upper container.
+      if ((child as Phaser.GameObjects.GameObject).getData?.('floor') === FLOOR_UPPER) {
+        this.floorView.upper.add(child);
+        continue;
+      }
       const depth = (child as unknown as { depth?: number }).depth;
       if (depth != null && depth >= 9) continue;
       if (depth != null && depth <= -10) continue;
@@ -720,6 +728,28 @@ export class GameScene extends Phaser.Scene {
       );
       this.wallGroup.add(body);
     });
+  }
+
+  /**
+   * Floor 2 sits in its own world rect, so its bodies can share the Arcade wall
+   * group with the ground floor (offline play). Online play slides with the
+   * shared, floor-aware collision instead.
+   */
+  private createUpperFloorBodies(): void {
+    const L = upperFloorLayout;
+    const rects = [
+      ...L.walls.flatMap((w) => wallBodyRects(w, undefined, L)),
+      ...L.furniture.filter((f) => f.blocking),
+      ...L.hidingSpots,
+    ];
+    for (const r of rects) {
+      this.wallGroup.add(this.add.rectangle(r.x + r.width / 2, r.y + r.height / 2, r.width, r.height, 0x000000, 0));
+    }
+    // Stage 4 placeholder: four battery slots on the bathroom's east wall (no logic yet).
+    const bat = PUZZLE_STATIONS.find((p) => p.id === 'battery_station');
+    if (bat && this.textures.exists('ph_battery_station')) {
+      this.add.image(bat.x, bat.y, 'ph_battery_station').setOrigin(0.5).setScale(2).setDepth(0.5);
+    }
   }
 
   /**

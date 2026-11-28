@@ -1,10 +1,10 @@
 /**
- * Stage 3-A: two-floor architecture. The ground floor is the existing houseLayout.
- * The upper floor is a single placeholder deck above the living-room window — no
- * upstairs rooms, furniture, or hiding spots yet.
+ * Two floors. The ground floor is houseLayout; floor 2 is upperFloorLayout
+ * (Hriday's plan), placed above the house in world space (negative y).
  */
 import type { Rect } from './colliders';
 import { houseLayout, type WindowRect } from './houseLayout';
+import { FLOOR2_RECT, upperFloorLayout } from './upperFloorLayout';
 
 export const FLOOR_GROUND = 0;
 export const FLOOR_UPPER = 1;
@@ -19,16 +19,8 @@ export function composeWindowRects(windows: readonly WindowRect[]): WindowRect[]
   return windows.filter((w) => !(w.x < o.x + o.width && w.x + w.width > o.x && w.y < o.y + o.height && w.y + w.height > o.y));
 }
 
-/**
- * Placeholder upper deck centred on the window. Sits in negative Y above the house
- * (no new art — GameScene draws a flat colour rect).
- */
-export const UPPER_DECK: Rect = {
-  x: 500,
-  y: -130,
-  width: 240,
-  height: 110,
-};
+/** Floor 2's outer rect (kept under the old name for existing call sites). */
+export const UPPER_DECK: Rect = { ...FLOOR2_RECT };
 
 /** World bounds that include the upper deck and the full ground house. */
 export function worldPixelBounds(): Rect {
@@ -43,45 +35,29 @@ export function worldPixelBounds(): Rect {
 
 /** Axis-aligned bounds used to validate poses on each floor. */
 export function floorBounds(floor: FloorId): Rect {
-  if (floor === FLOOR_UPPER) {
-    // The visual deck ends at y=-20, but a 16px body would stop 8px short of the
-    // down-stair pad (y=-28). Extend the walkable bounds to include the pad;
-    // upper walls stay on UPPER_DECK (with a gap at the stairs).
-    const padBottom = STAIR_PAD_UPPER.y + STAIR_PAD_UPPER.height;
-    return { x: UPPER_DECK.x, y: UPPER_DECK.y, width: UPPER_DECK.width, height: Math.max(UPPER_DECK.height, padBottom - UPPER_DECK.y) };
-  }
+  if (floor === FLOOR_UPPER) return { ...UPPER_DECK };
   return { x: 0, y: 0, width: houseLayout.width, height: houseLayout.height };
 }
 
 /** Walk-on pads: ground to go up, upper to go down (see logic/floorMovement.ts). */
 export const STAIR_PAD_GROUND: Rect = { x: 565, y: 118, width: 110, height: 28 };
-export const STAIR_PAD_UPPER: Rect = { x: 565, y: -28, width: 110, height: 36 };
+/** Floor 2: the stairs come up at the top-middle of Living room 2, flush with its north wall. */
+export const STAIR_PAD_UPPER: Rect = { x: 565, y: -630, width: 110, height: 30 };
 
 /** Landings after a stair transition (see logic/floorMovement.ts stair pads). */
 /** South of the ground stair pad so a landing does not immediately re-trigger going up. */
 /** 40px south of the ground pad (which ends at y=146) so descent does not instantly re-ride up. */
 export const STAIR_LAND_GROUND = { x: 620, y: 186 };
-export const STAIR_LAND_UPPER = { x: 620, y: -68 };
+/** 45px south of the floor-2 pad (which ends at y=-600), facing into Living room 2. */
+export const STAIR_LAND_UPPER = { x: 620, y: -555 };
 
 export function normaliseFloor(f: unknown): FloorId {
   return f === FLOOR_UPPER ? FLOOR_UPPER : FLOOR_GROUND;
 }
 
-/** Collision bodies for the upper placeholder (not the ground-floor house). */
+/** Floor 2 wall rects (layout rects; bodies come from colliders.wallBodyRects). */
 export function upperFloorWalls(): Rect[] {
-  const d = UPPER_DECK;
-  const thick = 10;
-  const gap = { x: 557, width: 126 };
-  const leftW = gap.x - d.x;
-  const rightX = gap.x + gap.width;
-  const rightW = d.x + d.width - rightX;
-  return [
-    { x: d.x, y: d.y, width: d.width, height: thick },
-    { x: d.x, y: d.y, width: thick, height: d.height },
-    { x: d.x + d.width - thick, y: d.y, width: thick, height: d.height },
-    { x: d.x, y: d.y + d.height - thick, width: leftW, height: thick },
-    { x: rightX, y: d.y + d.height - thick, width: rightW, height: thick },
-  ];
+  return upperFloorLayout.walls.map((w) => ({ ...w }));
 }
 
 export function poseInsideFloor(x: number, y: number, floor: FloorId, radius: number): boolean {

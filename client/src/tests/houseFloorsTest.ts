@@ -16,7 +16,6 @@ import {
   footOnStairPad,
   movementBlockersForFloor,
   resolveStairAfterMove,
-  segmentHitsRect,
   STAIR_PAD_GROUND,
   STAIR_PAD_UPPER,
   reconcileFloor,
@@ -97,24 +96,23 @@ export function runHouseFloorsTest(): void {
     STAIR_LAND_GROUND.y - (STAIR_PAD_GROUND.y + STAIR_PAD_GROUND.height) >= PLAYER_BODY_RADIUS,
     'ground landing is at least one body radius south of the up pad',
   );
-  assert.ok(
-    segmentHitsRect(STAIR_LAND_UPPER.x, STAIR_LAND_UPPER.y, STAIR_LAND_GROUND.x, STAIR_LAND_GROUND.y, STAIR_PAD_UPPER),
-    'a one-shot pose from the upper landing to the ground landing crosses the down pad',
-  );
+  // Floor 2 is its own world rect now, so the client's snap to the ground landing
+  // does not cross the down pad. A step from beside the pad straight to the ground
+  // landing (the client rode the stairs between two sends) must still descend.
   const tunnelDown = resolveStairAfterMove(
-    { x: STAIR_LAND_UPPER.x, y: STAIR_LAND_UPPER.y, f: FLOOR_UPPER },
+    { x: STAIR_PAD_UPPER.x + 55, y: STAIR_PAD_UPPER.y + STAIR_PAD_UPPER.height + 20, f: FLOOR_UPPER },
     STAIR_LAND_GROUND.x,
     STAIR_LAND_GROUND.y,
   );
   assert.equal(tunnelDown.f, FLOOR_GROUND, 'crossing the down pad in one step still descends');
   assert.equal(tunnelDown.y, STAIR_LAND_GROUND.y);
   assert.ok(
-    poseInsideFloor(STAIR_PAD_UPPER.x + 55, STAIR_PAD_UPPER.y, FLOOR_UPPER, PLAYER_BODY_RADIUS),
-    'the north edge of the down stair pad is reachable with a 16px body',
+    poseInsideFloor(STAIR_PAD_UPPER.x + 55, STAIR_PAD_UPPER.y + 18, FLOOR_UPPER, PLAYER_BODY_RADIUS),
+    'the down stair pad (flush with the north wall) is reachable with a 16px body',
   );
   const upperBlockersNow = movementBlockersForFloor(FLOOR_UPPER);
   assert.equal(
-    pointBlocked(STAIR_PAD_UPPER.x + 55, STAIR_PAD_UPPER.y, upperBlockersNow, PLAYER_BODY_RADIUS),
+    pointBlocked(STAIR_PAD_UPPER.x + 55, STAIR_PAD_UPPER.y + 18, upperBlockersNow, PLAYER_BODY_RADIUS),
     false,
     'the down pad is not blocked by the deck edge',
   );

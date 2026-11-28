@@ -5,7 +5,9 @@ import { HIDING_SPOT_TEXTURES } from '../utils/artHelpers';
 import { spriteCenter, spotRotation } from '../data/spotArt';
 import { boostedOpenKey } from './openContrast';
 import { RealDeadline } from '../logic/realTimer';
-import { FLOOR_GROUND, type FloorId } from '../data/houseFloors';
+import { FLOOR_GROUND, FLOOR_UPPER, type FloorId } from '../data/houseFloors';
+import { upperFloorLayout } from '../data/upperFloorLayout';
+import { isOpenSurfaceSpot, spotFloorOf } from '../data/allSpots';
 import {
   CORNER_SECTIONS, Interactable, Rect, buildInteractables, isEligible, selectTarget, sightBlockers,
 } from '../logic/spotTargeting';
@@ -37,7 +39,9 @@ export class HidingSpotManager {
   private eligible = new Set<SpotState>();
   /** Expiry of a timed message ('Empty'), on real time (see realTimer.ts). */
   private messageDeadline = new RealDeadline();
-  private blockers: Rect[] = sightBlockers(houseLayout);
+  private blockers: Rect[] = [...sightBlockers(houseLayout), ...sightBlockers(upperFloorLayout)];
+  /** Targetable spots per floor (floor 2 has its own). */
+  private itemsByFloor = new Map<FloorId, Interactable[]>();
   /** Pulsing outline drawn around just the targeted spot / section. */
   private highlightGfx: Phaser.GameObjects.Graphics;
   private highlightTween: Phaser.Tweens.Tween | null = null;
@@ -60,7 +64,11 @@ export class HidingSpotManager {
     hidingSpots.forEach((spot) => this.units.set(spot.id, this.createUnit(spot)));
     this.allItems = buildInteractables(hidingSpots);
     for (const it of this.allItems) {
-      this.spots.push({ data: it, unit: this.units.get(it.unitId)!, isOpen: false });
+      const open = isOpenSurfaceSpot(it.id);
+      this.spots.push({ data: it, unit: this.units.get(it.unitId)!, isOpen: open });
+    }
+    for (const f of [FLOOR_GROUND, FLOOR_UPPER] as FloorId[]) {
+      this.itemsByFloor.set(f, this.allItems.filter((it) => spotFloorOf(it.unitId) === f));
     }
   }
 
@@ -106,6 +114,10 @@ export class HidingSpotManager {
       }
     }
 
+    if (spotFloorOf(spot.id) === FLOOR_UPPER) {
+      sprite.setData('floor', FLOOR_UPPER);
+      overlays.forEach((o) => o.setData('floor', FLOOR_UPPER));
+    }
     const unit: UnitVisual = { spot, sprite, closedKey, openKey, overlays };
     sprite.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.onUnitTap(unit, pointer));
     return unit;
@@ -200,21 +212,19 @@ export class HidingSpotManager {
   static readonly SPOT_ITEM_DEPTH = 6;
 
   public setActiveFloor(floor: FloorId): void {
+    if (floor !== this.activeFloor) this.setHighlight(null);
     this.activeFloor = floor;
-    if (floor !== FLOOR_GROUND) this.setHighlight(null);
   }
 
   public update(playerPosition: Phaser.Math.Vector2, facing: { x: number; y: number } = { x: 0, y: 1 }): void {
     if (!this.inputEnabled) return;
-    if (this.activeFloor !== FLOOR_GROUND) {
-      this.setHighlight(null);
-      return;
-    }
     this.tickMessage();
     const px = playerPosition.x, py = playerPosition.y;
+    const items = this.itemsByFloor.get(this.activeFloor) ?? [];
+    const onFloor = new Set(items);
     this.eligible.clear();
-    for (const s of this.spots) if (isEligible(px, py, s.data, this.blockers)) this.eligible.add(s);
-    const best = selectTarget(px, py, facing, this.allItems, this.blockers, this.highlightedSpot?.data.id ?? null);
+    for (const s of this.spots) if (onFloor.has(s.data) && isEligible(px, py, s.data, this.blockers)) this.eligible.add(s);
+    const best = selectTarget(px, py, facing, items, this.blockers, this.highlightedSpot?.data.id ?? null);
     const next = best ? this.spots.find((s) => s.data === best)! : null;
     if (next !== this.highlightedSpot) this.setHighlight(next);
     this.updateCornerHint();
@@ -307,7 +317,6 @@ export class HidingSpotManager {
 
   public interact(): void {
     if (!this.inputEnabled) return;
-    if (this.activeFloor !== FLOOR_GROUND) return;
     if (!this.highlightedSpot) return;
     if (this.autoPickup && this.highlightedSpot.isOpen && this.tryPickup?.(this.highlightedSpot.data.id)) return;
     this.toggleSpot(this.highlightedSpot);
@@ -333,6 +342,7 @@ export class HidingSpotManager {
    */
   public setOpen(id: string, open: boolean): void {
     const spot = this.spots.find((s) => s.data.id === id);
+    if (spot && isOpenSurfaceSpot(id)) open = true; // a table top never closes
     if (!spot || spot.isOpen === open) return;
     spot.isOpen = open;
     this.drawSpot(spot);
@@ -346,6 +356,7 @@ export class HidingSpotManager {
   }
 
   private toggleSpot(spot: SpotState): void {
+    if (isOpenSurfaceSpot(spot.data.id)) return; // nothing to open: what is on it is in view
     spot.isOpen = !spot.isOpen;
     this.drawSpot(spot);
     this.localToggle?.(spot.data.id, spot.isOpen);

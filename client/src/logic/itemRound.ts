@@ -2,7 +2,7 @@
  * Authoritative (and offline) state for this round's hidden items, the chosen
  * mini-game and the paper code. The Colyseus room runs the same class.
  */
-import { houseLayout } from '../data/houseLayout';
+import { ALL_HIDING_SPOTS } from '../data/allSpots';
 import { buildInteractables } from './spotTargeting';
 import { EscapeCode, makeEscapeCode } from './escapeCode';
 import {
@@ -14,6 +14,7 @@ import { hashSeed, mulberry32, pick } from './seededRng';
 import type { FloorId } from '../data/houseFloors';
 import { clampDrop, reachableWithLos, canUseSpot, losBlockers } from './worldCollision';
 import { bedroomHideError } from './bedroomHide';
+import { spotFloor } from './floorMovement';
 
 export const TV_UNIT = { x: 760, y: 110, width: 40, height: 110, id: 'tv_unit' };
 export const NEAR_TV = 80;
@@ -48,7 +49,7 @@ export function inFrontOfTv(px: number, py: number): boolean {
 }
 
 export function hidingSpotList(): { id: string; x: number; y: number; width: number; height: number }[] {
-  return buildInteractables(houseLayout.hidingSpots).map((s) => ({
+  return buildInteractables([...ALL_HIDING_SPOTS]).map((s) => ({
     id: s.id, x: s.x, y: s.y, width: s.width, height: s.height,
   }));
 }
@@ -63,7 +64,7 @@ export function createRound(seedText: string, round = 1): { minigame: MinigameId
     minigame,
     gameSeed,
     code: makeEscapeCode(rng),
-    items: [makeController(spot.id, spot.x + spot.width / 2, spot.y + spot.height / 2)],
+    items: [makeController(spot.id, spot.x + spot.width / 2, spot.y + spot.height / 2, spotFloor(spot.id))],
     puzzle: createPuzzle(minigame, gameSeed),
   };
 }
@@ -106,7 +107,7 @@ export function createServerRoundFrom(gameSeed: number, secretHex: string, round
     minigame,
     gameSeed,
     code: makeEscapeCode(rng),
-    items: [makeController(spot.id, spot.x + spot.width / 2, spot.y + spot.height / 2)],
+    items: [makeController(spot.id, spot.x + spot.width / 2, spot.y + spot.height / 2, spotFloor(spot.id))],
     puzzle: createPuzzle(minigame, gameSeed),
   };
 }

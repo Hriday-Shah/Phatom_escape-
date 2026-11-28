@@ -274,41 +274,41 @@ function reportSlide(from: { x: number; y: number }, dirX: number, dirY: number,
   return { x: Math.round(step.x * 10) / 10, y: Math.round(step.y * 10) / 10 };
 }
 
-test('car table: the server keeps the slide the phone walked, including facing and walk', () => {
+test('a table: the server keeps the slide the phone walked, including facing and walk', () => {
+  // The car table moved upstairs (Library); the dining table is the ground-floor table to walk into.
   const h = room(2);
   h.start('s0', 0);
-  const spawn = h.poseForTest('s0')!;
-  const table = houseLayout.furniture.find((f) => f.id === 'car_table')!;
-  assert.ok(spawn.x >= table.x && spawn.x <= table.x + table.width, 'host slot sits under the car table');
-  assert.ok(spawn.y > table.y + table.height, 'host slot is on the near side of the table');
+  const table = houseLayout.furniture.find((f) => f.id === 'dining_table')!;
+  const spawn = { x: table.x + 30, y: table.y - PLAYER_BODY_RADIUS - 30 };
+  h.setPoseForTest('s0', { x: spawn.x, y: spawn.y, d: 0, m: 0, f: 0 }, 0);
 
-  // Stick straight into the table: stop on the near edge, still walking, still facing up.
+  // Stick straight into the table: stop on the near edge, still walking, still facing down.
   let pose = { x: spawn.x, y: spawn.y };
   let now = 0;
   for (let i = 0; i < 8; i++) {
-    const sent = reportSlide(pose, 0, -1);
+    const sent = reportSlide(pose, 0, 1);
     now += 1000 / 12;
-    const got = h.move('s0', { x: sent.x, y: sent.y, d: 3, m: 1 }, now)!;
+    const got = h.move('s0', { x: sent.x, y: sent.y, d: 0, m: 1 }, now)!;
     assert.ok(Math.hypot(got.x - sent.x, got.y - sent.y) < 0.05, `into table tick ${i}: server ${got.x},${got.y} vs phone ${sent.x},${sent.y}`);
-    assert.equal(got.d, 3);
+    assert.equal(got.d, 0);
     assert.equal(got.m, 1);
     assert.equal(pointBlocked(got.x, got.y, movementBlockers()), false);
     pose = got;
   }
-  const contact = table.y + table.height + PLAYER_BODY_RADIUS;
-  assert.ok(Math.abs(pose.y - contact) < 1, `rests under the table, y=${pose.y} contact=${contact}`);
-  assert.ok(Math.abs(pose.x - spawn.x) < 1, `straight up does not drift along the table, x=${pose.x}`);
-  assert.ok(pose.y > table.y + table.height, 'does not tunnel through the table');
+  const contact = table.y - PLAYER_BODY_RADIUS;
+  assert.ok(Math.abs(pose.y - contact) < 1, `rests on the table edge, y=${pose.y} contact=${contact}`);
+  assert.ok(Math.abs(pose.x - spawn.x) < 1, `straight in does not drift along the table, x=${pose.x}`);
+  assert.ok(pose.y < table.y, 'does not tunnel through the table');
 
-  // Stick up and to the right: slide along the table instead of sticking on the chord.
+  // Stick down and to the right: slide along the table instead of sticking on the chord.
   h.setPoseForTest('s0', { x: spawn.x, y: spawn.y, d: 0, m: 0, f: 0 }, now);
   pose = { x: spawn.x, y: spawn.y };
   for (let i = 0; i < 8; i++) {
-    const sent = reportSlide(pose, 0.4, -1);
+    const sent = reportSlide(pose, 0.4, 1);
     now += 1000 / 12;
-    const got = h.move('s0', { x: sent.x, y: sent.y, d: 3, m: 1 }, now)!;
+    const got = h.move('s0', { x: sent.x, y: sent.y, d: 0, m: 1 }, now)!;
     assert.ok(Math.hypot(got.x - sent.x, got.y - sent.y) < 0.05, `along table tick ${i}: server ${got.x},${got.y} vs phone ${sent.x},${sent.y}`);
-    assert.equal(got.d, 3, 'facing stays the stick (up), not the slide axis');
+    assert.equal(got.d, 0, 'facing stays the stick (down), not the slide axis');
     assert.equal(got.m, 1, 'still walking while sliding');
     assert.equal(pointBlocked(got.x, got.y, movementBlockers()), false);
     pose = got;
@@ -1395,7 +1395,7 @@ test('bedroom floor drops count toward the 3-item cap', () => {
   assert.equal(bedroomItemCount(h.items!.items), 3);
 });
 
-test('walking south from the upper landing reaches the down stair pad', () => {
+test('walking north from the floor-2 landing reaches the down stair pad', () => {
   const h = room(1);
   h.start('s0', 0);
   h.setPoseForTest('s0', { x: STAIR_LAND_UPPER.x, y: STAIR_LAND_UPPER.y, d: 2, m: 1, f: FLOOR_UPPER }, 1000);
@@ -1404,7 +1404,7 @@ test('walking south from the upper landing reaches the down stair pad', () => {
   assert.equal(pose.f, FLOOR_UPPER);
   for (let i = 0; i < 80; i++) {
     now += 1000 / 12;
-    const got = h.move('s0', { x: pose.x, y: pose.y + 16, d: 2, m: 1, f: pose.f }, now);
+    const got = h.move('s0', { x: pose.x, y: pose.y - 16, d: 3, m: 1, f: pose.f }, now);
     assert.ok(got, 'move accepted while walking to the down pad');
     pose = got;
     if (pose.f === FLOOR_GROUND) break;
@@ -1417,11 +1417,11 @@ test('walking south from the upper landing reaches the down stair pad', () => {
 test('stairs: descent from several approaches, a one-shot landing, and an up-down-up trip', () => {
   const approaches: { x: number; y: number; label: string }[] = [
     { x: STAIR_LAND_UPPER.x, y: STAIR_LAND_UPPER.y, label: 'upper landing' },
-    { x: 580, y: -90, label: 'south-east from west deck' },
-    { x: 660, y: -90, label: 'south-west from east deck' },
-    { x: 620, y: -100, label: 'due south from north rail' },
-    { x: 580, y: -40, label: 'along the west gap' },
-    { x: 660, y: -40, label: 'along the east gap' },
+    { x: 580, y: -575, label: 'north-east from the west of the pad' },
+    { x: 660, y: -575, label: 'north-west from the east of the pad' },
+    { x: 620, y: -585, label: 'due north just below the pad' },
+    { x: 545, y: -612, label: 'beside the pad, west' },
+    { x: 695, y: -612, label: 'beside the pad, east' },
   ];
   for (const a of approaches) {
     const h = room(1);
@@ -1449,8 +1449,8 @@ test('stairs: descent from several approaches, a one-shot landing, and an up-dow
   let pose = h.poseForTest('s0')!;
   for (let i = 0; i < 80; i++) {
     now += 1000 / 12;
-    const got = h.move('s0', { x: pose.x, y: pose.y + 16, d: 2, m: 1, f: pose.f }, now);
-    assert.ok(got, 'step south accepted');
+    const got = h.move('s0', { x: pose.x, y: pose.y - 16, d: 3, m: 1, f: pose.f }, now);
+    assert.ok(got, 'step north accepted');
     pose = got;
     if (pose.f === FLOOR_GROUND) break;
   }
@@ -1487,14 +1487,14 @@ test('stairs: descent from several approaches, a one-shot landing, and an up-dow
   assert.equal(pose.f, FLOOR_UPPER, 'up-down-up round trip');
 });
 
-test('a 16px body can sweep the upper deck in 8 directions without freezing', () => {
+test('a 16px body can sweep Living room 2 in 8 directions without freezing', () => {
   const h = room(1);
   h.start('s0', 0);
   const blockers = movementBlockersForFloor(FLOOR_UPPER);
   const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]] as const;
   const starts: { x: number; y: number }[] = [];
-  for (let x = 520; x <= 720; x += 20) {
-    for (let y = -114; y <= -8; y += 20) {
+  for (let x = 480; x <= 770; x += 20) {
+    for (let y = -620; y <= -380; y += 20) {
       if (poseInsideFloor(x, y, FLOOR_UPPER, PLAYER_BODY_RADIUS) && !pointBlocked(x, y, blockers, PLAYER_BODY_RADIUS)) {
         starts.push({ x, y });
       }

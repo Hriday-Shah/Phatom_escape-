@@ -53,6 +53,8 @@ export interface HidingSpot {
    * physics body still fits.
    */
   spriteOffset?: { x?: number; y?: number };
+  /** Open surface (a table top): what is on it is always in view. It never opens or closes. */
+  openSurface?: boolean;
 }
 
 export interface Furniture {
@@ -423,15 +425,7 @@ export const houseLayout: HouseLayout = {
 
   furniture: [
     // Non-hiding-spot furniture that blocks movement
-    {
-      id: 'car_table',
-      name: 'Car Table',
-      x: 160,
-      y: 380,
-      width: 70,
-      height: 28,
-      blocking: true,
-    },
+    // The car table moved upstairs to the Library (upperFloorLayout.ts, PUZZLE_STATIONS).
     {
       id: 'dining_table',
       name: 'Dining Table',
