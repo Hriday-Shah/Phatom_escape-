@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { minimapBox, quitButtonBox, snapToDevice } from '../ui/shellLayout';
 import { MinimapView } from '../ui/MinimapView';
 import type { MinimapFrame } from '../logic/minimap';
+import type { RoundRole } from '../logic/roundPhase';
 import { placeQuitButton } from '../ui/QuitButton';
 import { VirtualJoystick } from '../objects/VirtualJoystick';
 import { UIControls, type PaceFace } from '../objects/UIControls';
@@ -9,7 +10,7 @@ import { cssSize, gameDpr } from '../config/display';
 import { applyCssCamera, currentShellLayout, watchInsets } from '../ui/currentLayout';
 import { ShellLayout } from '../ui/shellLayout';
 import { RealDeadline } from '../logic/realTimer';
-import { phantomButtonState } from '../logic/phantomControls';
+import { shellHud } from '../logic/phantomControls';
 
 /**
  * HUD scene, above the game and its darkness: the console's buttons and joystick knob
@@ -31,6 +32,10 @@ export class UIScene extends Phaser.Scene {
   private minimap!: MinimapView;
   /** Phantom's bottom-left button is Catch, not Sneak. */
   private phantom = false;
+  /** Phase/role can arrive before create(); replayed once the controls exist. */
+  private pendingHud: { role: RoundRole | null; phase: string | null } | null = null;
+  private lightOn = true;
+  private lightShow = false;
 
   constructor() {
     super({ key: 'UIScene' });
@@ -99,20 +104,30 @@ export class UIScene extends Phaser.Scene {
     const light = document.getElementById('pe-flashlight') as HTMLButtonElement | null;
     if (light) {
       const ac = new AbortController();
-      light.addEventListener('click', (e) => { e.preventDefault(); this.scene.get('GameScene').events.emit('flashlight'); }, { signal: ac.signal });
+      light.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (this.phantom || !this.lightShow) return;
+        this.scene.get('GameScene').events.emit('flashlight');
+      }, { signal: ac.signal });
       for (const ev of ['pointerdown', 'touchstart', 'mousedown']) light.addEventListener(ev, (e) => e.stopPropagation(), { signal: ac.signal });
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { ac.abort(); light.hidden = true; });
-      this.setFlashlight(true, !this.phantom);
     }
+    // Replay a phase that arrived before this scene was ready. Stay hidden until then —
+    // un-hiding Light here used to cover the Phantom's Choose item button.
+    if (this.pendingHud) this.applyPhantomButtons(this.pendingHud.role, this.pendingHud.phase);
+    this.setFlashlight(this.lightOn, this.lightShow);
   }
 
   /** Flashlight button state; `show` false hides it (Phantom phones have no flashlight). */
   public setFlashlight(on: boolean, show?: boolean): void {
+    this.lightOn = on;
+    if (show !== undefined) this.lightShow = show;
+    if (this.phantom) this.lightShow = false;
     const b = document.getElementById('pe-flashlight') as HTMLButtonElement | null;
     if (!b) return;
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    b.textContent = on ? 'Light on' : 'Light off';
-    if (show !== undefined) b.hidden = !show;
+    b.setAttribute('aria-pressed', this.lightOn ? 'true' : 'false');
+    b.textContent = this.lightOn ? 'Light on' : 'Light off';
+    b.hidden = !this.lightShow;
   }
 
   private applyCamera(): void {
@@ -165,41 +180,24 @@ export class UIScene extends Phaser.Scene {
     this.phantom = phantom;
     if (!this.uiControls) return;
     if (phantom) {
-      this.uiControls.setPaceFace('sprint', 'wait');
+      // Don't let pace faces turn Catch back on; sprint stays hidden on a Phantom phone.
       return;
     }
     this.uiControls.setPaceFace('sneak', sneak);
     this.uiControls.setPaceFace('sprint', sprint);
   }
 
-  public applyPhantomButtons(isPhantom: boolean, phase: string | null): void {
-    this.phantom = isPhantom;
-    if (!isPhantom) {
-      this.uiControls.setButtonVisible('interact', true);
-      this.uiControls.setButtonVisible('drop', true);
-      this.uiControls.setButtonVisible('sneak', true);
-      this.uiControls.setButtonVisible('shoot', true);
-      this.uiControls.setButtonVisible('sprint', true);
-      this.uiControls.setEnabled('interact', true);
-      this.uiControls.setEnabled('drop', true);
-      this.uiControls.setEnabled('sneak', true);
-      this.uiControls.setEnabled('shoot', false);
-      this.uiControls.setEnabled('sprint', true);
-      (this.scene.get('ShellScene') as any)?.setPhantomLabels?.(false);
-      return;
+  public applyPhantomButtons(role: RoundRole | null, phase: string | null): void {
+    this.phantom = role === 'phantom';
+    this.pendingHud = { role, phase };
+    const hud = shellHud(role, phase);
+    this.setFlashlight(this.lightOn, hud.flashlight);
+    if (!this.uiControls) return;
+    for (const id of ['interact', 'drop', 'sneak', 'shoot', 'sprint'] as const) {
+      this.uiControls.setButtonVisible(id, hud.visible[id]);
+      this.uiControls.setEnabled(id, hud.enabled[id]);
     }
-    const st = phantomButtonState(phase === 'hiding' || phase === 'search' || phase === 'chase' || phase === 'ended' ? phase : null);
-    this.uiControls.setButtonVisible('interact', true);
-    this.uiControls.setButtonVisible('drop', true);
-    this.uiControls.setButtonVisible('sneak', true); // Catch
-    this.uiControls.setButtonVisible('shoot', false);
-    this.uiControls.setButtonVisible('sprint', true);
-    this.uiControls.setEnabled('interact', st.place);
-    this.uiControls.setEnabled('drop', st.drop);
-    this.uiControls.setEnabled('sneak', st.catch);
-    this.uiControls.setEnabled('shoot', false);
-    this.uiControls.setEnabled('sprint', false);
-    (this.scene.get('ShellScene') as any)?.setPhantomLabels?.(true);
+    (this.scene.get('ShellScene') as any)?.setPhantomLabels?.(hud.labels === 'phantom');
   }
 
   public setHeldItem(key: string | null): void {

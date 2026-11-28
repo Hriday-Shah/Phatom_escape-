@@ -224,7 +224,14 @@ export class GameScene extends Phaser.Scene {
     this.applyHouseFloor(this.player.getFloor());
     if (this.outside) this.fitOutside();
     // launch() has not run UIScene.create yet, so the phase line waits for its text.
-    this.uiScene.events.once(Phaser.Scenes.Events.CREATE, () => this.refreshPhaseHud());
+    // Phase may already have been applied above, before these scenes existed.
+    // Re-apply the HUD so the Phantom doesn't keep the player Light button / labels.
+    this.uiScene.events.once(Phaser.Scenes.Events.CREATE, () => {
+      this.refreshPhaseHud();
+      this.syncPhantomButtons();
+      this.syncLightRadius();
+      this.syncHideMenu();
+    });
 
     // Reposition on safe area changes
     watchInsets(this, () => this.onResize());
@@ -399,8 +406,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private syncPhantomButtons(): void {
-    (this.uiScene as { applyPhantomButtons?: (p: boolean, phase: string | null) => void })
-      ?.applyPhantomButtons?.(this.roundRole === 'phantom', this.roundPhaseName);
+    (this.uiScene as { applyPhantomButtons?: (role: 'player' | 'phantom' | null, phase: string | null) => void })
+      ?.applyPhantomButtons?.(this.roundRole, this.roundPhaseName);
   }
 
   private syncPublishedCode(): void {

@@ -13,6 +13,7 @@ import {
 import { BEDROOM_KEY_ERROR, BEDROOM_LIMIT_ERROR } from '../logic/bedroomHide';
 import type { WorldItem } from '../logic/items';
 import { cycleCodeSlot } from '../logic/escapeCode';
+import { phantomButtonState, shellHud } from '../logic/phantomControls';
 
 const t = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg); };
 
@@ -42,6 +43,26 @@ t(hidePlacementErrorMessage(BEDROOM_KEY_ERROR) === BEDROOM_KEY_ERROR, 'bedroom k
 const cycled = cycleCodeSlot(['red', 'blue', 'violet', 'yellow'], 0);
 t(cycled[0] === 'blue' && cycled[1] === 'red', 'tap slot 0 swaps in the next colour');
 t(new Set(cycled).size === 4, 'cycled code stays a permutation');
+
+
+const hiding = shellHud('phantom', 'hiding');
+t(phantomButtonState('hiding').catch === false && phantomButtonState('hiding').place === true, 'Catch off in hiding');
+t(phantomButtonState('search').catch === false && phantomButtonState('search').drop === true, 'Catch off in search');
+t(phantomButtonState('chase').catch === true && phantomButtonState('chase').place === false, 'Place/Drop off in chase');
+t(hiding.flashlight === false, 'Phantom has no Light button in hiding');
+t(hiding.labels === 'phantom', 'Phantom uses Place/Drop/Catch labels');
+t(hiding.visible.shoot === false && hiding.visible.sprint === false, 'no Shoot or Sprint on the Phantom HUD');
+t(hiding.visible.interact && hiding.visible.drop && hiding.visible.sneak, 'Place, Drop and Catch stay on the shell');
+t(hiding.enabled.interact && hiding.enabled.drop && hiding.enabled.sneak === false, 'Catch is off during hiding');
+t(shellHud('phantom', 'search').flashlight === false && shellHud('phantom', 'search').enabled.sneak === false, 'Catch still off in search');
+t(shellHud('phantom', 'chase').enabled.sneak && !shellHud('phantom', 'chase').enabled.interact && !shellHud('phantom', 'chase').enabled.drop, 'Catch only in chase');
+t(shellHud('phantom', null).flashlight === false, 'no Light button before a phase');
+t(shellHud(null, 'chase').flashlight === false, 'no Light button until the role is known');
+t(shellHud('player', 'hiding').flashlight === false, 'waiting players have no Light button');
+t(shellHud('player', 'search').flashlight === true, 'searching players get the Light toggle');
+t(shellHud('player', 'chase').flashlight === true, 'chased players keep the Light toggle');
+t(shellHud('player', 'search').labels === 'player', 'players keep Use/Sneak/Shoot/Sprint labels');
+t(shellHud('player', 'search').visible.sprint && shellHud('player', 'search').enabled.sneak, 'player sneak and sprint stay on the shell');
 
 export function runPhantomHudTest(): void {
   console.log('✓ phantomHud tests passed');
