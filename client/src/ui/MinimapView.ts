@@ -103,7 +103,7 @@ export class MinimapView {
     ctx.beginPath();
     ctx.arc(PX / 2, PX / 2, PX / 2 - 1, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = '#07060a';
+    ctx.fillStyle = '#080c12';
     ctx.fillRect(0, 0, PX, PX);
     // Revealed floor: every spot this player's light has touched.
     const reveal = new Path2D();
@@ -113,12 +113,12 @@ export class MinimapView {
       reveal.moveTo(c.x + s.r * k, c.y);
       reveal.arc(c.x, c.y, Math.max(1, s.r * k), 0, Math.PI * 2);
     }
-    ctx.fillStyle = '#3a3128';
+    ctx.fillStyle = '#1c2d33';
     ctx.fill(reveal);
     // Real walls and doors, only where revealed.
     ctx.save();
     ctx.clip(reveal);
-    ctx.fillStyle = '#c9b48e';
+    ctx.fillStyle = '#c5d4dc';
     for (const w of minimapWalls(frame.floor, frame.x, frame.y)) {
       const p = to(w.x, w.y);
       ctx.fillRect(p.x, p.y, Math.max(1, w.width * k), Math.max(1, w.height * k));
@@ -126,7 +126,7 @@ export class MinimapView {
     ctx.restore();
     if (!frame.fullReveal && frame.radius > 0) {
       const c = to(frame.x, frame.y);
-      ctx.fillStyle = 'rgba(255, 224, 160, 0.16)';
+      ctx.fillStyle = 'rgba(130, 200, 210, 0.18)';
       ctx.beginPath();
       ctx.arc(c.x, c.y, Math.max(1, frame.radius * k), 0, Math.PI * 2);
       ctx.fill();
@@ -142,7 +142,7 @@ export class MinimapView {
     const cy = box.y + box.h / 2;
     const radius = box.w / 2;
     this.rim.clear();
-    this.rim.lineStyle(Math.max(2, box.w * 0.035), 0x8a7560, 1);
+    this.rim.lineStyle(Math.max(2, box.w * 0.035), 0x6a8494, 1);
     this.rim.strokeCircle(cx, cy, radius - 1);
 
     this.arrows.clear();
@@ -178,7 +178,7 @@ export class MinimapView {
     for (const p of sil) {
       body(cx + (p.x - frame.x) * k2, cy + (p.y - frame.y) * k2, p.tint);
     }
-    body(cx, cy, 0xf2efe6);
+    body(cx, cy, 0xe8f0f4);
     this.dirty = false;
   }
 
