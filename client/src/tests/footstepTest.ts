@@ -1,7 +1,8 @@
 /** Footstep size, hearing range, and who is silent. */
 import {
   SPRINT_HEAR_SCALE, SPRINT_RIPPLE_RADIUS, WALK_HEAR_SCALE, WALK_RIPPLE_RADIUS,
-  footstepKind, footstepRange, footstepRipple, hearsFootstep, jitterFootstep, FOOTSTEP_JITTER_PX,
+  footstepDrawRadius, footstepDrawStroke, footstepKind, footstepRange, footstepRipple,
+  hearsFootstep, jitterFootstep, FOOTSTEP_JITTER_PX,
 } from '../logic/footsteps';
 
 const t = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg); };
@@ -25,6 +26,12 @@ export function runFootstepTest(): void {
   const faint = footstepRipple('walk');
   t(drawn.radius === WALK_RIPPLE_RADIUS * 2 && drawn.radius === SPRINT_RIPPLE_RADIUS, 'sprint ripple is twice a walk');
   t(drawn.alpha > faint.alpha && drawn.ms > faint.ms, 'sprint is brighter and lasts a little longer');
+  t(drawn.minScreen === faint.minScreen * 2 && drawn.stroke > faint.stroke, 'sprint stays larger on screen');
+  t(footstepDrawRadius('walk', 1) === WALK_RIPPLE_RADIUS, 'a close camera uses the authored walk size');
+  t(footstepDrawRadius('sprint', 1) === SPRINT_RIPPLE_RADIUS, 'a close camera uses the authored sprint size');
+  t(footstepDrawRadius('walk', 0.25) > WALK_RIPPLE_RADIUS, 'the zoomed-out search view keeps a walk ring readable');
+  t(footstepDrawRadius('sprint', 0.25) === footstepDrawRadius('walk', 0.25) * 2, 'a pulled-back sprint stays twice a walk');
+  t(footstepDrawStroke('walk', 0.5) === faint.stroke / 0.5, 'the stroke thickens when the camera zooms out');
 
   const nudged = jitterFootstep(100, 200, () => 0);
   t(Math.abs(nudged.x - 100) <= FOOTSTEP_JITTER_PX && Math.abs(nudged.y - 200) <= FOOTSTEP_JITTER_PX, 'jitter stays inside 6 px');

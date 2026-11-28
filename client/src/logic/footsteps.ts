@@ -24,12 +24,21 @@ export const SPRINT_PULSE_MS = 250;
 /** Sent coordinates are nudged so a pulse is not an exact tracking point. */
 export const FOOTSTEP_JITTER_PX = 6;
 
-export const WALK_RIPPLE_RADIUS = 46;
+export const WALK_RIPPLE_RADIUS = 72;
 export const SPRINT_RIPPLE_RADIUS = WALK_RIPPLE_RADIUS * 2;
-export const WALK_RIPPLE_ALPHA = 0.34;
-export const SPRINT_RIPPLE_ALPHA = 0.52;
-export const WALK_RIPPLE_MS = 700;
-export const SPRINT_RIPPLE_MS = 900;
+export const WALK_RIPPLE_ALPHA = 0.82;
+export const SPRINT_RIPPLE_ALPHA = 0.96;
+export const WALK_RIPPLE_MS = 1100;
+export const SPRINT_RIPPLE_MS = 1400;
+/**
+ * Smallest on-screen size, in device pixels. The Phantom's search camera fits the
+ * whole house, so a fixed world radius would draw as a speck. Sprint stays twice a walk.
+ */
+export const WALK_RIPPLE_MIN_SCREEN = 44;
+export const SPRINT_RIPPLE_MIN_SCREEN = WALK_RIPPLE_MIN_SCREEN * 2;
+/** Stroke thickness in device pixels. Divided by camera zoom when drawing. */
+export const WALK_RIPPLE_STROKE = 5;
+export const SPRINT_RIPPLE_STROKE = 8;
 
 export type FootstepKind = 'walk' | 'sprint';
 
@@ -37,6 +46,10 @@ export interface FootstepRipple {
   radius: number;
   alpha: number;
   ms: number;
+  /** Device pixels. The drawn world radius is at least this divided by camera zoom. */
+  minScreen: number;
+  /** Device pixels. The drawn stroke is this divided by camera zoom. */
+  stroke: number;
 }
 
 /** Walk and sprint make a pulse. Sneak and standing still do not. */
@@ -60,8 +73,34 @@ export function hearsFootstep(dx: number, dy: number, kind: FootstepKind): boole
 }
 
 export function footstepRipple(kind: FootstepKind): FootstepRipple {
-  if (kind === 'sprint') return { radius: SPRINT_RIPPLE_RADIUS, alpha: SPRINT_RIPPLE_ALPHA, ms: SPRINT_RIPPLE_MS };
-  return { radius: WALK_RIPPLE_RADIUS, alpha: WALK_RIPPLE_ALPHA, ms: WALK_RIPPLE_MS };
+  if (kind === 'sprint') {
+    return {
+      radius: SPRINT_RIPPLE_RADIUS, alpha: SPRINT_RIPPLE_ALPHA, ms: SPRINT_RIPPLE_MS,
+      minScreen: SPRINT_RIPPLE_MIN_SCREEN, stroke: SPRINT_RIPPLE_STROKE,
+    };
+  }
+  return {
+    radius: WALK_RIPPLE_RADIUS, alpha: WALK_RIPPLE_ALPHA, ms: WALK_RIPPLE_MS,
+    minScreen: WALK_RIPPLE_MIN_SCREEN, stroke: WALK_RIPPLE_STROKE,
+  };
+}
+
+function safeZoom(zoom: number): number {
+  return Number.isFinite(zoom) && zoom > 0.05 ? zoom : 1;
+}
+
+/**
+ * World radius for this camera. Close-up chase uses the authored size. The zoomed-out
+ * search view grows the ring so it stays at least `minScreen` device pixels across.
+ */
+export function footstepDrawRadius(kind: FootstepKind, zoom: number): number {
+  const spec = footstepRipple(kind);
+  return Math.max(spec.radius, spec.minScreen / safeZoom(zoom));
+}
+
+/** World-unit stroke that stays `stroke` device pixels thick at this zoom. */
+export function footstepDrawStroke(kind: FootstepKind, zoom: number): number {
+  return footstepRipple(kind).stroke / safeZoom(zoom);
 }
 
 /** `rng` returns a value in [0, 1). The result stays inside ±FOOTSTEP_JITTER_PX. */
