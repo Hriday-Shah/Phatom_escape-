@@ -15,6 +15,7 @@ COPY client/src/lobby/lobby.ts client/src/lobby/lobby.ts
 COPY client/src/home/settings.ts client/src/home/settings.ts
 COPY client/src/config/physicsConfig.ts client/src/config/physicsConfig.ts
 COPY client/src/config/playerConfig.ts client/src/config/playerConfig.ts
+COPY client/src/config/lightConfig.ts client/src/config/lightConfig.ts
 COPY client/src/data client/src/data
 COPY client/src/logic client/src/logic
 USER node
