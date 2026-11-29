@@ -34,6 +34,8 @@ export class UIScene extends Phaser.Scene {
   private phantom = false;
   /** Phase/role can arrive before create(); replayed once the controls exist. */
   private pendingHud: { role: RoundRole | null; phase: string | null } | null = null;
+  /** Stage 5/6: Catch has a target, Shoot has a ready loaded gun. */
+  private ready = { catch: false, shoot: false };
   private lightOn = true;
   private lightShow = false;
 
@@ -84,7 +86,7 @@ export class UIScene extends Phaser.Scene {
     // Reposition on safe area changes
     watchInsets(this, () => this.onResize());
 
-    // Interact, drop, sneak, and sprint. Sneak on a Phantom phone is Catch (not wired).
+    // Interact, drop, sneak, and sprint. Sneak on a Phantom phone is Catch.
     this.events.on('interact', () => {
       this.scene.get('GameScene').events.emit('interact');
     });
@@ -92,9 +94,12 @@ export class UIScene extends Phaser.Scene {
       this.scene.get('GameScene').events.emit('drop');
     });
     this.events.on('sneak', () => {
-      if (this.phantom) return;
-      this.scene.get('GameScene').events.emit('sneak');
+      // On a Phantom phone this button is Catch (Stage 5).
+      this.scene.get('GameScene').events.emit(this.phantom ? 'catch' : 'sneak');
     });
+    // Drop / Shoot aim gesture (UIControls): live aim, then release.
+    this.events.on('aim', (a: unknown) => this.scene.get('GameScene').events.emit('aim', a));
+    this.events.on('aim-release', (a: unknown) => this.scene.get('GameScene').events.emit('aim-release', a));
     this.events.on('sprint', () => {
       if (this.phantom) return;
       this.scene.get('GameScene').events.emit('sprint');
@@ -190,7 +195,7 @@ export class UIScene extends Phaser.Scene {
   public applyPhantomButtons(role: RoundRole | null, phase: string | null): void {
     this.phantom = role === 'phantom';
     this.pendingHud = { role, phase };
-    const hud = shellHud(role, phase);
+    const hud = shellHud(role, phase, this.ready);
     this.setFlashlight(this.lightOn, hud.flashlight);
     if (!this.uiControls) return;
     for (const id of ['interact', 'drop', 'sneak', 'shoot', 'sprint'] as const) {
@@ -199,6 +204,20 @@ export class UIScene extends Phaser.Scene {
     }
     (this.scene.get('ShellScene') as any)?.setPhantomLabels?.(hud.labels === 'phantom');
   }
+
+  /** Catch / Shoot readiness from GameScene. Re-applies the buttons only on a change. */
+  public setActionReady(ready: { catch: boolean; shoot: boolean }): void {
+    if (ready.catch === this.ready.catch && ready.shoot === this.ready.shoot) return;
+    this.ready = { ...ready };
+    if (!this.pendingHud || !this.uiControls) return;
+    // Touch only Catch / Shoot so the sneak and sprint timer faces are left alone.
+    const hud = shellHud(this.pendingHud.role, this.pendingHud.phase, this.ready);
+    if (this.phantom) this.uiControls.setEnabled('sneak', hud.enabled.sneak);
+    else this.uiControls.setEnabled('shoot', hud.enabled.shoot);
+  }
+
+  public setSlotBadge(text: string | null): void { this.uiControls?.setSlotBadge(text); }
+  public setSlotFrame(key: string): void { this.uiControls?.setSlotFrame(key); }
 
   public setHeldItem(key: string | null): void {
     this.uiControls.setHeldItem(key);

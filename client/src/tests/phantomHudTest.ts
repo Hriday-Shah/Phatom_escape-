@@ -55,7 +55,10 @@ t(hiding.visible.shoot === false && hiding.visible.sprint === false, 'no Shoot o
 t(hiding.visible.interact && hiding.visible.drop && hiding.visible.sneak, 'Place, Drop and Catch stay on the shell');
 t(hiding.enabled.interact && hiding.enabled.drop && hiding.enabled.sneak === false, 'Catch is off during hiding');
 t(shellHud('phantom', 'search').flashlight === false && shellHud('phantom', 'search').enabled.sneak === false, 'Catch still off in search');
-t(shellHud('phantom', 'chase').enabled.sneak && !shellHud('phantom', 'chase').enabled.interact && !shellHud('phantom', 'chase').enabled.drop, 'Catch only in chase');
+t(shellHud('phantom', 'chase', { catch: true }).enabled.sneak && !shellHud('phantom', 'chase').enabled.interact && !shellHud('phantom', 'chase').enabled.drop, 'Catch only in chase');
+t(!shellHud('phantom', 'chase').enabled.sneak, 'Catch stays off in chase until the server reports a target in range');
+t(!shellHud('phantom', 'search', { catch: true }).enabled.sneak, 'a stale in-range hint never enables Catch outside chase');
+t(!shellHud('player', 'chase').enabled.shoot && shellHud('player', 'chase', { shoot: true }).enabled.shoot, 'Shoot only with a ready, loaded gun');
 t(shellHud('phantom', null).flashlight === false, 'no Light button before a phase');
 t(shellHud(null, 'chase').flashlight === false, 'no Light button until the role is known');
 t(shellHud('player', 'hiding').flashlight === false, 'waiting players have no Light button');

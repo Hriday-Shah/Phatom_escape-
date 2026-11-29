@@ -14,6 +14,8 @@ export const SPRINT_HEAR_SCALE = 2.5;
 
 export const WALK_RANGE = PHANTOM_DARK_VISION_RADIUS * WALK_HEAR_SCALE;
 export const SPRINT_RANGE = PHANTOM_DARK_VISION_RADIUS * SPRINT_HEAR_SCALE;
+/** Stage 5: a thrown item's landing is heard much further (see combat.ts THROW_HEAR_RANGE). */
+export const THROW_RANGE_HEARD = PHANTOM_DARK_VISION_RADIUS * 5;
 
 /** How often a moving player plants a pulse, in milliseconds. */
 export const WALK_PULSE_MS = 400;
@@ -24,6 +26,7 @@ export const FOOTSTEP_JITTER_PX = 6;
 
 export const WALK_RIPPLE_RADIUS = 72;
 export const SPRINT_RIPPLE_RADIUS = WALK_RIPPLE_RADIUS * 2;
+export const THROW_RIPPLE_RADIUS = WALK_RIPPLE_RADIUS * 3;
 export const WALK_RIPPLE_ALPHA = 0.82;
 export const SPRINT_RIPPLE_ALPHA = 0.96;
 export const WALK_RIPPLE_MS = 1100;
@@ -38,7 +41,7 @@ export const SPRINT_RIPPLE_MIN_SCREEN = WALK_RIPPLE_MIN_SCREEN * 2;
 export const WALK_RIPPLE_STROKE = 5;
 export const SPRINT_RIPPLE_STROKE = 8;
 
-export type FootstepKind = 'walk' | 'sprint';
+export type FootstepKind = 'walk' | 'sprint' | 'throw';
 
 export interface FootstepRipple {
   radius: number;
@@ -57,10 +60,11 @@ export function footstepKind(mode: PaceMode, moving: boolean): FootstepKind | nu
 }
 
 export function footstepInterval(kind: FootstepKind): number {
-  return kind === 'sprint' ? SPRINT_PULSE_MS : WALK_PULSE_MS;
+  return kind === 'walk' ? WALK_PULSE_MS : SPRINT_PULSE_MS;
 }
 
 export function footstepRange(kind: FootstepKind): number {
+  if (kind === 'throw') return THROW_RANGE_HEARD;
   return kind === 'sprint' ? SPRINT_RANGE : WALK_RANGE;
 }
 
@@ -71,6 +75,12 @@ export function hearsFootstep(dx: number, dy: number, kind: FootstepKind): boole
 }
 
 export function footstepRipple(kind: FootstepKind): FootstepRipple {
+  if (kind === 'throw') {
+    return {
+      radius: THROW_RIPPLE_RADIUS, alpha: 1, ms: 1800,
+      minScreen: SPRINT_RIPPLE_MIN_SCREEN * 1.5, stroke: 10,
+    };
+  }
   if (kind === 'sprint') {
     return {
       radius: SPRINT_RIPPLE_RADIUS, alpha: SPRINT_RIPPLE_ALPHA, ms: SPRINT_RIPPLE_MS,

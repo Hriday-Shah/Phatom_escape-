@@ -31,7 +31,9 @@ function asPhase(phase: string | null): RoundPhase | null {
  * can receive the stored phase before UIScene.create, and showing Light by default
  * covers the Phantom's Choose item button.
  */
-export function shellHud(role: RoundRole | null, phase: string | null): ShellHud {
+export function shellHud(
+  role: RoundRole | null, phase: string | null, ready: { catch?: boolean; shoot?: boolean } = {},
+): ShellHud {
   const p = asPhase(phase);
   if (role === 'phantom') {
     const st = phantomButtonState(p);
@@ -39,7 +41,8 @@ export function shellHud(role: RoundRole | null, phase: string | null): ShellHud
       flashlight: false,
       labels: 'phantom',
       visible: { interact: true, drop: true, sneak: true, shoot: false, sprint: false },
-      enabled: { interact: st.place, drop: st.drop, sneak: st.catch, shoot: false, sprint: false },
+      // Catch lights up only while the server reports an uncaught player in range (Stage 5).
+      enabled: { interact: st.place, drop: st.drop, sneak: st.catch && !!ready.catch, shoot: false, sprint: false },
     };
   }
   const waiting = role === 'player' && p === 'hiding';
@@ -47,6 +50,7 @@ export function shellHud(role: RoundRole | null, phase: string | null): ShellHud
     flashlight: role === 'player' && !waiting,
     labels: 'player',
     visible: { interact: true, drop: true, sneak: true, shoot: true, sprint: true },
-    enabled: { interact: true, drop: true, sneak: true, shoot: false, sprint: true },
+    // Shoot: a loaded stun gun in hand, reload over, search or chase (Stage 6).
+    enabled: { interact: true, drop: true, sneak: true, shoot: !!ready.shoot, sprint: true },
   };
 }

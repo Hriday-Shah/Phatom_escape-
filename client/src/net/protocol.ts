@@ -61,6 +61,13 @@ export interface PhasePayload {
   serverNow: number;
   roles: { id: string; role: RoundRole }[];
   result?: 'phantom-wins' | 'escaped';
+  reason?: 'time' | 'caught';
+  /** Caught players (Stage 5). */
+  out?: string[];
+  /** Stunned Phantoms until server epoch ms (Stage 6). */
+  stunned?: { id: string; until: number }[];
+  /** Stun gun reload ends at this server epoch ms (Stage 6). */
+  gunReadyAt?: number;
   /** Who walked out. Set only when `result` is `escaped`. */
   winnerId?: string;
   winnerName?: string;
@@ -99,7 +106,7 @@ export interface FootstepPayload {
   x: number;
   y: number;
   floor: number;
-  kind: 'walk' | 'sprint';
+  kind: 'walk' | 'sprint' | 'throw';
 }
 
 /** Either a drawer ripple or a footstep pulse, on the same `noise` message. */
@@ -107,7 +114,7 @@ export type HeardNoise = NoisePayload | FootstepPayload;
 
 export function isFootstepNoise(m: HeardNoise): m is FootstepPayload {
   const kind = (m as FootstepPayload).kind;
-  return (kind === 'walk' || kind === 'sprint')
+  return (kind === 'walk' || kind === 'sprint' || kind === 'throw')
     && Number.isFinite((m as FootstepPayload).floor)
     && !('level' in m);
 }
@@ -115,6 +122,6 @@ export function isFootstepNoise(m: HeardNoise): m is FootstepPayload {
 /** Server-chosen mini-game and public item list for this round (no paper code). */
 export type ItemPayload = {
   id: string; kind: string; variant?: string;
-  spotId: string | null; x: number; y: number; f?: number; heldBy: string | null;
+  spotId: string | null; x: number; y: number; f?: number; heldBy: string | null; loaded?: boolean;
 };
 export type RoundPayload = { minigame: string; gameSeed: number; items: ItemPayload[] };

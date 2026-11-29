@@ -51,6 +51,8 @@ import {
   type PuzzleSnapshot,
 } from '../logic/escapePuzzle';
 import { toyCarArtKey } from '../logic/items';
+import { CombatController } from '../objects/CombatController';
+import { endLine } from '../logic/combat';
 import { ALL_HIDING_SPOTS } from '../data/allSpots';
 import type { FloorId } from '../data/houseFloors';
 
@@ -78,6 +80,7 @@ export class GameScene extends Phaser.Scene {
   private carSlotSprites: Phaser.GameObjects.Image[] = [];
   private batterySlotSprites: Phaser.GameObjects.Image[] = [];
   private revealTimer: Phaser.Time.TimerEvent | null = null;
+  private combat: CombatController | null = null;
   private uiScene!: Phaser.Scene;
   private lightLayer: LightLayer | null = null;
   /** Online only (QA reads netSync.remotePositions()). */
@@ -228,6 +231,21 @@ export class GameScene extends Phaser.Scene {
     this.events.on('sneak', this.onSneak, this);
     this.events.on('sprint', this.onSprint, this);
     this.events.on('flashlight', this.onFlashlight, this);
+    this.combat = new CombatController({
+      scene: this,
+      net: () => (this.registry.get('net') as GameLink | null | undefined) ?? null,
+      role: () => this.roundRole,
+      phase: () => this.phaseView,
+      phaseAt: () => this.phaseAt,
+      selfId: () => (this.registry.get('net') as GameLink | null | undefined)?.selfId ?? null,
+      pose: () => ({ x: this.player.x, y: this.player.y, f: this.player.getFloor(), facing: this.player.getFacing() }),
+      held: () => {
+        const self = (this.registry.get('net') as GameLink | null | undefined)?.selfId;
+        return (self && this.items?.worldItems().find((i) => i.heldBy === self)) || null;
+      },
+      ui: () => this.uiScene as any,
+      drop: () => this.onDrop(),
+    });
 
     // Items / mini-game (after UIScene exists so the slot and overlay can be placed).
     this.items = new ItemDirector(this as any);
@@ -518,6 +536,12 @@ export class GameScene extends Phaser.Scene {
 
   private syncEscapeScreen(): void {
     const view = this.phaseView;
+    const caughtAll = view?.phase === 'ended' ? endLine(view.result, view.reason) : null;
+    if (caughtAll) { showEscapeResult(caughtAll); return; }
+    if (view && view.phase !== 'ended' && this.combat?.isOut()) {
+      showEscapeResult('You were caught. You are out for this round.');
+      return;
+    }
     if (!view || view.phase !== 'ended' || view.result !== 'escaped') {
       hideEscapeResult();
       return;
@@ -659,7 +683,10 @@ export class GameScene extends Phaser.Scene {
     const ui = this.uiScene as { setPhaseLine?: (text: string) => void } | undefined;
     if (!ui?.setPhaseLine || !this.phaseView || !this.roundRole || !this.roundPhaseName) return;
     if (this.roundPhaseName === 'ended') {
-      if (this.phaseView.result === 'escaped') {
+      const caught = endLine(this.phaseView.result, this.phaseView.reason);
+      if (caught) {
+        ui.setPhaseLine(caught);
+      } else if (this.phaseView.result === 'escaped') {
         const net = this.registry.get('net') as GameLink | null | undefined;
         const self = !!this.phaseView.winnerId && this.phaseView.winnerId === net?.selfId;
         ui.setPhaseLine(escapeLine(self, this.phaseView.winnerName || 'A player'));
@@ -1158,6 +1185,12 @@ export class GameScene extends Phaser.Scene {
       moveX = 0;
       moveY = 0;
     }
+    // Caught players and a stunned Phantom stay put (the server refuses their moves too).
+    if (this.combat?.frozen()) {
+      moveX = 0;
+      moveY = 0;
+    }
+    this.combat?.update();
     this.refreshPhaseHud();
 
     // Update player movement

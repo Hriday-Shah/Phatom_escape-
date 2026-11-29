@@ -23,6 +23,7 @@ import type { ItemKind, ToyCarColour } from '../../../client/src/logic/items';
 import { isOpenSurfaceSpot } from '../../../client/src/data/allSpots';
 import { solvingLog, replayWin, createPuzzle } from '../../../client/src/logic/minigames/replay';
 import { DEV_SKIP_HIDING } from '../../../client/src/logic/devFlags';
+import { CATCH_RANGE, THROW_RANGE } from '../../../client/src/logic/combat';
 
 let n = 0;
 const test = (name: string, f: () => void) => { f(); n++; console.log(`  ✓ ${name}`); };
@@ -2354,6 +2355,249 @@ test('reconnecting mid-puzzle keeps the wire, batteries, and cars, and host migr
   assert.notEqual(h.snapshot().hostId, host, 'the host migrates');
   assert.deepEqual(h.puzzleView(), before, 'host migration keeps the puzzle');
   assert.equal(h.puzzleView().doorOpen, false);
+});
+
+
+console.log('Stage 5 catch, throw, all-caught; Stage 6 stun gun');
+
+/** A free horizontal run on the ground floor (nothing solid along it), for catch / throw / shot lines. */
+function openRun(length: number, floor: FloorId = 0): { x: number; y: number } {
+  const blockers = movementBlockersForFloor(floor);
+  const los = losBlockers(false, floor);
+  for (let y = 120; y < 900; y += 10) {
+    for (let x = 60; x < 1400; x += 10) {
+      let ok = true;
+      for (let d = 0; d <= length && ok; d += 8) {
+        if (pointBlocked(x + d, y, blockers) || !poseInsideFloor(x + d, y, floor, PLAYER_BODY_RADIUS)) ok = false;
+      }
+      if (ok && hasLineOfSight(x, y, x + length, y, los)) return { x, y };
+    }
+  }
+  throw new Error('no open run');
+}
+
+function chaseRoom(players = 4, settings: Record<string, number> = {}) {
+  const h = room(players, () => 0);
+  h.updateSettings('s0', { patch: { hidingMinutes: 1, searchMinutes: 1, chaseMinutes: 5, phantoms: 1, ...settings } });
+  assert.equal(h.start('s0', 0).ok, true);
+  h.items!.setCode(CODE);
+  enterSearch(h, 60_000);
+  const sessions = Array.from({ length: players }, (_, i) => `s${i}`);
+  const phantom = sessions.find((s) => h.roleOf(h.playerId(s)!) === 'phantom')!;
+  const players_ = sessions.filter((s) => s !== phantom);
+  return { h, phantom, players: players_, toChase: () => { h.advance(120_000); assert.equal(h.roundView()!.phase, 'chase'); } };
+}
+
+function floorItem(h: HouseLogic, kind: ItemKind, x: number, y: number, f: FloorId = 0) {
+  const item = { id: `floor-${kind}-${h.items!.items.length}`, kind, spotId: null, x, y, f, heldBy: null } as const;
+  h.items!.items.push({ ...item });
+  return h.items!.items[h.items!.items.length - 1]!;
+}
+
+test('Catch: in range in chase succeeds and drops the item; out of range, other floor, search, hiding, and already-out are refused', () => {
+  const pre = room(2, () => 0);
+  pre.start('s0', 0);
+  const preP = ['s0', 's1'].find((s) => pre.roleOf(pre.playerId(s)!) === 'phantom')!;
+  assert.equal(pre.catchPlayer(preP, {}, 10).error, 'not-allowed', 'no Catch in hiding');
+
+  const { h, phantom, players, toChase } = chaseRoom();
+  const run = openRun(200);
+  stand(h, phantom, run.x, run.y, 60_100);
+  stand(h, players[0]!, run.x + 30, run.y, 60_100);
+  assert.equal(h.catchPlayer(phantom, {}, 60_200).error, 'not-allowed', 'no Catch in search');
+  toChase();
+  stand(h, phantom, run.x, run.y, 120_100);
+  stand(h, players[0]!, run.x + 30, run.y, 120_100);
+  stand(h, players[1]!, run.x + CATCH_RANGE + 20, run.y, 120_100);
+  stand(h, players[2]!, run.x + 20, run.y, 120_100, 1);
+  holdItem(h, players[0]!, 'battery', '1');
+  const pid0 = h.playerId(players[0]!)!;
+  assert.equal(h.catchTargetFor(h.playerId(phantom)!, 120_100), pid0, 'the hint names the nearest player in range');
+  assert.equal(h.catchPlayer(phantom, { id: h.playerId(players[1]!) }, 120_200).error, 'too-far', 'outside Catch range');
+  assert.equal(h.catchPlayer(phantom, { id: h.playerId(players[2]!) }, 120_200).error, 'wrong-floor');
+  const r = h.catchPlayer(phantom, {}, 120_300);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.caught, pid0);
+  assert.equal(h.isOut(pid0), true);
+  const dropped = h.items!.items.find((i) => i.kind === 'battery' && i.variant === '1')!;
+  assert.equal(dropped.heldBy, null, 'a caught player drops what they held');
+  assert.ok(Math.abs(dropped.x - (run.x + 30)) < 1 && dropped.f === 0, 'dropped on the spot');
+  assert.deepEqual(h.roundView()!.out, [pid0]);
+  assert.equal(h.roundView()!.phase, 'chase', 'others are still in');
+  assert.equal(h.catchPlayer(phantom, { id: pid0 }, 120_400).error, 'already-out');
+  assert.equal(h.move(players[0]!, { x: run.x + 40, y: run.y, d: 2, m: 1, f: 0 }, 121_000), null, 'a caught player cannot walk');
+  assert.equal(h.canSeeHouse(pid0), false, 'a caught player no longer sees the house');
+  assert.equal(h.posesFor(h.playerId(players[1]!)!).some((p) => p[0] === pid0), false, 'teammates no longer get a caught pose');
+  assert.equal(h.cutWire(players[0]!).error, 'not-allowed');
+  CATCH_RANGE < 96 || assert.fail('Catch range must be shorter than sight');
+});
+
+test('Catch after the player leaves range is refused, and players walk straight through the Phantom', () => {
+  const { h, phantom, players, toChase } = chaseRoom();
+  toChase();
+  const run = openRun(200);
+  stand(h, phantom, run.x, run.y, 120_100);
+  stand(h, players[0]!, run.x + 30, run.y, 120_100);
+  assert.ok(h.catchTargetFor(h.playerId(phantom)!, 120_100));
+  stand(h, players[0]!, run.x + 120, run.y, 120_200);
+  assert.equal(h.catchTargetFor(h.playerId(phantom)!, 120_200), null, 'the Catch hint goes away');
+  assert.equal(h.catchPlayer(phantom, {}, 120_300).error, 'too-far');
+  // No body-to-body collision: a player can walk through the Phantom's point.
+  stand(h, players[1]!, run.x - 20, run.y, 121_000);
+  const p = h.move(players[1]!, { x: run.x + 20, y: run.y, d: 2, m: 1, f: 0 }, 121_400)!;
+  assert.ok(p.x > run.x + 10, 'walked through');
+});
+
+test('every player caught ends the round at once with a Phantom win', () => {
+  const { h, phantom, players, toChase } = chaseRoom();
+  toChase();
+  const run = openRun(200);
+  let t = 120_100;
+  for (const s of players) {
+    stand(h, phantom, run.x, run.y, t);
+    stand(h, s, run.x + 20, run.y, t);
+    assert.equal(h.catchPlayer(phantom, {}, t + 10).ok, true);
+    t += 100;
+  }
+  const v = h.roundView()!;
+  assert.equal(v.phase, 'ended');
+  assert.equal(v.result, 'phantom-wins');
+  assert.equal(v.reason, 'caught');
+  assert.ok(v.endsAt < 120_000 + 5 * 60_000, 'with chase time left');
+  // The last uncaught player leaving also ends it.
+  const b = chaseRoom();
+  b.toChase();
+  stand(b.h, b.phantom, run.x, run.y, 120_100);
+  stand(b.h, b.players[0]!, run.x + 20, run.y, 120_100);
+  b.h.catchPlayer(b.phantom, {}, 120_200);
+  stand(b.h, b.players[1]!, run.x + 20, run.y, 120_300);
+  b.h.catchPlayer(b.phantom, {}, 120_400);
+  b.h.leave(b.players[2]!);
+  assert.equal(b.h.roundView()!.reason, 'caught');
+});
+
+test('throw: the item lands along the aim, Phantoms in earshot get a big ripple with no id, players never do', () => {
+  const { h, phantom, players, toChase } = chaseRoom();
+  const run = openRun(300);
+  stand(h, players[0]!, run.x, run.y, 60_100);
+  assert.equal(h.throwItem(players[0]!, { dx: 1, dy: 0 }, 60_200).error, 'empty-hands');
+  toChase();
+  stand(h, players[0]!, run.x, run.y, 120_100);
+  stand(h, phantom, run.x + 300, run.y, 120_100);
+  holdItem(h, players[0]!, 'toy_car', 'blue');
+  h.takeFootsteps();
+  assert.equal(h.throwItem(players[0]!, { dx: 0, dy: 0 }, 120_200).error, 'bad-aim');
+  const r = h.throwItem(players[0]!, { dx: 1, dy: 0 }, 120_200);
+  assert.equal(r.ok, true, r.error);
+  const car = h.items!.items.find((i) => i.kind === 'toy_car' && i.variant === 'blue')!;
+  assert.equal(car.heldBy, null);
+  assert.ok(car.x > run.x + 100 && car.x <= run.x + THROW_RANGE + 1, `lands along the aim (${car.x - run.x})`);
+  assert.equal(pointBlocked(car.x, car.y, movementBlockersForFloor(0), 6), false, 'not inside anything solid');
+  const steps = h.takeFootsteps();
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0]!.kind, 'throw');
+  assert.deepEqual(steps[0]!.to, [h.playerId(phantom)]);
+  assert.equal('id' in steps[0]!, false, 'no thrower id');
+  // Far away on another floor: nothing.
+  holdItem(h, players[0]!, 'battery', '2');
+  stand(h, phantom, run.x, run.y, 120_300, 1);
+  h.throwItem(players[0]!, { dx: 1, dy: 0 }, 120_400);
+  assert.equal(h.takeFootsteps().length, 0, 'other floor does not hear');
+  // The Phantom cannot throw; hiding refuses.
+  assert.equal(h.throwItem(phantom, { dx: 1, dy: 0 }, 120_500).error, 'not-allowed');
+  const pre = room(2, () => 0);
+  pre.start('s0', 0);
+  const preP = ['s0', 's1'].find((s) => pre.roleOf(pre.playerId(s)!) === 'player')!;
+  assert.equal(pre.throwItem(preP, { dx: 1, dy: 0 }, 10).error, 'not-allowed');
+});
+
+test('gun + bullet load as one item; any other second item still hits hands-full; Phantoms cannot take the gun', () => {
+  const { h, phantom, players, toChase } = chaseRoom();
+  const run = openRun(100);
+  stand(h, players[0]!, run.x, run.y, 60_100);
+  holdItem(h, players[0]!, 'stun_gun');
+  const battery = floorItem(h, 'battery', run.x + 5, run.y);
+  assert.equal(h.pickup(players[0]!, { id: battery.id }).error, 'hands-full');
+  const bullet = floorItem(h, 'bullet', run.x + 5, run.y);
+  assert.equal(h.pickup(players[0]!, { id: bullet.id }).ok, true);
+  const pid = h.playerId(players[0]!)!;
+  const gun = h.items!.items.find((i) => i.kind === 'stun_gun' && i.heldBy === pid)!;
+  assert.equal(gun.loaded, true);
+  assert.equal(bullet.heldBy, null);
+  assert.equal(bullet.spotId, `gun:${gun.id}`);
+  assert.equal(h.itemListFor(pid).some((i) => i.id === bullet.id), false, 'the loaded bullet is not a loose item');
+  // Holding the bullet, pick up the gun.
+  stand(h, players[1]!, run.x + 60, run.y, 60_200);
+  holdItem(h, players[1]!, 'bullet');
+  const gun2 = floorItem(h, 'stun_gun', run.x + 62, run.y);
+  assert.equal(h.pickup(players[1]!, { id: gun2.id }).ok, true);
+  assert.equal(gun2.heldBy, h.playerId(players[1]!));
+  assert.equal(gun2.loaded, true);
+  toChase();
+  const gun3 = floorItem(h, 'stun_gun', run.x, run.y);
+  stand(h, phantom, run.x, run.y, 120_100);
+  assert.equal(h.pickup(phantom, { id: gun3.id }).error, 'not-allowed');
+});
+
+test('shoot: a hit stuns for the host time; a stunned Phantom cannot move or Catch; every shot reloads and drops the bullet', () => {
+  const { h, phantom, players, toChase } = chaseRoom(4, { stunSeconds: 20, reloadMinutes: 2 });
+  const run = openRun(260);
+  stand(h, players[0]!, run.x, run.y, 60_100);
+  assert.equal(h.shoot(players[0]!, { dx: 1, dy: 0 }, 60_150).error, 'no-gun');
+  holdItem(h, players[0]!, 'stun_gun');
+  assert.equal(h.shoot(players[0]!, { dx: 1, dy: 0 }, 60_160).error, 'empty');
+  const b = floorItem(h, 'bullet', run.x + 4, run.y);
+  assert.equal(h.pickup(players[0]!, { id: b.id }).ok, true);
+  toChase();
+  stand(h, players[0]!, run.x, run.y, 120_100);
+  stand(h, phantom, run.x + 150, run.y + 4, 120_100);
+  const phantomId = h.playerId(phantom)!;
+  const r = h.shoot(players[0]!, { dx: 1, dy: 0 }, 120_200);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.hit, phantomId);
+  assert.equal(r.until, 120_200 + 20_000, 'host stun time');
+  assert.deepEqual(h.roundView(120_300)!.stunned, [{ id: phantomId, until: 140_200 }]);
+  assert.equal(h.roundView(120_300)!.gunReadyAt, 120_200 + 2 * 60_000);
+  const gun = h.items!.items.find((i) => i.kind === 'stun_gun' && i.heldBy === h.playerId(players[0]!))!;
+  assert.equal(gun.loaded, false, 'the shooter keeps the empty gun');
+  assert.equal(b.spotId, null);
+  assert.ok(Math.abs(b.x - (run.x + 150)) < 12, 'the bullet lands where the shot hit');
+  // Stunned: no move, no Catch, no Catch hint.
+  assert.equal(h.move(phantom, { x: run.x + 160, y: run.y + 4, d: 2, m: 1, f: 0 }, 120_700), null);
+  stand(h, players[1]!, run.x + 170, run.y + 4, 120_800);
+  assert.equal(h.catchTargetFor(phantomId, 120_800), null);
+  assert.equal(h.catchPlayer(phantom, {}, 120_900).error, 'stunned');
+  // Reconnect keeps the stun and the reload.
+  assert.equal(h.drop(players[0]!), true);
+  assert.equal(h.reconnect(players[0]!), true);
+  assert.equal(h.isStunned(phantomId, 130_000), true);
+  // Reload: pick the bullet back up, still refused until the timer is over.
+  stand(h, players[0]!, b.x - 4, b.y, 131_000);
+  assert.equal(h.pickup(players[0]!, { id: b.id }).ok, true);
+  assert.equal(gun.loaded, true);
+  assert.equal(h.shoot(players[0]!, { dx: 1, dy: 0 }, 131_100).error, 'reloading');
+  // Stun over: Catch works again.
+  stand(h, players[0]!, run.x, run.y, 140_300);
+  stand(h, phantom, run.x + 150, run.y + 4, 140_300);
+  stand(h, players[1]!, run.x + 170, run.y + 4, 140_300);
+  assert.equal(h.catchPlayer(phantom, {}, 140_400).caught, h.playerId(players[1]!));
+  // Miss after the reload: still reloads and drops the bullet at range / a wall.
+  stand(h, players[0]!, run.x, run.y, 241_000);
+  const miss = h.shoot(players[0]!, { dx: 0, dy: -1 }, 241_000);
+  assert.equal(miss.ok, true, miss.error);
+  assert.equal(miss.hit, undefined);
+  assert.equal(b.heldBy, null);
+  assert.equal(b.spotId, null);
+  assert.equal(h.roundView(241_100)!.gunReadyAt, 241_000 + 2 * 60_000);
+});
+
+test('shoot is refused in hiding and for the Phantom', () => {
+  const pre = room(2, () => 0);
+  pre.start('s0', 0);
+  const p = ['s0', 's1'].find((s) => pre.roleOf(pre.playerId(s)!) === 'player')!;
+  const ph = ['s0', 's1'].find((s) => s !== p)!;
+  assert.equal(pre.shoot(p, { dx: 1, dy: 0 }, 10).error, 'not-allowed');
+  assert.equal(pre.shoot(ph, { dx: 1, dy: 0 }, 10).error, 'not-allowed');
 });
 
 console.log(`\n✅ ${n} server tests passed`);
