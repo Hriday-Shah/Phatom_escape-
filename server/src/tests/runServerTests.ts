@@ -2600,4 +2600,17 @@ test('shoot is refused in hiding and for the Phantom', () => {
   assert.equal(pre.shoot(ph, { dx: 1, dy: 0 }, 10).error, 'not-allowed');
 });
 
+
+test('stairs: a far step across the pad line does not skip the walk to the stairs', () => {
+  const { h, players } = chaseRoom();
+  const s = players[0]!;
+  stand(h, s, 620, 600, 61_000, 0);
+  const p = h.move(s, { x: 620, y: -600, d: 3, m: 1, f: 1 }, 61_100)!;
+  assert.equal(p.f, 0, 'still downstairs');
+  assert.ok(p.y > 500, 'and speed-capped');
+  stand(h, s, 620, 160, 62_000, 0);
+  const up = h.move(s, { x: 620, y: 140, d: 3, m: 1, f: 0 }, 62_100)!;
+  assert.equal(up.f, 1, 'stepping on the pad from beside it still climbs');
+});
+
 console.log(`\n✅ ${n} server tests passed`);

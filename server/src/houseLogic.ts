@@ -43,16 +43,17 @@ import {
 } from '../../client/src/logic/combat';
 import { houseLayout } from '../../client/src/data/houseLayout';
 import { onlineSpawnSlots } from '../../client/src/logic/onlineSpawn';
-import { FLOOR_GROUND, normaliseFloor, poseInsideFloor } from '../../client/src/data/houseFloors';
+import { FLOOR_GROUND, STAIR_PAD_GROUND, STAIR_PAD_UPPER, normaliseFloor, poseInsideFloor } from '../../client/src/data/houseFloors';
 import { isOpenSurfaceSpot, openSurfaceSpotIds } from '../../client/src/data/allSpots';
 import {
   resolveStairAfterMove,
   movementBlockersForFloor,
   losBlockersForFloor,
+  STAIR_NEAR_PAD,
   spotFloor,
 } from '../../client/src/logic/floorMovement';
 import {
-  canUseSpot, hasLineOfSight, losBlockers, PLAYER_BODY_RADIUS, pointBlocked, poseOnFloor, resolveMove, spotById,
+  canUseSpot, distanceToRect, hasLineOfSight, losBlockers, PLAYER_BODY_RADIUS, pointBlocked, poseOnFloor, resolveMove, spotById,
 } from '../../client/src/logic/worldCollision';
 import type { PlayView } from '../../client/src/logic/minigames/replay';
 
@@ -1075,6 +1076,12 @@ export class HouseLogic {
       intentX,
       intentY,
     );
+    // The stairs only count from the pad's reach this tick: a long step that merely crosses the
+    // pad line from far away (or a forged far point) must not skip the walk to the stairs.
+    if (jump.f !== prev.pose.f && distanceToRect(prev.pose.x, prev.pose.y, normaliseFloor(prev.pose.f) === FLOOR_GROUND ? STAIR_PAD_GROUND : STAIR_PAD_UPPER) > max + STAIR_NEAR_PAD) {
+      jump.f = prev.pose.f as 0 | 1;
+      this.corrections++;
+    }
     if (jump.f !== prev.pose.f) {
       p.x = jump.x;
       p.y = jump.y;
