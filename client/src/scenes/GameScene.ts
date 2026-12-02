@@ -11,6 +11,9 @@ import { facingAngle, minimapShowsFullPlan, type MinimapFrame } from '../logic/m
 import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../logic/pace';
 import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, phantomHouseIsLit } from '../config/lightConfig';
 import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
+import { cinematicForTransition, playCinematic } from '../fx/cinematics';
+import { playEndJingle, setAudioMode, setFearLevel, sting } from '../audio/director';
+import { approachFear, playerFearTarget, phantomFearTarget, type Point } from '../audio/fear';
 import { bedroomHideError } from '../logic/bedroomHide';
 import { endScreenCopy } from '../logic/endScreen';
 import {
@@ -102,6 +105,12 @@ export class GameScene extends Phaser.Scene {
   private wasNearMainDoor = false;
   /** Bearing sectors only. Never another body's x,y. */
   private bearings: [string, number][] = [];
+  private lastCinePhase: string | null = null;
+  private lastEndJingle: string | null = null;
+  private lastCountdownSec = -1;
+  private fearValue = 0;
+  private fearAim = 0;
+  private footstepAcc = 0;
 
   constructor() {
     super({ key: 'GameScene' });
@@ -342,6 +351,7 @@ export class GameScene extends Phaser.Scene {
     this.player.flashlight = !this.player.flashlight;
     const ui = this.uiScene as { setFlashlight?: (on: boolean) => void } | undefined;
     ui?.setFlashlight?.(this.player.flashlight);
+    sting(this.player.flashlight ? 'flashlight-on' : 'flashlight-off');
   }
 
   /** Ground-floor art lives in the floor container; upper placeholder in its own container. */
@@ -428,6 +438,15 @@ export class GameScene extends Phaser.Scene {
     if (entry) this.player.place(entry.x, entry.y, (entry.f ?? 0) as FloorId);
     const waiting = isWaiting(role, view.phase);
     const phantomSearch = role === 'phantom' && view.phase === 'search';
+    const cine = cinematicForTransition(this.lastCinePhase, view.phase, role);
+    this.lastCinePhase = view.phase;
+    if (cine) {
+      // Fire-and-forget: never await, so server clocks are not held.
+      void playCinematic(cine);
+      sting('phase');
+    }
+    if (view.phase === 'hiding' && cine === 'door-game') sting('door-open');
+    if (view.phase === 'search' || view.phase === 'chase' || view.phase === 'hiding') setAudioMode('game');
     if (phantomSearch) this.setWaiting(true, 'phantom-search');
     else this.setWaiting(waiting);
     const blind = !waiting && !phantomSearch && role === 'phantom' && !canSeeInside(role, view.phase);
@@ -553,7 +572,11 @@ export class GameScene extends Phaser.Scene {
     }
     const net = this.registry.get('net') as GameLink | null | undefined;
     const copy = endScreenCopy(view, net?.players() ?? [], net?.selfId);
-    showEscapeResult(copy.title, copy.summary);
+    showEscapeResult(copy.title, copy.summary, view.result);
+    if (this.lastEndJingle !== view.result) {
+      this.lastEndJingle = view.result ?? 'ended';
+      playEndJingle(view.result);
+    }
   }
 
 
@@ -658,7 +681,10 @@ export class GameScene extends Phaser.Scene {
       const net = this.registry.get('net') as GameLink | null | undefined;
       const who = net ? phantomRevealText(this.phaseView?.roles ?? [], net.players()) : '';
       const untimed = kind === 'players-hiding' && this.phaseView?.untimedHiding !== false;
-      showWaitingRoom(this.waitingClockText(), who, untimed, kind);
+      const remain = this.phaseView
+        ? phaseRemainingMs(this.phaseView.endsAt, this.phaseView.serverNow, this.phaseAt, performance.now())
+        : null;
+      showWaitingRoom(this.waitingClockText(), who, untimed, kind, untimed ? null : remain);
       (this.uiScene as { hideHidingSpotPrompt?: () => void })?.hideHidingSpotPrompt?.();
     } else {
       hideWaitingRoom();
@@ -698,6 +724,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     spawnNoiseRipple(this, noise);
+    sting('drawer-open');
   }
 
   private refreshPhaseHud(): void {
@@ -712,10 +739,16 @@ export class GameScene extends Phaser.Scene {
     const who = this.roundRole === 'phantom' ? 'Phantom' : 'Player';
     const outside = this.outside ? '\nYou are outside the house.' : '';
     const untimed = this.roundPhaseName === 'hiding' || this.phaseView.untimedHiding;
-    const clock = untimed ? '' : formatPhaseClock(phaseRemainingMs(this.phaseView.endsAt, this.phaseView.serverNow, this.phaseAt, performance.now()));
+    const remain = phaseRemainingMs(this.phaseView.endsAt, this.phaseView.serverNow, this.phaseAt, performance.now());
+    const clock = untimed ? '' : formatPhaseClock(remain);
     ui.setPhaseLine(`${who} · ${PHASE_LABEL[this.roundPhaseName]}${clock ? '  ' + clock : ''}${outside}`);
     if (isWaiting(this.roundRole, this.roundPhaseName) || (this.roundRole === 'phantom' && this.roundPhaseName === 'search')) {
-      updateWaitingClock(clock);
+      updateWaitingClock(clock, untimed ? null : remain);
+    }
+    const sec = Math.ceil(remain / 1000);
+    if (!untimed && sec > 0 && sec <= 10 && sec !== this.lastCountdownSec) {
+      this.lastCountdownSec = sec;
+      sting('countdown');
     }
   }
 
@@ -1188,7 +1221,37 @@ export class GameScene extends Phaser.Scene {
     return null;
   }
 
-  update(_time: number, delta: number): void {
+  private tickMotionAudio(delta: number, moveX: number, moveY: number): void {
+    const moving = (moveX * moveX + moveY * moveY) > 0.04;
+    if (moving) {
+      this.footstepAcc += delta;
+      if (this.footstepAcc >= 320) {
+        this.footstepAcc = 0;
+        sting('footstep');
+      }
+    } else {
+      this.footstepAcc = 200;
+    }
+    const net = this.registry.get('net') as GameLink | null | undefined;
+    const self: Point = { x: this.player.x, y: this.player.y, f: this.player.getFloor() };
+    let other: Point | null = null;
+    const poses = net?.knownPoses() ?? [];
+    const selfId = net?.selfId;
+    for (const row of poses) {
+      const id = row[0], x = row[1], y = row[2], f = row[3];
+      if (id === selfId) continue;
+      other = { x, y, f };
+      break;
+    }
+    const target = this.roundRole === 'phantom'
+      ? phantomFearTarget(self, other, this.fearAim)
+      : playerFearTarget(self, this.roundRole === 'player' ? other : null, this.fearAim);
+    this.fearAim = target;
+    this.fearValue = approachFear(this.fearValue, target, delta);
+    setFearLevel(this.fearValue);
+  }
+
+    update(_time: number, delta: number): void {
     this.syncPace();
     this.syncSpectatorCam();
     // While a mini-game is open the stick and USE go to it; the world keeps ticking.
@@ -1240,6 +1303,7 @@ export class GameScene extends Phaser.Scene {
     // Update player movement
     this.player.setMovement(moveX, moveY);
     this.player.update(delta);
+    this.tickMotionAudio(delta, moveX, moveY);
     this.syncMinimap();
 
     // Hiding spot highlights are updated at POST_UPDATE (see create), from this frame's position.

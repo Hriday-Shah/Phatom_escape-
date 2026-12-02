@@ -131,6 +131,50 @@ export function saveSoundOn(on: boolean, store: Store | null = defaultStore()): 
   try { store?.setItem(SOUND_KEY, on ? '1' : '0'); } catch { /* ignore */ }
 }
 
+export const MUSIC_KEY = 'pe.musicOn';
+export const SFX_KEY = 'pe.sfxOn';
+export const VOLUME_KEY = 'pe.masterVolume';
+export const DEFAULT_VOLUME = 0.75;
+
+export type AudioPrefs = { music: boolean; sfx: boolean; volume: number };
+
+function clampVolume(n: number): number {
+  if (!Number.isFinite(n)) return DEFAULT_VOLUME;
+  return Math.max(0, Math.min(1, n));
+}
+
+/**
+ * Music / SFX toggles and master volume. If the new keys have never been
+ * written, they follow the legacy `pe.soundOn` flag (on unless it is `"0"`).
+ */
+export function loadAudioPrefs(store: Store | null = defaultStore()): AudioPrefs {
+  try {
+    const legacy = store?.getItem(SOUND_KEY) !== '0';
+    const musicRaw = store?.getItem(MUSIC_KEY);
+    const sfxRaw = store?.getItem(SFX_KEY);
+    const volRaw = store?.getItem(VOLUME_KEY);
+    return {
+      music: musicRaw == null ? legacy : musicRaw !== '0',
+      sfx: sfxRaw == null ? legacy : sfxRaw !== '0',
+      volume: volRaw == null ? DEFAULT_VOLUME : clampVolume(Number(volRaw)),
+    };
+  } catch {
+    return { music: true, sfx: true, volume: DEFAULT_VOLUME };
+  }
+}
+
+export function saveAudioPrefs(prefs: Partial<AudioPrefs>, store: Store | null = defaultStore()): AudioPrefs {
+  const next: AudioPrefs = { ...loadAudioPrefs(store), ...prefs };
+  next.volume = clampVolume(next.volume);
+  try {
+    store?.setItem(MUSIC_KEY, next.music ? '1' : '0');
+    store?.setItem(SFX_KEY, next.sfx ? '1' : '0');
+    store?.setItem(VOLUME_KEY, String(next.volume));
+    store?.setItem(SOUND_KEY, next.music || next.sfx ? '1' : '0');
+  } catch { /* storage full / blocked */ }
+  return next;
+}
+
 /**
  * QA / dev URLs skip the homepage and boot straight into the game: any `?debug=...` or
  * `?spawn=...` (play.mjs, pd-drawers.mjs and the shell scripts all use them), or `?play`.

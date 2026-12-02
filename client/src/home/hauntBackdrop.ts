@@ -10,6 +10,43 @@ export const HAUNT_W = 240;
 export const HAUNT_H = 135;
 export const HAUNT_FPS = 20;
 export const HAUNT_LOOP_S = 16;
+/** Fraction of a contain-fit. Login is a wide establishing shot of the whole mansion. */
+export const LOGIN_ZOOM = 0.70;
+/** Home stays pulled back enough that the whole house is still visible around the menu. */
+export const HOME_ZOOM = 0.84;
+/** End of the join-room zoom (toward the front door). */
+export const JOIN_ZOOM = 1.38;
+export const JOIN_ZOOM_MS = 2500;
+/** Front door, in scene pixels (the join zoom and later door transitions aim here). */
+export const DOOR = { x: 122, y: 96 };
+export const SCENE_CENTER = { x: HAUNT_W / 2, y: HAUNT_H / 2 };
+
+export interface HauntCamera {
+  zoom: number;
+  cx: number;
+  cy: number;
+}
+
+function clamp01(n: number): number {
+  return n < 0 ? 0 : n > 1 ? 1 : n;
+}
+function smooth(u: number): number {
+  const t = clamp01(u);
+  return t * t * (3 - 2 * t);
+}
+
+/** Camera for login, Home, or a 0–1 join-room zoom toward the door. */
+export function hauntCamera(scene: HauntScene, joinU = 0): HauntCamera {
+  if (scene === 'login' || scene === 'still') {
+    return { zoom: LOGIN_ZOOM, cx: SCENE_CENTER.x, cy: SCENE_CENTER.y };
+  }
+  const u = smooth(joinU);
+  return {
+    zoom: HOME_ZOOM + (JOIN_ZOOM - HOME_ZOOM) * u,
+    cx: SCENE_CENTER.x + (DOOR.x - SCENE_CENTER.x) * u,
+    cy: SCENE_CENTER.y + (DOOR.y - SCENE_CENTER.y) * u,
+  };
+}
 
 const C = {
   sky0: '#07080f',
@@ -297,6 +334,7 @@ export function drawHauntFrame(
   timeSec: number,
   scene: HauntScene,
   reduced = false,
+  joinU = 0,
 ): void {
   const t = timeSec;
   drawSky(ctx, t, reduced);
@@ -306,8 +344,22 @@ export function drawHauntFrame(
   drawTree(ctx, 18, 118, swayL, 1);
   drawTree(ctx, 214, 120, swayR, -1);
 
-  const showPhantom = scene === 'home';
-  const pose = showPhantom ? phantomPose(reduced ? HAUNT_LOOP_S * 0.3 : t) : null;
+  // Login: no Phantom. Home: stalking loop. During the join zoom the Phantom
+  // steps into the flashlight and toward the door.
+  let pose: ReturnType<typeof phantomPose> | null = null;
+  if (scene === 'home' || joinU > 0) {
+    pose = phantomPose(reduced ? HAUNT_LOOP_S * 0.3 : t);
+    if (joinU > 0) {
+      const u = smooth(joinU);
+      pose = {
+        ...pose,
+        x: Math.round(pose.x + (DOOR.x - 10 - pose.x) * u),
+        y: Math.round(pose.y + (DOOR.y + 16 - pose.y) * u),
+        facing: 1,
+        layer: u > 0.72 ? 'front' : pose.layer,
+      };
+    }
+  }
   if (pose && pose.layer === 'back') drawPhantom(ctx, pose);
   drawHouse(ctx, t, reduced);
   // a nearer bush on the right, after the house, so the stalker can slip behind it
@@ -318,6 +370,7 @@ export function drawHauntFrame(
 
 export interface HauntHandle {
   setScene(scene: HauntScene): void;
+  playJoinZoom(): Promise<void>;
   destroy(): void;
 }
 
@@ -335,11 +388,13 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
   const bctx = buf.getContext('2d');
   const dest = canvas.getContext('2d');
   let scene: HauntScene = 'login';
+  let joinU = 0;
   let raf = 0;
   let last = 0;
   let acc = 0;
   let start = performance.now();
   let alive = true;
+  let joinTimer: number | null = null;
 
   const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const visible = () => !root.hidden && typeof document !== 'undefined' && !document.hidden && scene !== 'still';
@@ -356,25 +411,34 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
   const paint = (now: number): void => {
     if (!bctx || !dest || !canvas) return;
     const t = (now - start) / 1000;
-    drawHauntFrame(bctx, t, scene, reduced());
+    drawHauntFrame(bctx, t, scene, reduced(), joinU);
     const w = canvas.width, h = canvas.height;
     dest.fillStyle = C.sky0;
     dest.fillRect(0, 0, w, h);
     dest.imageSmoothingEnabled = false;
-    const scaleW = w / HAUNT_W;
-    const scaleH = h / HAUNT_H;
-    // Contain the whole house. On tall phones fill the width so the facade is large
-    // enough above the menu, with letterbox sky at the top if needed.
-    const scale = Math.max(1, h / w > 1.35 ? scaleW : Math.min(scaleW, scaleH));
-    const dw = Math.round(HAUNT_W * scale), dh = Math.round(HAUNT_H * scale);
-    const dx = Math.floor((w - dw) / 2);
-    const dy = h / w > 1.35 ? Math.max(0, Math.min(24, Math.floor((h - dh) * 0.04))) : Math.floor((h - dh) * 0.28);
-    dest.drawImage(buf, 0, 0, HAUNT_W, HAUNT_H, dx, dy, dw, dh);
-    // Tall screens: continue the lawn under the menu so there isn't a black band.
-    if (dy + dh < h) {
-      dest.fillStyle = C.grass;
-      dest.fillRect(0, dy + dh - 2, w, h - (dy + dh) + 2);
+    const cam = hauntCamera(scene === 'still' ? 'login' : scene, joinU);
+    const tall = h / w > 1.35;
+    // Contain the whole mansion. On tall phones fill the width so the house isn't
+    // a stamp hidden behind the card; login still stays slightly pulled back.
+    const fit = tall ? (w / HAUNT_W) : Math.min(w / HAUNT_W, h / HAUNT_H);
+    const pull = tall ? Math.max(cam.zoom, 0.9) : cam.zoom;
+    const scale = Math.max(0.5, fit * pull);
+    const dw = HAUNT_W * scale, dh = HAUNT_H * scale;
+    const dx = w / 2 - cam.cx * scale;
+    // Tall screens: park the whole mansion in the upper half so the centered
+    // card doesn't cover it. The join zoom recenters on the door as usual.
+    let dy = h / 2 - cam.cy * scale;
+    if (tall && joinU === 0) {
+      dy = Math.max(8, (h * 0.40 - dh) / 2);
     }
+    dest.drawImage(buf, 0, 0, HAUNT_W, HAUNT_H, dx, dy, dw, dh);
+    // Continue sky / lawn so the 16:9 scene isn't a boxed postage stamp.
+    const groundY = dy + (98 / HAUNT_H) * dh;
+    dest.fillStyle = C.grass;
+    if (dy + dh < h) dest.fillRect(0, Math.floor(dy + dh) - 2, w, h - (dy + dh) + 2);
+    if (dx > 0) dest.fillRect(0, Math.floor(groundY), Math.ceil(dx) + 1, Math.max(0, h - groundY));
+    if (dx + dw < w) dest.fillRect(Math.floor(dx + dw) - 1, Math.floor(groundY), Math.ceil(w - (dx + dw)) + 2, Math.max(0, h - groundY));
+    if (joinU > 0) drawFlashlight(dest, w, h, dx, dy, scale, joinU);
   };
 
   const tick = (now: number): void => {
@@ -407,14 +471,85 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
   return {
     setScene(next: HauntScene) {
       scene = next;
+      if (next !== 'home') joinU = 0;
       last = 0;
       paint(performance.now());
     },
+    /**
+     * Join-room beat: zoom into the mansion toward the door, sweep a faint
+     * flashlight, and bring the Phantom into the beam. The Home menu stays up;
+     * a tap skips. Resolves without holding any server timer.
+     */
+    playJoinZoom(): Promise<void> {
+      if (reduced()) {
+        joinU = 1;
+        scene = 'home';
+        paint(performance.now());
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        if (joinTimer != null) {
+          window.clearInterval(joinTimer);
+          joinTimer = null;
+        }
+        scene = 'home';
+        const t0 = performance.now();
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          if (joinTimer != null) window.clearInterval(joinTimer);
+          joinTimer = null;
+          root.removeEventListener('pointerdown', skip, true);
+          joinU = 1;
+          paint(performance.now());
+          resolve();
+        };
+        const skip = () => done();
+        root.addEventListener('pointerdown', skip, { capture: true, once: true });
+        joinTimer = window.setInterval(() => {
+          const u = (performance.now() - t0) / JOIN_ZOOM_MS;
+          joinU = clamp01(u);
+          paint(performance.now());
+          if (u >= 1) done();
+        }, 1000 / HAUNT_FPS);
+      });
+    },
     destroy() {
       alive = false;
+      if (joinTimer != null) window.clearInterval(joinTimer);
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVis);
     },
   };
+}
+
+function drawFlashlight(
+  dest: CanvasRenderingContext2D,
+  w: number, h: number,
+  dx: number, dy: number, scale: number,
+  joinU: number,
+): void {
+  const u = smooth(joinU);
+  const lx = dx + (40 + (DOOR.x - 40) * u) * scale;
+  const ly = dy + (70 + (DOOR.y - 90) * 0.3) * scale;
+  const ang = -0.85 + 1.7 * u;
+  const r = (90 + 70 * u) * scale;
+  dest.save();
+  dest.fillStyle = `rgba(4, 6, 14, ${0.18 + 0.32 * u})`;
+  dest.fillRect(0, 0, w, h);
+  dest.translate(lx, ly);
+  dest.rotate(ang);
+  const g = dest.createRadialGradient(0, 0, 4 * scale, 0, 0, r);
+  g.addColorStop(0, 'rgba(255, 230, 160, 0.38)');
+  g.addColorStop(0.35, 'rgba(255, 210, 120, 0.16)');
+  g.addColorStop(1, 'rgba(255, 200, 100, 0)');
+  dest.fillStyle = g;
+  dest.beginPath();
+  dest.moveTo(0, 0);
+  dest.arc(0, 0, r, -0.42, 0.42);
+  dest.closePath();
+  dest.fill();
+  dest.restore();
 }

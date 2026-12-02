@@ -11,9 +11,8 @@
   justify-content: center;
   padding: max(env(safe-area-inset-top, 0px), 8px) max(env(safe-area-inset-right, 0px), 8px)
            max(env(safe-area-inset-bottom, 0px), 8px) max(env(safe-area-inset-left, 0px), 8px);
-  background:
-    radial-gradient(120% 80% at 50% 0%, #24343c 0%, transparent 55%),
-    var(--pe-shell, #16141c);
+  background: #100c0a;
+  overflow: hidden;
   color: var(--pe-text, #f4f1ea);
   font: var(--pe-text-size, 18px) / 1.35 var(--pe-font, system-ui, sans-serif);
   touch-action: manipulation;
@@ -25,7 +24,10 @@
   max-height: 100%;
   overflow: auto;
   padding: var(--pe-pad, 16px);
-  background: var(--pe-screen, #241e18);
+  position: relative;
+  z-index: 1;
+  background: rgb(20 16 14 / 0.72);
+  backdrop-filter: blur(3px);
   border: 2px solid var(--pe-outline, #3a322a);
   border-radius: var(--pe-radius, 12px);
   display: flex;

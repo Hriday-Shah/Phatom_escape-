@@ -64,6 +64,9 @@
 
     <!-- Login: display name only. Haunted-house backdrop, no Phantom. -->
     <section id="pe-view-login" class="pe-screen" aria-labelledby="pe-login-title" hidden>
+      <span class="pe-cobweb pe-cobweb-tl" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 2v36M2 2h36M2 2l28 28M2 18l18 8M18 2l8 18M2 34l14-2M34 2l-2 14M10 10c8 2 16 10 18 18M22 6c4 6 12 12 16 14"/><circle cx="36" cy="36" r="1.4" fill="currentColor" stroke="none"/></svg></span>
+      <span class="pe-cobweb pe-cobweb-tr" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 2v36M2 2h36M2 2l28 28M2 18l18 8M18 2l8 18M2 34l14-2M34 2l-2 14M10 10c8 2 16 10 18 18M22 6c4 6 12 12 16 14"/><circle cx="36" cy="36" r="1.4" fill="currentColor" stroke="none"/></svg></span>
+      <span class="pe-cobweb pe-cobweb-bl" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 2v28M2 2h28M2 2l22 22M2 16l14 6M16 2l6 14M8 8c6 2 12 8 14 14"/></svg></span>
       <h1 id="pe-login-title" class="pe-title">PHANTOM <span class="pe-title-accent">ESCAPE</span></h1>
       <div id="pe-nickname-box" class="pe-field">
         <label for="pe-nickname">Your name</label>
@@ -167,7 +170,10 @@
             <legend>Your colour</legend>
             <div id="pe-lobby-colour-grid"></div>
           </fieldset>
-          <div id="pe-lobby-settings" class="pe-section">
+          <div id="pe-lobby-toolbar">
+            <button type="button" id="pe-lobby-settings-btn" aria-expanded="false" aria-controls="pe-lobby-settings">Settings</button>
+          </div>
+          <div id="pe-lobby-settings" class="pe-section" hidden>
             <h3>Room settings <span id="pe-lobby-settings-note" class="pe-tag"></span></h3>
             <div id="pe-lobby-host-settings">
               <label for="pe-set-hiding"><span class="pe-set-label">Hiding time</span><span class="pe-set-hint">The Phantom hides items</span></label>
@@ -192,6 +198,12 @@
               <select id="pe-set-phantoms"></select>
               <label for="pe-set-noise"><span class="pe-set-label">Drawer noise</span><span class="pe-set-hint">How far the Phantom hears drawers</span></label>
               <select id="pe-set-noise"></select>
+              <fieldset id="pe-audio-prefs">
+                <legend>Sound</legend>
+                <label><input type="checkbox" id="pe-set-music" /> Music</label>
+                <label><input type="checkbox" id="pe-set-sfx" /> Sound effects</label>
+                <label for="pe-set-volume">Volume <input type="range" id="pe-set-volume" min="0" max="100" step="1" /></label>
+              </fieldset>
             </div>
             <dl id="pe-lobby-settings-readonly"></dl>
           </div>
@@ -235,6 +247,7 @@
     <p id="pe-spectator-title">You were caught</p>
     <p id="pe-spectator-copy">Watch the others. You cannot move or interact.</p>
   </div>
+  <canvas id="pe-cine" hidden aria-hidden="true"></canvas>
   <div id="pe-escape" hidden>
     <section id="pe-escape-panel" role="dialog" aria-labelledby="pe-escape-title" aria-modal="true">
       <h2 id="pe-escape-title"></h2>
