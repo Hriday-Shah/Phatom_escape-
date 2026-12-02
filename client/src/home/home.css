@@ -19,7 +19,7 @@
 
   --pe-font: Georgia, 'Palatino Linotype', Palatino, 'Times New Roman', serif;
   --pe-font-title: Georgia, 'Palatino Linotype', Palatino, 'Times New Roman', serif;
-  --pe-title-size: clamp(28px, 7vmin, 56px);
+  --pe-title-size: clamp(22px, 6vmin, 36px);
   --pe-text-size: 16px;         /* >= 16px so iOS doesn't zoom into inputs */
 
   --pe-gap: 12px;               /* space between elements */
@@ -27,7 +27,7 @@
   --pe-radius: 10px;
   --pe-border: 3px;
   --pe-touch: 48px;             /* minimum touch target */
-  --pe-panel-max: 880px;
+  --pe-panel-max: 28rem;
 }
 
 /* ---- root overlay: fills the viewport inside the safe area ---- */
@@ -38,8 +38,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: max(env(safe-area-inset-top, 0px), 8px) max(env(safe-area-inset-right, 0px), 8px)
-           max(env(safe-area-inset-bottom, 0px), 8px) max(env(safe-area-inset-left, 0px), 8px);
+  padding: max(env(safe-area-inset-top, 0px), 16px) max(env(safe-area-inset-right, 0px), 16px)
+           max(env(safe-area-inset-bottom, 0px), 16px) max(env(safe-area-inset-left, 0px), 16px);
   background:
     radial-gradient(80% 50% at 50% -10%, rgb(58 138 134 / 0.28), transparent 55%),
     radial-gradient(60% 40% at 100% 100%, rgb(176 58 91 / 0.18), transparent 50%),
@@ -54,7 +54,7 @@
 /* ---- the "screen": one panel per view, only one visible ---- */
 .pe-screen {
   width: 100%;
-  max-width: var(--pe-panel-max);
+  max-width: 880px;
   max-height: 100%;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -67,26 +67,56 @@
   border-radius: var(--pe-radius);
 }
 
-/* Main view: one column in portrait, two in landscape. */
+/* Main / login: a single-column card on phones and desktop. Short landscape
+   splits name and actions so the form still fits, with the title full-width. */
 #pe-view-main {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--pe-gap);
-  grid-template-columns: 1fr;
-  align-content: center;
+  justify-content: center;
+  width: min(100%, var(--pe-panel-max));
+  max-width: var(--pe-panel-max);
 }
-@media (orientation: landscape) {
-  #pe-view-main { grid-template-columns: 1fr 1fr; align-items: center; }
+#pe-title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #pe-home {
+    padding: max(env(safe-area-inset-top, 0px), 8px) max(env(safe-area-inset-right, 0px), 12px)
+             max(env(safe-area-inset-bottom, 0px), 8px) max(env(safe-area-inset-left, 0px), 12px);
+  }
+  #pe-view-main {
+    width: min(100%, 40rem);
+    max-width: 40rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "title title" "header actions";
+    align-items: start;
+    column-gap: 24px;
+    row-gap: 8px;
+  }
+  #pe-title { grid-area: title; }
+  #pe-home-header { grid-area: header; display: contents; }
+  /* display:contents: the title uses "title", the name field stays in "header". */
+  #pe-nickname-box { grid-area: header; }
+  #pe-home-actions { grid-area: actions; }
+  #pe-home-links { flex-wrap: wrap; }
 }
 
 /* ---- containers (each element is separable) ---- */
 #pe-title {
   margin: 0;
   font: 800 var(--pe-title-size) / 1.05 var(--pe-font-title);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.06em;
   text-align: center;
   text-shadow: 0 0 24px rgb(58 138 134 / 0.35);
+  white-space: nowrap;
 }
 #pe-title .pe-title-accent { color: var(--pe-accent); }
+@media (orientation: landscape) and (max-height: 500px) {
+  #pe-title { font-size: clamp(20px, 8vh, 28px); letter-spacing: 0.06em; }
+}
 
 .pe-col { display: flex; flex-direction: column; gap: var(--pe-gap); min-width: 0; }
 

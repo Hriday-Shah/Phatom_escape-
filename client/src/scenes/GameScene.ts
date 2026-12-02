@@ -150,7 +150,7 @@ export class GameScene extends Phaser.Scene {
     // Setup camera with dynamic zoom based on screen size
     this.updateCameraZoom();
     this.cameras.main.setBounds(0, 0, houseLayout.width, houseLayout.height);
-    this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+    this.cameras.main.startFollow(this.player, true, 0.25, 0.25);
     this.cameras.main.centerOn(this.player.x, this.player.y);
 
     // Create hiding spot manager
@@ -665,7 +665,7 @@ export class GameScene extends Phaser.Scene {
       if (this.player && !this.outside) {
         this.applyHouseFloor(this.player.getFloor());
         this.updateCameraZoom();
-        this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+        this.cameras.main.startFollow(this.player, true, 0.25, 0.25);
       }
     }
   }
@@ -686,7 +686,7 @@ export class GameScene extends Phaser.Scene {
     } else if (this.player) {
       this.applyHouseFloor(this.player.getFloor());
       this.updateCameraZoom();
-      this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+      this.cameras.main.startFollow(this.player, true, 0.25, 0.25);
     }
   }
 

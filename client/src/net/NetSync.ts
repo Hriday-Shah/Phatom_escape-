@@ -63,6 +63,9 @@ export class NetSync {
   private role: RoundRole = 'player';
   private phase: PhasePayload['phase'] | null = null;
   private roles = new Map<string, RoundRole>();
+  /** Outstanding server correction, blended in over ~80 ms so a nudge is not a snap. */
+  private corrX = 0;
+  private corrY = 0;
 
   constructor(private scene: Phaser.Scene, private link: GameLink, private me: NetPlayerSource, spots: NetSpots) {
     this.me.useSharedSlide(true);
@@ -229,6 +232,7 @@ export class NetSync {
 
   private tick(): void {
     const now = performance.now();
+    this.applyCorrection(this.scene.game.loop.delta);
     const myFloor = this.me.getFloor();
     for (const r of [...this.remotes.values()]) {
       if (r.getFloor() !== myFloor) this.forgetRemote(r.id);
@@ -266,8 +270,37 @@ export class NetSync {
   private adopt(x: number, y: number, floor: FloorId): void {
     const r = reconcilePose(this.sent, { x, y }, { x: this.me.x, y: this.me.y });
     this.sent = r.pending;
-    if (r.dx || r.dy) this.me.shift(r.dx, r.dy);
-    if (this.me.getFloor() !== floor) this.me.setFloor(floor, x, y);
+    if (this.me.getFloor() !== floor) {
+      this.corrX = 0;
+      this.corrY = 0;
+      this.me.setFloor(floor, x, y);
+      return;
+    }
+    const dist = Math.hypot(r.dx, r.dy);
+    // A large slide (into a wall / table) must land now; small disagreement is blended in.
+    if (dist >= 24) {
+      this.corrX = 0;
+      this.corrY = 0;
+      this.me.shift(r.dx, r.dy);
+    } else if (dist) {
+      this.corrX += r.dx;
+      this.corrY += r.dy;
+    }
+  }
+
+  private applyCorrection(dt: number): void {
+    if (!this.corrX && !this.corrY) return;
+    const k = 1 - Math.exp(-Math.max(0, dt) / 80);
+    const ax = this.corrX * k, ay = this.corrY * k;
+    this.corrX -= ax;
+    this.corrY -= ay;
+    if (Math.hypot(this.corrX, this.corrY) < 0.2) {
+      this.me.shift(this.corrX, this.corrY);
+      this.corrX = 0;
+      this.corrY = 0;
+    } else {
+      this.me.shift(ax, ay);
+    }
   }
 
   /** Lit flashlights this phone may draw (other people on this floor whose beam is on). */
