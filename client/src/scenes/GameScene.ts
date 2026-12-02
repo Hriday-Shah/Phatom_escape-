@@ -11,7 +11,7 @@ import { facingAngle, minimapShowsFullPlan, type MinimapFrame } from '../logic/m
 import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../logic/pace';
 import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, phantomHouseIsLit } from '../config/lightConfig';
 import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
-import { cinematicForTransition, playCinematic } from '../fx/cinematics';
+import { cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition, playCinematic } from '../fx/cinematics';
 import { playEndJingle, setAudioMode, setFearLevel, sting } from '../audio/director';
 import { approachFear, playerFearTarget, phantomFearTarget, type Point } from '../audio/fear';
 import { bedroomHideError } from '../logic/bedroomHide';
@@ -109,6 +109,8 @@ export class GameScene extends Phaser.Scene {
   /** Bearing sectors only. Never another body's x,y. */
   private bearings: [string, number][] = [];
   private lastCinePhase: string | null = null;
+  /** attic-in already started from End/Skip hiding this round. */
+  private atticInPlayed = false;
   private lastEndJingle: string | null = null;
   private lastCountdownSec = -1;
   private fearValue = 0;
@@ -442,18 +444,26 @@ export class GameScene extends Phaser.Scene {
     const waiting = isWaiting(role, view.phase);
     const phantomSearch = role === 'phantom' && view.phase === 'search';
     const prevPhase = this.lastCinePhase;
-    const cine = cinematicForTransition(prevPhase, view.phase, role);
+    let cine = cinematicForTransition(prevPhase, view.phase, role);
     this.lastCinePhase = view.phase;
     if (view.phase === 'hiding' && prevPhase !== 'hiding' && prevPhase !== null) {
       this.wasMainDoorOpen = null;
       this.wasBedroomPass = null;
       this.codeChimed = false;
+      this.atticInPlayed = false;
+    }
+    // First payload of a new match (prev still null) should also reset the flag.
+    if (view.phase === 'hiding' && prevPhase !== 'hiding') this.atticInPlayed = false;
+    // forceSearch / no click: only when we were already in hiding, not on a mid-search reload.
+    if (!cine && role === 'phantom' && view.phase === 'search' && prevPhase === 'hiding') {
+      cine = cinematicForPhantomSearchEntry(this.atticInPlayed);
     }
     if (cine) {
       // Fire-and-forget: never await, so server clocks are not held.
       void playCinematic(cine);
       sting('phase');
     }
+    if (cine === 'attic-in') this.atticInPlayed = true;
     if (view.phase === 'hiding' && cine === 'door-game') sting('door-open');
     if (view.phase === 'search' || view.phase === 'chase' || view.phase === 'hiding') setAudioMode('game');
     if (phantomSearch) this.setWaiting(true, 'phantom-search');
@@ -664,10 +674,19 @@ export class GameScene extends Phaser.Scene {
     configurePhantomHidingActions({
       items,
       codeSet: this.phantomCodeSet || !!this.phaseView?.codeSet,
-      onEnd: () => net.sendEndHiding(),
-      onSkip: () => net.sendSkipHiding?.(),
+      onEnd: () => { this.playAtticInFromHideClick(); net.sendEndHiding(); },
+      onSkip: () => { this.playAtticInFromHideClick(); net.sendSkipHiding?.(); },
       onSetCode: (code) => { net.sendSetPaperCode(code); this.phantomCodeSet = true; this.syncHideMenu(); },
     });
+  }
+
+  /** Fire-and-forget attic-in on End hiding or Skip hiding. Same helper for both paths. */
+  private playAtticInFromHideClick(): void {
+    const kind = cinematicForHideClick(this.roundRole ?? 'player', this.roundPhaseName ?? '');
+    if (!kind) return;
+    this.atticInPlayed = true;
+    void playCinematic(kind);
+    sting('phase');
   }
 
   private tryPhantomHide(): boolean {

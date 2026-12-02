@@ -50,8 +50,8 @@ export function sconceGlow(timeSec: number, id: number, dim = 0): number {
 }
 
 /** Pendulum angle (-1..1) and hand angles in radians, from remaining ms or wall time. */
-export function clockMotion(timeSec: number, remainingMs: number | null): { pend: number; min: number; hour: number } {
-  const pend = Math.sin(timeSec * Math.PI * 1.15);
+export function clockMotion(timeSec: number, remainingMs: number | null, hush = false): { pend: number; min: number; hour: number } {
+  const pend = hush ? 0 : Math.sin(timeSec * Math.PI * 1.15);
   if (remainingMs != null && Number.isFinite(remainingMs)) {
     const s = Math.max(0, remainingMs) / 1000;
     // Sweep the minute hand as a countdown (one revolution per 60s).
@@ -86,10 +86,19 @@ function drawSconce(ctx: CanvasRenderingContext2D, x: number, y: number, glow: n
 export function drawFoyer(
   ctx: CanvasRenderingContext2D,
   timeSec: number,
-  opts: { lookX?: number; lookY?: number; remainingMs?: number | null; dim?: number; reduced?: boolean; shadows?: number[] } = {},
+  opts: {
+    lookX?: number; lookY?: number; remainingMs?: number | null; dim?: number;
+    /** Per-sconce dim 0–1; when set, overrides the shared `dim` for each lamp. */
+    sconceDims?: readonly number[];
+    /** Freeze the pendulum (and, with setClockHush, the chime) — search-start hush. */
+    hush?: boolean;
+    reduced?: boolean; shadows?: number[];
+  } = {},
 ): void {
   const reduced = !!opts.reduced;
   const dim = opts.dim ?? 0;
+  const dims = opts.sconceDims;
+  const dimOf = (id: number): number => (dims && dims[id] != null ? dims[id]! : dim);
   const t = timeSec;
   fill(ctx, 0, 0, WAIT_W, 92, C.wall);
   // wallpaper panels
@@ -103,10 +112,10 @@ export function drawFoyer(
     fill(ctx, sx, 24, 16, 6, '#00000018');
     fill(ctx, (sx + 80) % WAIT_W, 50, 10, 18, '#00000014');
   }
-  drawSconce(ctx, 28, 22, reduced ? 0.7 * (1 - dim) : sconceGlow(t, 0, dim));
-  drawSconce(ctx, 212, 22, reduced ? 0.7 * (1 - dim) : sconceGlow(t, 1, dim));
+  drawSconce(ctx, 28, 22, reduced ? 0.7 * (1 - dimOf(0)) : sconceGlow(t, 0, dimOf(0)));
+  drawSconce(ctx, 212, 22, reduced ? 0.7 * (1 - dimOf(1)) : sconceGlow(t, 1, dimOf(1)));
   // grandfather clock
-  const ck = clockMotion(t, opts.remainingMs ?? null);
+  const ck = clockMotion(t, opts.remainingMs ?? null, !!opts.hush);
   fill(ctx, 14, 40, 22, 70, C.clock);
   fill(ctx, 16, 42, 18, 16, C.trim);
   fill(ctx, 18, 44, 14, 14, C.clockFace);
