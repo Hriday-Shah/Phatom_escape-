@@ -36,6 +36,7 @@ import { runEndScreenTest } from './endScreenTest';
 import { runEndingsTest } from './endingsTest';
 import { runEndScreenPlay } from './endScreenPlay';
 import { runLobbyLayoutPlay } from './lobbyLayoutPlay';
+import { runWaitingQuitPlay } from './waitingQuitPlay';
 import { runCombatTest } from './combatTest';
 import { runPickupTest } from './pickupTest';
 
@@ -76,6 +77,7 @@ try {
   runEndingsTest();
   await runEndScreenPlay();
   await runLobbyLayoutPlay();
+  await runWaitingQuitPlay();
   await runClickSfxPlay();
   runCombatTest();
   runPickupTest();

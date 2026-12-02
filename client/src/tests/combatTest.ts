@@ -1,7 +1,7 @@
 /** Stage 5/6 shared rules: Catch reach, throw / shot rays, hit test, Shoot gating, throw ripple. */
 import assert from 'node:assert/strict';
 import {
-  CATCH_RANGE, CATCH_SERVER_RANGE, CATCH_POINT_BLANK, STUN_RANGE, THROW_HEAR_RANGE, canShoot, castRay, catchTarget, endLine, firstHit, reloadSecondsLeft, unitAim,
+  CATCH_RANGE, CATCH_SERVER_RANGE, CATCH_POINT_BLANK, STUN_RANGE, THROW_HEAR_RANGE, canShoot, castRay, catchButtonLit, catchRejectedMessage, catchTarget, endLine, firstHit, reloadSecondsLeft, unitAim,
 } from '../logic/combat';
 import { PHANTOM_DARK_VISION_RADIUS } from '../config/lightConfig';
 import { SPRINT_RANGE, footstepRange, footstepRipple, hearsFootstep } from '../logic/footsteps';
@@ -56,5 +56,21 @@ export function runCombatTest(): void {
   assert.equal(endLine('phantom-wins', 'caught'), 'The Phantom caught everyone. The Phantom wins.');
   assert.equal(endLine('phantom-wins', 'time'), null);
   assert.equal(shellHud('phantom', 'chase', { catch: true }).enabled.sneak, true);
-  console.log('  ✓ catch reach, rays, hits, shoot gating, throw ripple, gun art');
+
+  const near = [{ id: 'a', x: CATCH_RANGE - 1, y: 0, f: 0 }];
+  const wallLos = () => false;
+  const litBase = { canAttempt: true, self: ph, others: near, los: open };
+  assert.equal(catchButtonLit({ ...litBase, online: true, serverHint: true }), true, 'online + hint');
+  assert.equal(catchButtonLit({ ...litBase, online: true, serverHint: false }), false, 'online ignores local range when the hint is off');
+  assert.equal(catchButtonLit({ ...litBase, online: true, serverHint: true, canAttempt: false }), false, 'cannot attempt stays off');
+  assert.equal(catchButtonLit({ ...litBase, online: false, serverHint: false }), true, 'offline local fallback');
+  assert.equal(catchButtonLit({ ...litBase, online: false, serverHint: false, others: [], los: open }), false, 'offline with no others');
+  assert.equal(catchButtonLit({ ...litBase, online: false, serverHint: false, others: [{ id: 'a', x: CATCH_POINT_BLANK + 8, y: 0, f: 0 }], los: wallLos }), false, 'offline wall-aware beyond point-blank');
+  assert.equal(catchButtonLit({ ...litBase, online: false, serverHint: false, others: [{ id: 'a', x: CATCH_POINT_BLANK - 1, y: 0, f: 0 }], los: wallLos }), true, 'offline point-blank still ignores a clipped wall');
+  assert.equal(catchRejectedMessage('stunned'), 'Stunned! You cannot move or Catch.');
+  assert.equal(catchRejectedMessage('not-allowed'), "Can't Catch now.");
+  assert.equal(catchRejectedMessage('too-far'), 'Catch missed — no one in reach.');
+  assert.equal(catchRejectedMessage('no-target'), 'Catch missed — no one in reach.');
+
+  console.log('  ✓ catch reach, rays, hits, shoot gating, throw ripple, gun art, catch-lit');
 }
