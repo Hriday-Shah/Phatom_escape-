@@ -5,7 +5,7 @@
  * (not host, colour taken) answer at once so the screen behaves like the offline one.
  *
  * Drops: when the connection is lost without a deliberate Leave, this reconnects with the
- * room's reconnection token (the server keeps the seat ~60 s), reporting `onStatus`
+ * room's reconnection token (the server keeps the seat ~30 s), reporting `onStatus`
  * ('reconnecting' / 'connected'); when that fails, `onEnd('lost')`. The token is also kept in
  * sessionStorage so reloading the tab rejoins the same seat (`ColyseusLobbyService.resume`).
  */
@@ -332,8 +332,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     this.status = 'reconnecting';
     this.statuses.emit('reconnecting');
     const until = Date.now() + RECONNECT_WINDOW_MS;
-    const token = this.room.reconnectionToken || loadSeat(this.server)?.token;
-    if (!token) { if (!this.left) this.end('lost'); return; }
+    const token = this.room.reconnectionToken;
     while (!this.left && Date.now() < until) {
       try {
         const room = await new Client(this.server).reconnect(token);

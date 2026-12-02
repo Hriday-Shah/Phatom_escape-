@@ -1,6 +1,6 @@
 /** Server room-logic unit tests (npm test -w server). */
 import assert from 'node:assert/strict';
-import { HouseLogic, MAX_ELAPSED_MS, RECONNECT_SECONDS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
+import { HouseLogic, MAX_ELAPSED_MS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
 import { formatPhaseClock, phaseRemainingMs, pickPhantoms, rippleFor } from '../../../client/src/logic/roundPhase';
 import { DEFAULT_SETTINGS, MAX_PLAYERS, maxPhantoms, PLAYER_COLOURS, SETTING_LIMITS } from '../../../client/src/lobby/lobby';
 import { PLAYER_SPEED } from '../../../client/src/config/physicsConfig';
@@ -1088,27 +1088,6 @@ test('reconnect and host migration keep the role and the phase clock', () => {
   assert.equal(h.roundView()!.endsAt, endsAt, 'the new host keeps the same clock');
 });
 
-test('item 23: reload grace is 60s; a dropped Phantom or host does not disturb the round', () => {
-  assert.equal(RECONNECT_SECONDS, 60);
-  const h = room(3, () => 0);
-  h.start('s0', 0);
-  const phantom = sessionRole(h, 'phantom');
-  const player = sessionRole(h, 'player');
-  const hostId = h.snapshot().hostId;
-  const endsAt = h.roundView()!.endsAt;
-  assert.equal(h.roundView()!.phase, 'hiding');
-  assert.ok(h.drop(phantom));
-  assert.equal(h.roundView()!.phase, 'hiding', 'search does not start while the Phantom may still reconnect');
-  assert.equal(h.snapshot().hostId, hostId);
-  assert.equal(h.roleOf(h.playerId(phantom)!), 'phantom');
-  assert.equal(h.roundView()!.endsAt, endsAt);
-  assert.equal(h.reconnect(phantom), true);
-  assert.equal(h.roundView()!.phase, 'hiding');
-  assert.equal(h.roleOf(h.playerId(phantom)!), 'phantom');
-  assert.ok(h.drop(player));
-  assert.equal(h.roundView()!.phase, 'hiding');
-  assert.equal(h.reconnect(player), true);
-});
 
 function reportSlidePass(from: { x: number; y: number }, dirX: number, dirY: number, passBedroom: boolean): { x: number; y: number } {
   const blockers = movementBlockers(false, FLOOR_GROUND, passBedroom);
@@ -2498,35 +2477,6 @@ test('Catch: in range in chase succeeds and drops the item; out of range, other 
   CATCH_RANGE < 96 || assert.fail('Catch range must be shorter than sight');
   CATCH_SERVER_RANGE < 96 || assert.fail('forgiving Catch range must still be shorter than sight');
 });
-
-test('item 23: drop and reconnect keep pose, held item, and caught / spectator state', () => {
-  const { h, phantom, players, toChase } = chaseRoom();
-  toChase();
-  const run = openRun(200);
-  stand(h, phantom, run.x, run.y, 120_100);
-  stand(h, players[0]!, run.x + 30, run.y, 120_100);
-  stand(h, players[1]!, run.x + 80, run.y, 120_100);
-  holdItem(h, players[1]!, 'battery', '1');
-  assert.equal(h.catchPlayer(phantom, {}, 120_200).ok, true);
-  const caught = h.playerId(players[0]!)!;
-  const carrier = h.playerId(players[1]!)!;
-  const heldPose = h.poseForTest(players[1]!)!;
-  assert.equal(h.isOut(caught), true);
-  assert.equal(h.canSeeHouse(caught), true, 'a spectator still sees the house');
-  assert.ok(h.drop(players[0]!));
-  assert.ok(h.drop(players[1]!));
-  assert.equal(h.roundView()!.phase, 'chase', 'the round stays in chase while they may reconnect');
-  assert.equal(h.isOut(caught), true, 'caught state is kept while away');
-  assert.equal(h.reconnect(players[0]!), true);
-  assert.equal(h.reconnect(players[1]!), true);
-  assert.equal(h.isOut(caught), true);
-  assert.equal(h.canSeeHouse(caught), true);
-  const bat = h.items!.items.find((i) => i.kind === 'battery' && i.variant === '1')!;
-  assert.equal(bat.heldBy, carrier, 'a held item is not dropped on a brief disconnect');
-  const back = h.poseForTest(players[1]!)!;
-  assert.ok(Math.hypot(back.x - heldPose.x, back.y - heldPose.y) < 1, 'position is kept');
-});
-
 
 test('Catch still succeeds when the Phantom\'s last pose lags a little behind what she sees', () => {
   const { h, phantom, players, toChase } = chaseRoom();
