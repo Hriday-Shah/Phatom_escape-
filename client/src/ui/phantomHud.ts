@@ -16,6 +16,13 @@ import {
 } from './phantomHideItems';
 import { hidingComplete } from './phantomHideSlots';
 import { DEV_SKIP_HIDING } from '../logic/devFlags';
+import {
+  endAvatarRoster,
+  playEndAnim,
+  skipEndAnim,
+  stopEndAnim,
+  type EndResult,
+} from '../fx/endings';
 
 export { hidePlacementErrorMessage } from './phantomHideItems';
 
@@ -73,37 +80,85 @@ export function configureEndScreen(handlers: EndScreenHandlers): void {
   endHandlers = handlers;
   if (endBound) return;
   endBound = true;
-  el('pe-escape-again')?.addEventListener('click', (e) => { e.stopPropagation(); endHandlers?.onAgain(); });
-  el('pe-escape-home')?.addEventListener('click', (e) => { e.stopPropagation(); endHandlers?.onHome(); });
+  el('pe-escape-again')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    finishEscapeResult();
+    endHandlers?.onAgain();
+  });
+  el('pe-escape-home')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    finishEscapeResult();
+    endHandlers?.onHome();
+  });
   const root = el('pe-escape');
   if (root) {
     for (const ev of ['pointerdown', 'touchstart', 'mousedown']) {
-      root.addEventListener(ev, (e) => e.stopPropagation());
+      root.addEventListener(ev, (e) => {
+        e.stopPropagation();
+        const t = e.target as HTMLElement | null;
+        if (t?.closest('#pe-escape-actions, button, a')) return;
+        finishEscapeResult();
+      });
     }
   }
 }
 
+function escapeKind(result?: string): EndResult {
+  return result === 'escaped' ? 'escaped' : 'phantom';
+}
+
+/** Jump the end card to its final frame: result, doors, avatars, and buttons. */
+export function finishEscapeResult(): void {
+  const root = el('pe-escape');
+  if (!root || root.hidden) return;
+  skipEndAnim();
+  root.classList.add('is-final');
+}
+
 /** Gothic end-of-round card for every client: caught-all, escape, and time-out. */
-export function showEscapeResult(title: string, summary = '', result?: string): void {
+export function showEscapeResult(
+  title: string,
+  summary = '',
+  result?: string,
+  roster?: readonly { colour?: unknown; role?: string }[],
+): void {
   const root = el('pe-escape');
   const titleEl = el('pe-escape-title');
   const sum = el('pe-escape-summary');
+  const canvas = el<HTMLCanvasElement>('pe-escape-stage');
   if (!root || !titleEl) return;
+  stopEndAnim();
   titleEl.textContent = title;
   if (sum) sum.textContent = summary;
-  root.dataset.result = result === 'escaped' ? 'escaped' : 'phantom';
+  const kind = escapeKind(result);
+  const avatars = endAvatarRoster(roster);
+  root.dataset.result = kind;
+  root.dataset.avatars = String(avatars.length);
+  root.classList.remove('pe-escape-anim', 'is-final');
   root.hidden = false;
-  root.classList.remove('pe-escape-anim');
   void root.offsetWidth;
   root.classList.add('pe-escape-anim');
+  const reduced =
+    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) root.classList.add('is-final');
+  if (canvas) {
+    // Fire-and-forget: never await around timers, rejoin, or the end-of-round flow.
+    void playEndAnim({ canvas, result: kind, avatars, reduced }).then(() => {
+      root.classList.add('is-final');
+    });
+  } else {
+    root.classList.add('is-final');
+  }
 }
 
 export function hideEscapeResult(): void {
   const root = el('pe-escape');
+  stopEndAnim();
   if (root) {
     root.hidden = true;
-    root.classList.remove('pe-escape-anim');
+    root.classList.remove('pe-escape-anim', 'is-final');
     delete root.dataset.result;
+    delete root.dataset.avatars;
   }
 }
 

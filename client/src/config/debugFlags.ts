@@ -77,4 +77,16 @@ export function debugItems(search?: string): boolean {
   return debugFlags(search).has('items');
 }
 
+
+/** `?debug=end=escaped` or `?debug=end=phantom` — show the end card without starting a game. */
+export function debugEndScreen(search?: string): 'escaped' | 'phantom' | null {
+  for (const f of debugFlags(search)) {
+    const m = /^end=(.+)$/.exec(f);
+    if (!m) continue;
+    if (m[1] === 'escaped' || m[1] === 'escape' || m[1] === 'win') return 'escaped';
+    if (m[1] === 'phantom' || m[1] === 'lose' || m[1] === 'timeout') return 'phantom';
+  }
+  return null;
+}
+
 export const BOOT_QUERY = BOOT_SEARCH;

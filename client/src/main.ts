@@ -1,17 +1,18 @@
 import Phaser from 'phaser';
-import { qaHooksAllowed, setOnlineSession, isDevOrQaBuild } from './config/debugFlags';
+import { qaHooksAllowed, setOnlineSession, isDevOrQaBuild, debugEndScreen } from './config/debugFlags';
 import { gameConfig } from './config/gameConfig';
 import { SafeAreaManager } from './utils/SafeAreaManager';
 import { currentRenderDpr } from './config/display';
 import { HomeScreen } from './home/HomeScreen';
 import { displayNickname, loadNickname, loadSoundOn, lobbyFromUrl, roomFromUrl, skipsHome } from './home/settings';
+import { endScreenCopy } from './logic/endScreen';
 import type { StartInfo } from './home/HomeScreen';
 import { serverFromUrl } from './net/serverConfig';
 import { confirmLeave, hideQuitButton, showQuitButton } from './ui/QuitButton';
 import { hideOverlay, setHomeHandler } from './net/NetOverlay';
 import { hideWaitingRoom } from './lobby/WaitingRoom';
 import { setAudioMode } from './audio/director';
-import { configureEndScreen } from './ui/phantomHud';
+import { configureEndScreen, showEscapeResult } from './ui/phantomHud';
 
 // Production builds must not leave window.Phaser (or __PE_GAME__) for the console.
 if (typeof window !== 'undefined' && !isDevOrQaBuild()) {
@@ -68,6 +69,16 @@ window.addEventListener('load', () => {
     onAgain: () => void quitGame({ playAgain: true }),
     onHome: () => void quitGame(),
   });
+
+  // Offline / QA: ?debug=end=escaped|phantom shows the end card and does not boot the game.
+  const endKind = debugEndScreen();
+  if (endKind) {
+    const copy = endKind === 'escaped'
+      ? endScreenCopy({ result: 'escaped', winnerName: 'A player' })
+      : endScreenCopy({ result: 'phantom-wins', reason: 'caught' });
+    showEscapeResult(copy.title, copy.summary, endKind);
+    return;
+  }
 
   if (skipsHome(window.location.search)) {
     startGame({ nickname: displayNickname(loadNickname()) }, false);

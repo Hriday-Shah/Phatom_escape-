@@ -30,6 +30,8 @@ import { runPaceTest } from './paceTest';
 import { runFootstepTest } from './footstepTest';
 import { runEscapePuzzleTest } from './escapePuzzleTest';
 import { runEndScreenTest } from './endScreenTest';
+import { runEndingsTest } from './endingsTest';
+import { runEndScreenPlay } from './endScreenPlay';
 import { runCombatTest } from './combatTest';
 import { runPickupTest } from './pickupTest';
 
@@ -65,6 +67,8 @@ try {
   runFootstepTest();
   runEscapePuzzleTest();
   runEndScreenTest();
+  runEndingsTest();
+  await runEndScreenPlay();
   runCombatTest();
   runPickupTest();
   console.log('\n✅ All tests passed!');
