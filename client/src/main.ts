@@ -12,7 +12,7 @@ import { confirmLeave, hideQuitButton, showQuitButton } from './ui/QuitButton';
 import { hideOverlay, setHomeHandler } from './net/NetOverlay';
 import { hideWaitingRoom } from './lobby/WaitingRoom';
 import { setAudioMode } from './audio/director';
-import { configureEndScreen, showEscapeResult, hideEscapeResult } from './ui/phantomHud';
+import { configureEndScreen, showEscapeResult, hideEscapeResult, hideChaseStartCue } from './ui/phantomHud';
 
 // Production builds must not leave window.Phaser (or __PE_GAME__) for the console.
 if (typeof window !== 'undefined' && !isDevOrQaBuild()) {
@@ -103,6 +103,7 @@ async function quitGame(opts?: { playAgain?: boolean }): Promise<void> {
   // Always drop the end card first: Play again / Home / Quit must not leave it on top
   // of the lobby or homepage (and the debug ?debug=end= path has no Phaser game).
   hideEscapeResult();
+  hideChaseStartCue();
   if (!game || quitting) return;
   quitting = true;
   const g = game;
@@ -159,6 +160,7 @@ function startGame(info: StartInfo, fromLobby: boolean): void {
   if (game) return;
   // Rejoin / reconnect / a new round: never keep a stale end card from the previous session.
   hideEscapeResult();
+  hideChaseStartCue();
   setOnlineSession(!!info.net);
   game = new Phaser.Game(gameConfig);
   // Scenes read these with this.registry.get(...).

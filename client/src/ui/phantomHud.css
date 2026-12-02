@@ -22,6 +22,65 @@
 }
 #pe-reveal[hidden] { display: none !important; }
 
+/* Chase-start cue: a brief, non-blocking flash + banner for every role. */
+#pe-chase-cue {
+  position: fixed;
+  inset: 0;
+  /* Above #pe-cine (80) so the Phantom still sees the banner over attic-out. */
+  z-index: 85;
+  pointer-events: none;
+}
+#pe-chase-cue[hidden] { display: none !important; }
+#pe-chase-cue-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(140, 0, 16, 0.62) 100%);
+  box-shadow: inset 0 0 90px 36px rgba(160, 12, 24, 0.7);
+  opacity: 0;
+}
+#pe-chase-cue-banner {
+  position: absolute;
+  left: 50%;
+  top: max(env(safe-area-inset-top, 0px), 16px);
+  transform: translateX(-50%);
+  margin: 0;
+  max-width: min(92vw, 520px);
+  padding: 12px 18px;
+  background: #3a1014;
+  color: #f4e6c3;
+  border: 2px solid #a03030;
+  border-radius: var(--pe-radius, 12px);
+  font: var(--pe-text-size, 18px) / 1.35 var(--pe-font, system-ui, sans-serif);
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+#pe-chase-cue.pe-chase-cue-anim #pe-chase-cue-flash {
+  animation: pe-chase-flash 1.1s ease-out both;
+}
+#pe-chase-cue.pe-chase-cue-anim #pe-chase-cue-banner {
+  animation: pe-chase-banner 1.6s ease-out both;
+}
+@keyframes pe-chase-flash {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes pe-chase-banner {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pe-chase-cue.pe-chase-cue-anim #pe-chase-cue-flash,
+  #pe-chase-cue.pe-chase-cue-anim #pe-chase-cue-banner {
+    animation: none;
+  }
+  #pe-chase-cue.pe-chase-cue-anim #pe-chase-cue-flash { opacity: 0; }
+  #pe-chase-cue.pe-chase-cue-anim #pe-chase-cue-banner { opacity: 1; }
+}
+
 #pe-escape {
   position: fixed;
   inset: 0;

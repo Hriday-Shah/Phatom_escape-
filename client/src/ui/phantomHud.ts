@@ -23,6 +23,9 @@ import {
   stopEndAnim,
   type EndResult,
 } from '../fx/endings';
+import { sting } from '../audio/director';
+import { shouldPlayChaseStartCue } from '../logic/chaseCue';
+export { shouldPlayChaseStartCue };
 
 export { hidePlacementErrorMessage } from './phantomHideItems';
 
@@ -68,6 +71,41 @@ export function showPhantomReveal(text: string): void {
 export function hidePhantomReveal(): void {
   const root = el('pe-reveal');
   if (root) root.hidden = true;
+}
+
+const CHASE_CUE_MS = 1800;
+let chaseCueGen = 0;
+let chaseCueTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Brief, non-blocking banner + vignette. Respects the SFX toggle and reduced motion. */
+export function showChaseStartCue(): void {
+  const root = el('pe-chase-cue');
+  if (!root) return;
+  const gen = ++chaseCueGen;
+  if (chaseCueTimer != null) {
+    clearTimeout(chaseCueTimer);
+    chaseCueTimer = null;
+  }
+  sting('phase');
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  root.classList.add('pe-chase-cue-anim');
+  root.hidden = false;
+  chaseCueTimer = setTimeout(() => {
+    if (gen !== chaseCueGen) return;
+    hideChaseStartCue();
+  }, reduced ? 1400 : CHASE_CUE_MS);
+}
+
+export function hideChaseStartCue(): void {
+  chaseCueGen += 1;
+  if (chaseCueTimer != null) {
+    clearTimeout(chaseCueTimer);
+    chaseCueTimer = null;
+  }
+  const root = el('pe-chase-cue');
+  if (!root) return;
+  root.hidden = true;
+  root.classList.remove('pe-chase-cue-anim');
 }
 
 export type EndScreenHandlers = { onAgain: () => void; onHome: () => void };
