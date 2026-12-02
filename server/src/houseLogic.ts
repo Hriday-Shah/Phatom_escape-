@@ -26,24 +26,34 @@ import {
 } from '../../client/src/logic/footsteps';
 import type { FootstepPayload, PaceView } from '../../client/src/net/protocol';
 import { ItemRound, RoundPublic, createServerRoundFrom, hidingSpotList } from '../../client/src/logic/itemRound';
-import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type WorldItem } from '../../client/src/logic/items';
+import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type ToyCarColour, type WorldItem } from '../../client/src/logic/items';
 import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/bedroomHide';
 import { hideInstanceAlreadyPlaced, hideVariantRequired } from '../../client/src/logic/hidePlacement';
 import { canPassBedroomDoor, nearBedroomDoor } from '../../client/src/logic/doorAccess';
 import { hidingComplete } from '../../client/src/ui/phantomHideSlots';
 import { makeEscapeCode, type EscapeCode } from '../../client/src/logic/escapeCode';
+import {
+  crossedMainDoor, emptyPuzzle, exitPose, isToyColour,
+  nearMainDoor, outsideMainDoor, puzzleReady, stationRangeError, type PuzzleSnapshot,
+} from '../../client/src/logic/escapePuzzle';
+import { puzzleStation, type PuzzleStation } from '../../client/src/data/upperFloorLayout';
 import { DEV_SKIP_HIDING } from '../../client/src/logic/devFlags';
+import {
+  STUN_RANGE, THROW_RANGE, castRay, catchTarget, firstHit, unitAim, type Body,
+} from '../../client/src/logic/combat';
 import { houseLayout } from '../../client/src/data/houseLayout';
 import { onlineSpawnSlots } from '../../client/src/logic/onlineSpawn';
-import { FLOOR_GROUND, normaliseFloor, poseInsideFloor } from '../../client/src/data/houseFloors';
+import { FLOOR_GROUND, STAIR_PAD_GROUND, STAIR_PAD_UPPER, normaliseFloor, poseInsideFloor } from '../../client/src/data/houseFloors';
 import { isOpenSurfaceSpot, openSurfaceSpotIds } from '../../client/src/data/allSpots';
 import {
   resolveStairAfterMove,
   movementBlockersForFloor,
+  losBlockersForFloor,
+  STAIR_NEAR_PAD,
   spotFloor,
 } from '../../client/src/logic/floorMovement';
 import {
-  canUseSpot, hasLineOfSight, losBlockers, PLAYER_BODY_RADIUS, pointBlocked, poseOnFloor, resolveMove, spotById,
+  canUseSpot, distanceToRect, hasLineOfSight, losBlockers, PLAYER_BODY_RADIUS, pointBlocked, poseOnFloor, resolveMove, spotById,
 } from '../../client/src/logic/worldCollision';
 import type { PlayView } from '../../client/src/logic/minigames/replay';
 
@@ -78,7 +88,20 @@ export interface RoundView {
   endsAt: number;
   serverNow: number;
   roles: RoundRoleRow[];
-  result?: 'phantom-wins';
+  result?: 'phantom-wins' | 'escaped';
+  /** Why the Phantom won: chase time ran out, or every player was caught. */
+  reason?: 'time' | 'caught';
+  /** Players caught by the Phantom (out for the rest of the round). */
+  out?: string[];
+  /** Phantoms stunned by the stun gun, until server epoch ms. */
+  stunned?: { id: string; until: number }[];
+  /** Server epoch ms when the stun gun may fire again (only while reloading). */
+  gunReadyAt?: number;
+  /** Set when a player walks out. Absent on a time-up win. */
+  winnerId?: string;
+  winnerName?: string;
+  /** Wire, battery slots, car colours, and whether the main door is open. */
+  puzzle?: PuzzleSnapshot;
   entries?: RoundEntry[];
   /** Hiding does not expire on a timer. */
   untimedHiding?: boolean;
@@ -105,7 +128,10 @@ interface RoundClock {
   endsAt: number;
   searchMs: number;
   chaseMs: number;
-  result?: 'phantom-wins';
+  result?: 'phantom-wins' | 'escaped';
+  reason?: 'time' | 'caught';
+  winnerId?: string;
+  winnerName?: string;
 }
 
 const COLOUR_IDS = new Set<string>(PLAYER_COLOURS.map((c) => c.id));
@@ -232,6 +258,19 @@ export class HouseLogic {
   /** Drawer noise captured when the host presses Start. */
   private drawerNoise: DrawerNoise = 'off';
   private bedroomUnlocked = false;
+  private wireCut = false;
+  private batterySlots: (string | null)[] = emptyPuzzle().batteries;
+  private carSlots: (ToyCarColour | null)[] = emptyPuzzle().cars;
+  private carItems: (string | null)[] = emptyPuzzle().cars.map(() => null);
+  private doorOpen = false;
+  /** Stage 5: caught players (out for the rest of the round). */
+  private out = new Set<string>();
+  /** Stage 6: Phantom id -> server ms her stun ends. */
+  private stunUntil = new Map<string, number>();
+  /** Stage 6: server ms the stun gun may fire again. */
+  private gunReadyAt = 0;
+  private stunMs = 30_000;
+  private reloadMs = 5 * 60_000;
 
   constructor(readonly code: string, private readonly rng: () => number = defaultRng) {}
 
@@ -272,8 +311,12 @@ export class HouseLogic {
     this.bySession.delete(session);
     this.away.delete(session);
     const last = this.poses.get(id);
+    const heldItem = this.items?.heldBy(id);
     this.items?.dropIfHeld(id, last?.pose.x ?? 0, last?.pose.y ?? 0);
+    if (heldItem && !heldItem.heldBy && last) heldItem.f = last.pose.f ?? FLOOR_GROUND;
     this.poses.delete(id);
+    this.out.delete(id);
+    this.stunUntil.delete(id);
     this.placeOnReturn.delete(id);
     this.roles.delete(id);
     this.interestSig.delete(id);
@@ -283,6 +326,7 @@ export class HouseLogic {
     if (this.lobby?.state.players.some((p) => p.id === id)) this.lobby.leave(id);
     this.capPhantoms();
     this.endHidingIfNoPhantomLeft();
+    this.endIfAllCaught();
   }
 
   /** R11: keep Phantoms within maxPhantoms(players) as players come and go (the client's rule). */
@@ -360,6 +404,10 @@ export class HouseLogic {
       init.items = []; // Phantom places the kit, including the controller; paper code is not a hidden item.
       this.items = new ItemRound(init);
       this.bedroomUnlocked = false;
+      this.resetPuzzle();
+      this.out.clear();
+      this.stunUntil.clear();
+      this.gunReadyAt = 0;
       // Only Phantoms spawn in the house during hiding. Everyone else waits outside it.
       const players = this.lobby?.state.players ?? [];
       this.assignRoles(players.map((p) => p.id));
@@ -383,6 +431,8 @@ export class HouseLogic {
       };
       this.clockNow = now;
       this.drawerNoise = settings?.drawerNoise ?? 'off';
+      this.stunMs = Math.max(1, settings?.stunSeconds ?? 30) * 1000;
+      this.reloadMs = Math.max(1, settings?.reloadMinutes ?? 5) * 60_000;
       this.phaseDirty = true;
     }
     return r;
@@ -433,6 +483,7 @@ export class HouseLogic {
     } else {
       r.phase = 'ended';
       r.result = 'phantom-wins';
+      r.reason = 'time';
       r.endsAt = boundary;
     }
     this.phaseDirty = true;
@@ -495,6 +546,16 @@ export class HouseLogic {
     }
     const view: RoundView = { phase: r.phase, endsAt: r.endsAt, serverNow: now, roles };
     if (r.result) view.result = r.result;
+    if (r.reason) view.reason = r.reason;
+    if (this.out.size) view.out = [...this.out];
+    const stunned = [...this.stunUntil].filter(([, until]) => until > now).map(([id, until]) => ({ id, until }));
+    if (stunned.length) view.stunned = stunned;
+    if (this.gunReadyAt > now) view.gunReadyAt = this.gunReadyAt;
+    if (r.winnerId) {
+      view.winnerId = r.winnerId;
+      view.winnerName = r.winnerName;
+    }
+    view.puzzle = this.puzzleView();
     if (entries && entries.length) view.entries = entries;
     if (r.phase === 'hiding') {
       view.untimedHiding = true;
@@ -574,6 +635,7 @@ export class HouseLogic {
   private interestActors(): InterestActor[] {
     const out: InterestActor[] = [];
     for (const [id, t] of this.poses) {
+      if (this.out.has(id)) continue;
       out.push({
         id,
         role: this.roles.get(id) ?? 'player',
@@ -590,6 +652,7 @@ export class HouseLogic {
   }
 
   canSeeHouse(playerId: string): boolean {
+    if (this.out.has(playerId)) return false;
     const role = this.roles.get(playerId) ?? 'player';
     return canSeeInside(role, this.round?.phase ?? 'hiding');
   }
@@ -661,7 +724,204 @@ export class HouseLogic {
     const itemId = isObj(msg) && typeof msg.id === 'string' && msg.id.length <= 48 ? msg.id : null;
     if (!itemId) return { ok: false, error: 'no-item' };
     const pose = this.poseOf(id) ?? { x: 0, y: 0, d: 0, m: 0, f: FLOOR_GROUND };
+    const target = this.items.items.find((i) => i.id === itemId);
+    const role = this.roles.get(id) ?? 'player';
+    const phase = this.round?.phase;
+    if (target && role === 'phantom' && phase !== 'hiding' && (target.kind === 'stun_gun' || target.kind === 'bullet')) {
+      return { ok: false, error: 'not-allowed' };
+    }
+    const held = this.items.heldBy(id);
+    if (held && target && role === 'player' && isGunBulletPair(held, target)) return this.loadGun(id, held, target, pose);
     return this.items.pickup(id, itemId, pose, this.viewableSpots());
+  }
+
+  /** Stage 6: the one two-item exception. Holding the gun or the bullet, pick up the other to load. */
+  private loadGun(id: string, held: WorldItem, target: WorldItem, pose: Pose): { ok: boolean; error?: string } {
+    const gun = held.kind === 'stun_gun' ? held : target;
+    const bullet = gun === held ? target : held;
+    if (gun.loaded) return { ok: false, error: 'hands-full' };
+    held.heldBy = null; // free the hand only for the reach / spot checks
+    const r = this.items!.pickup(id, target.id, pose, this.viewableSpots());
+    if (!r.ok) { held.heldBy = id; return r; }
+    gun.heldBy = id; gun.spotId = null; gun.x = pose.x; gun.y = pose.y; gun.f = pose.f ?? FLOOR_GROUND;
+    gun.loaded = true;
+    bullet.heldBy = null; bullet.spotId = `gun:${gun.id}`; bullet.x = pose.x; bullet.y = pose.y; bullet.f = gun.f;
+    return { ok: true };
+  }
+
+  /** Stage 5/6: a caught player, the Phantom while stunned, or a caught player's hand cannot act. */
+  isOut(playerId: string): boolean { return this.out.has(playerId); }
+
+  isStunned(playerId: string, now = this.clockNow): boolean {
+    return (this.stunUntil.get(playerId) ?? 0) > now;
+  }
+
+  /** Uncaught players with a pose, as bodies for Catch. */
+  private catchBodies(): Body[] {
+    const out: Body[] = [];
+    for (const [pid, role] of this.roles) {
+      if (role !== 'player' || this.out.has(pid)) continue;
+      const t = this.poses.get(pid);
+      if (t) out.push({ id: pid, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) });
+    }
+    return out;
+  }
+
+  /** Who Catch would take right now for this Phantom, or null (also null in the wrong phase or stunned). */
+  catchTargetFor(phantomId: string, now = this.clockNow): string | null {
+    if (this.round?.phase !== 'chase' || this.roles.get(phantomId) !== 'phantom') return null;
+    if (this.isStunned(phantomId, now)) return null;
+    const t = this.poses.get(phantomId);
+    if (!t) return null;
+    return catchTarget({ id: phantomId, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, this.catchBodies(), SERVER_LOS);
+  }
+
+  /**
+   * Stage 5 Catch. Server-checked at tap time: chase, a Phantom who is not stunned, and an
+   * uncaught player on her floor inside CATCH_RANGE with nothing in between. `id` is optional;
+   * when sent it must be that player.
+   */
+  catchPlayer(session: string, msg: unknown, now = Date.now()): { ok: boolean; error?: string; caught?: string } {
+    const id = this.bySession.get(session);
+    if (!id || !this.started || !this.round) return { ok: false, error: 'not-started' };
+    this.advance(now);
+    if (this.roles.get(id) !== 'phantom') return { ok: false, error: 'not-allowed' };
+    if (this.round.phase !== 'chase') return { ok: false, error: 'not-allowed' };
+    if (this.isStunned(id, now)) return { ok: false, error: 'stunned' };
+    const t = this.poses.get(id);
+    if (!t) return { ok: false, error: 'too-far' };
+    const want = isObj(msg) && typeof msg.id === 'string' ? msg.id : null;
+    let target: string | null;
+    if (want) {
+      if (this.out.has(want)) return { ok: false, error: 'already-out' };
+      const body = this.catchBodies().find((b) => b.id === want);
+      if (!body) return { ok: false, error: 'no-target' };
+      if (body.f !== normaliseFloor(t.pose.f)) return { ok: false, error: 'wrong-floor' };
+      target = catchTarget({ id, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, [body], SERVER_LOS);
+      if (!target) return { ok: false, error: 'too-far' };
+    } else {
+      target = this.catchTargetFor(id, now);
+      if (!target) return { ok: false, error: 'too-far' };
+    }
+    this.markCaught(target);
+    return { ok: true, caught: target };
+  }
+
+  private markCaught(playerId: string): void {
+    const t = this.poses.get(playerId);
+    const held = this.items?.heldBy(playerId);
+    if (held && t) {
+      held.heldBy = null;
+      held.spotId = null;
+      held.x = t.pose.x;
+      held.y = t.pose.y;
+      held.f = normaliseFloor(t.pose.f);
+    }
+    this.items?.cancelMinigame(playerId);
+    this.out.add(playerId);
+    if (t) { t.pose = { ...WAITING_ROOM_POSE }; t.dirty = true; }
+    this.phaseDirty = true;
+    this.endIfAllCaught();
+  }
+
+  /** Every player is caught: the Phantom wins at once, even with chase time left. */
+  private endIfAllCaught(): void {
+    if (!this.round || (this.round.phase !== 'search' && this.round.phase !== 'chase')) return;
+    const players = [...this.roles.entries()].filter(([, r]) => r === 'player').map(([pid]) => pid);
+    if (!players.length || !players.every((pid) => this.out.has(pid))) return;
+    this.round.phase = 'ended';
+    this.round.result = 'phantom-wins';
+    this.round.reason = 'caught';
+    this.round.endsAt = this.clockNow;
+    this.phaseDirty = true;
+  }
+
+  /**
+   * Stage 5 throw: the held item flies along the aim until THROW_RANGE or something solid,
+   * and lands there. Phantoms on that floor within earshot get a big ripple. No actor id.
+   */
+  throwItem(session: string, msg: unknown, now = Date.now()): { ok: boolean; error?: string } {
+    const id = this.bySession.get(session);
+    if (!id || !this.started || !this.items || !this.round) return { ok: false, error: 'not-started' };
+    this.advance(now);
+    if ((this.roles.get(id) ?? 'player') !== 'player' || this.out.has(id)) return { ok: false, error: 'not-allowed' };
+    if (this.round.phase !== 'search' && this.round.phase !== 'chase') return { ok: false, error: 'not-allowed' };
+    const item = this.items.heldBy(id);
+    if (!item) return { ok: false, error: 'empty-hands' };
+    const dir = isObj(msg) ? unitAim(msg.dx, msg.dy) : null;
+    if (!dir) return { ok: false, error: 'bad-aim' };
+    const pose = this.poseOf(id)!;
+    const floor = normaliseFloor(pose.f);
+    const land = castRay(pose, dir, THROW_RANGE, movementBlockersForFloor(floor), 6);
+    const others = this.items.items.filter((i) => i !== item);
+    if (bedroomHideError(item.kind, null, others, { x: land.x, y: land.y })) return { ok: false, error: 'bedroom' };
+    item.heldBy = null;
+    item.spotId = null;
+    item.x = land.x;
+    item.y = land.y;
+    item.f = floor;
+    const hearers: string[] = [];
+    for (const [pid, role] of this.roles) {
+      if (role !== 'phantom') continue;
+      const p = this.poses.get(pid)?.pose;
+      if (this.round.phase === 'search') { hearers.push(pid); continue; } // she is outside, listening to the whole house
+      if (!p || normaliseFloor(p.f) !== floor) continue;
+      if (!hearsFootstep(p.x - land.x, p.y - land.y, 'throw')) continue;
+      hearers.push(pid);
+    }
+    if (hearers.length) {
+      const at = jitterFootstep(land.x, land.y, this.rng);
+      this.pendingFootsteps.push({ x: at.x, y: at.y, floor, kind: 'throw', to: hearers });
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Stage 6 shot. A loaded gun, search or chase, reload over. The ray stops at walls and locked
+   * doors; the first non-stunned Phantom near it in chase is stunned. Every shot starts the reload,
+   * empties the gun, and drops the bullet where the shot ended.
+   */
+  shoot(session: string, msg: unknown, now = Date.now()): {
+    ok: boolean; error?: string; hit?: string; x?: number; y?: number; f?: number; until?: number;
+  } {
+    const id = this.bySession.get(session);
+    if (!id || !this.started || !this.items || !this.round) return { ok: false, error: 'not-started' };
+    this.advance(now);
+    if ((this.roles.get(id) ?? 'player') !== 'player' || this.out.has(id)) return { ok: false, error: 'not-allowed' };
+    if (this.round.phase !== 'search' && this.round.phase !== 'chase') return { ok: false, error: 'not-allowed' };
+    const gun = this.items.heldBy(id);
+    if (!gun || gun.kind !== 'stun_gun') return { ok: false, error: 'no-gun' };
+    if (!gun.loaded) return { ok: false, error: 'empty' };
+    if (now < this.gunReadyAt) return { ok: false, error: 'reloading' };
+    const dir = isObj(msg) ? unitAim(msg.dx, msg.dy) : null;
+    if (!dir) return { ok: false, error: 'bad-aim' };
+    const pose = this.poseOf(id)!;
+    const floor = normaliseFloor(pose.f);
+    const end = castRay(pose, dir, STUN_RANGE, losBlockersForFloor(floor), 2);
+    const targets: Body[] = [];
+    if (this.round.phase === 'chase') {
+      for (const [pid, role] of this.roles) {
+        if (role !== 'phantom' || this.isStunned(pid, now)) continue;
+        const p = this.poses.get(pid)?.pose;
+        if (p && normaliseFloor(p.f) === floor) targets.push({ id: pid, x: p.x, y: p.y, f: floor });
+      }
+    }
+    const hit = firstHit(pose, end, targets);
+    const stopAt = hit ?? end;
+    // The bullet lands on a walkable point on the shot line, so anyone can pick it up.
+    const reach = Math.hypot(stopAt.x - pose.x, stopAt.y - pose.y);
+    const land = castRay(pose, dir, reach, movementBlockersForFloor(floor), 6);
+    const bullet = this.items.items.find((i) => i.kind === 'bullet' && i.spotId === `gun:${gun.id}`);
+    gun.loaded = false;
+    if (bullet) { bullet.spotId = null; bullet.heldBy = null; bullet.x = land.x; bullet.y = land.y; bullet.f = floor; }
+    this.gunReadyAt = now + this.reloadMs;
+    let until: number | undefined;
+    if (hit) {
+      until = now + this.stunMs;
+      this.stunUntil.set(hit.id, until);
+    }
+    this.phaseDirty = true;
+    return { ok: true, hit: hit?.id, x: stopAt.x, y: stopAt.y, f: floor, until };
   }
 
   dropItem(session: string, msg: unknown): { ok: boolean; error?: string } {
@@ -788,7 +1048,7 @@ export class HouseLogic {
     if (!prev) return null; // no free first-pose teleport; start() assigns a spawn
     this.advance(now);
     const role = this.roles.get(id) ?? 'player';
-    if (!canMove(role, this.round?.phase ?? 'ended')) {
+    if (!canMove(role, this.round?.phase ?? 'ended') || this.out.has(id) || this.isStunned(id, now)) {
       this.held.add(session);
       return null;
     }
@@ -800,7 +1060,7 @@ export class HouseLogic {
       p.f = floor;
       if (poseOnFloor(p, PLAYER_BODY_RADIUS) && !pointBlocked(p.x, p.y, movementBlockersForFloor(floor), PLAYER_BODY_RADIUS)) {
         this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
-        return p;
+        return this.finishMove(id, role, prev.pose, p);
       }
     }
     const elapsed = Math.max(0, now - prev.at);
@@ -816,6 +1076,12 @@ export class HouseLogic {
       intentX,
       intentY,
     );
+    // The stairs only count from the pad's reach this tick: a long step that merely crosses the
+    // pad line from far away (or a forged far point) must not skip the walk to the stairs.
+    if (jump.f !== prev.pose.f && distanceToRect(prev.pose.x, prev.pose.y, normaliseFloor(prev.pose.f) === FLOOR_GROUND ? STAIR_PAD_GROUND : STAIR_PAD_UPPER) > max + STAIR_NEAR_PAD) {
+      jump.f = prev.pose.f as 0 | 1;
+      this.corrections++;
+    }
     if (jump.f !== prev.pose.f) {
       p.x = jump.x;
       p.y = jump.y;
@@ -828,7 +1094,7 @@ export class HouseLogic {
       }
       this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
       this.noteFootstep(id, prev.pose, p, this.settledPace(id, now).mode, now);
-      return p;
+      return this.finishMove(id, role, prev.pose, p);
     }
     const dx = p.x - prev.pose.x, dy = p.y - prev.pose.y;
     const dist = Math.hypot(dx, dy);
@@ -842,7 +1108,8 @@ export class HouseLogic {
     p.d = p.d ?? prev.pose.d;
     p.m = p.m ?? prev.pose.m;
     const passBedroom = canPassBedroomDoor(role, this.bedroomUnlocked, false);
-    const blockers = movementBlockersForFloor(prev.pose.f, false, passBedroom);
+    const passMain = this.doorOpen;
+    const blockers = movementBlockersForFloor(prev.pose.f, false, passBedroom, passMain);
     const slid = resolveMove(prev.pose, p, blockers, max, PLAYER_BODY_RADIUS);
     if (slid.x !== p.x || slid.y !== p.y) this.corrections++;
     p.x = slid.x;
@@ -870,7 +1137,7 @@ export class HouseLogic {
     const creditMs = Math.max(0, budgetMs - spentMs);
     this.poses.set(id, { pose: p, at: now, dirty: true, creditMs });
     this.noteFootstep(id, prev.pose, p, pace.mode, now);
-    return p;
+    return this.finishMove(id, role, prev.pose, p);
   }
 
   /**
@@ -1010,6 +1277,196 @@ export class HouseLogic {
     }
     this.items.setCode(code);
     this.phaseDirty = true;
+    return { ok: true };
+  }
+
+  puzzleView(): PuzzleSnapshot {
+    return {
+      wireCut: this.wireCut,
+      batteries: [...this.batterySlots],
+      cars: [...this.carSlots],
+      doorOpen: this.doorOpen,
+    };
+  }
+
+  isDoorOpen(): boolean { return this.doorOpen; }
+
+  private resetPuzzle(): void {
+    const blank = emptyPuzzle();
+    this.wireCut = false;
+    this.batterySlots = blank.batteries;
+    this.carSlots = blank.cars;
+    this.carItems = blank.cars.map(() => null);
+    this.doorOpen = false;
+  }
+
+  /** First pose through the open main door during chase wins. Search and the Phantom do not. */
+  private finishMove(id: string, role: RoundRole, prev: Pose, next: Pose): Pose {
+    if (this.doorOpen && this.round?.phase === 'chase' && role === 'player' && crossedMainDoor(prev, next)) {
+      this.awardEscape(id);
+    }
+    return next;
+  }
+
+  private awardEscape(playerId: string): void {
+    if (!this.round || this.round.phase === 'ended' || this.round.winnerId) return;
+    const name = this.lobby?.state.players.find((p) => p.id === playerId)?.nickname ?? 'A player';
+    this.round.phase = 'ended';
+    this.round.result = 'escaped';
+    this.round.winnerId = playerId;
+    this.round.winnerName = name;
+    this.round.endsAt = this.clockNow;
+    this.phaseDirty = true;
+  }
+
+  private refreshDoor(): void {
+    if (!this.doorOpen && puzzleReady(this.puzzleView(), this.items?.code)) this.doorOpen = true;
+    this.phaseDirty = true;
+  }
+
+  /** A player in search or chase. The Phantom, and hiding, are refused. */
+  private puzzlePlayer(session: string): { ok: true; id: string; pose: Pose } | { ok: false; error: string } {
+    const id = this.bySession.get(session);
+    if (!id || !this.started || !this.items || !this.round) return { ok: false, error: 'not-started' };
+    if ((this.roles.get(id) ?? 'player') !== 'player' || this.out.has(id)) return { ok: false, error: 'not-allowed' };
+    const phase = this.round.phase;
+    if (phase !== 'search' && phase !== 'chase') return { ok: false, error: 'not-allowed' };
+    const pose = this.poseOf(id);
+    if (!pose) return { ok: false, error: 'too-far' };
+    return { ok: true, id, pose };
+  }
+
+  private atStation(pose: Pose, stationId: PuzzleStation['id']): { ok: true; station: PuzzleStation } | { ok: false; error: string } {
+    const station = puzzleStation(stationId);
+    if (!station) return { ok: false, error: 'no-station' };
+    const error = stationRangeError(pose, station);
+    if (error) return { ok: false, error };
+    return { ok: true, station };
+  }
+
+  private park(item: WorldItem, station: PuzzleStation, slot: number): void {
+    item.heldBy = null;
+    item.spotId = `station:${station.id}:${slot}`;
+    item.x = station.x;
+    item.y = station.y;
+    item.f = station.floor;
+  }
+
+  private toHand(item: WorldItem, playerId: string, pose: Pose): void {
+    item.heldBy = playerId;
+    item.spotId = null;
+    item.x = pose.x;
+    item.y = pose.y;
+    item.f = pose.f ?? 0;
+  }
+
+  private readSlot(msg: unknown, kind: 'battery' | 'car', limit: number): { op: 'insert' | 'remove' | 'place'; slot?: number } | null {
+    if (!isObj(msg) || typeof msg.op !== 'string') return null;
+    const allowed = kind === 'battery' ? ['insert', 'remove'] : ['place', 'remove'];
+    if (!allowed.includes(msg.op)) return null;
+    if (msg.slot === undefined) return { op: msg.op as 'insert' | 'remove' | 'place' };
+    if (!finite(msg.slot) || !Number.isInteger(msg.slot) || msg.slot < 0 || msg.slot >= limit) return null;
+    return { op: msg.op as 'insert' | 'remove' | 'place', slot: msg.slot };
+  }
+
+  cutWire(session: string): { ok: boolean; error?: string } {
+    const actor = this.puzzlePlayer(session);
+    if (!actor.ok) return actor;
+    const at = this.atStation(actor.pose, 'main_door_wire');
+    if (!at.ok) return at;
+    if (this.wireCut) return { ok: true };
+    const held = this.items!.heldBy(actor.id);
+    if (!held || held.kind !== 'wire_cutter') return { ok: false, error: 'wrong-item' };
+    this.wireCut = true;
+    this.refreshDoor();
+    return { ok: true };
+  }
+
+  battery(session: string, msg: unknown): { ok: boolean; error?: string } {
+    const actor = this.puzzlePlayer(session);
+    if (!actor.ok) return actor;
+    const at = this.atStation(actor.pose, 'battery_station');
+    if (!at.ok) return at;
+    const parsed = this.readSlot(msg, 'battery', this.batterySlots.length);
+    if (!parsed) return { ok: false, error: 'bad-slot' };
+    if (this.doorOpen) return { ok: false, error: 'door-open' };
+    if (parsed.op === 'insert') {
+      const held = this.items!.heldBy(actor.id);
+      if (!held || held.kind !== 'battery') return { ok: false, error: 'wrong-item' };
+      const slot = parsed.slot ?? this.batterySlots.findIndex((s) => s == null);
+      if (slot < 0) return { ok: false, error: 'full' };
+      if (this.batterySlots[slot]) return { ok: false, error: 'slot-taken' };
+      this.batterySlots[slot] = held.id;
+      this.park(held, at.station, slot);
+      this.refreshDoor();
+      return { ok: true };
+    }
+    const slot = parsed.slot ?? [...this.batterySlots].reverse().findIndex((s) => s != null);
+    const index = parsed.slot ?? (slot < 0 ? -1 : this.batterySlots.length - 1 - slot);
+    if (index < 0 || !this.batterySlots[index]) return { ok: false, error: 'empty' };
+    if (this.items!.heldBy(actor.id)) return { ok: false, error: 'hands-full' };
+    const item = this.items!.items.find((i) => i.id === this.batterySlots[index]);
+    if (!item) return { ok: false, error: 'empty' };
+    this.batterySlots[index] = null;
+    this.toHand(item, actor.id, actor.pose);
+    this.refreshDoor();
+    return { ok: true };
+  }
+
+  car(session: string, msg: unknown): { ok: boolean; error?: string } {
+    const actor = this.puzzlePlayer(session);
+    if (!actor.ok) return actor;
+    const at = this.atStation(actor.pose, 'car_table');
+    if (!at.ok) return at;
+    const parsed = this.readSlot(msg, 'car', this.carSlots.length);
+    if (!parsed) return { ok: false, error: 'bad-slot' };
+    if (this.doorOpen) return { ok: false, error: 'door-open' };
+    if (parsed.op === 'place') {
+      const held = this.items!.heldBy(actor.id);
+      if (!held || held.kind !== 'toy_car' || !isToyColour(held.variant)) return { ok: false, error: 'wrong-item' };
+      if (this.carSlots.includes(held.variant)) return { ok: false, error: 'already-placed' };
+      const slot = parsed.slot ?? this.carSlots.findIndex((s) => s == null);
+      if (slot < 0) return { ok: false, error: 'full' };
+      if (this.carSlots[slot]) return { ok: false, error: 'slot-taken' };
+      this.carSlots[slot] = held.variant;
+      this.carItems[slot] = held.id;
+      this.park(held, at.station, slot);
+      this.refreshDoor();
+      return { ok: true };
+    }
+    const fallback = [...this.carSlots].reverse().findIndex((s) => s != null);
+    const index = parsed.slot ?? (fallback < 0 ? -1 : this.carSlots.length - 1 - fallback);
+    if (index < 0 || !this.carItems[index]) return { ok: false, error: 'empty' };
+    if (this.items!.heldBy(actor.id)) return { ok: false, error: 'hands-full' };
+    const item = this.items!.items.find((i) => i.id === this.carItems[index]);
+    if (!item) return { ok: false, error: 'empty' };
+    this.carSlots[index] = null;
+    this.carItems[index] = null;
+    this.toHand(item, actor.id, actor.pose);
+    this.refreshDoor();
+    return { ok: true };
+  }
+
+  /**
+   * Explicit walk-out. Chase only, and only once the door is open. A pose that
+   * crosses the threshold during chase wins the same way (see finishMove).
+   */
+  walkOut(session: string): { ok: boolean; error?: string } {
+    const actor = this.puzzlePlayer(session);
+    if (!actor.ok) return actor;
+    if (this.round!.phase !== 'chase') return { ok: false, error: 'not-allowed' };
+    if (!this.doorOpen) return { ok: false, error: 'shut' };
+    if ((actor.pose.f ?? 0) !== 0) return { ok: false, error: 'wrong-floor' };
+    if (!nearMainDoor(actor.pose) && !outsideMainDoor(actor.pose)) return { ok: false, error: 'too-far' };
+    if (!outsideMainDoor(actor.pose)) {
+      const out = exitPose(actor.pose);
+      const prev = this.poses.get(actor.id);
+      const pose: Pose = { ...actor.pose, x: out.x, y: out.y, f: 0, m: 1 };
+      if (prev) prev.pose = pose;
+      else this.poses.set(actor.id, { pose, at: this.clockNow, dirty: true, creditMs: 0 });
+      if (prev) prev.dirty = true;
+    }
+    this.awardEscape(actor.id);
     return { ok: true };
   }
 
@@ -1196,4 +1653,8 @@ export class HouseLogic {
       }),
     };
   }
+}
+
+function isGunBulletPair(a: WorldItem, b: WorldItem): boolean {
+  return (a.kind === 'stun_gun' && b.kind === 'bullet') || (a.kind === 'bullet' && b.kind === 'stun_gun');
 }

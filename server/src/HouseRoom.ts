@@ -8,6 +8,8 @@
  *                     | pace {mode:'sneak'|'sprint'}
  *                     | itemPickup {id} | itemDrop {x, y, spotId}
  *                     | minigameStart {} | minigameWin {log} | minigameClose {} | minigameInput {index}
+ *                     | cutWire {} | battery {op:'insert'|'remove', slot?} | car {op:'place'|'remove', slot?}
+ *                     | walkOut {} | catch {id?} | throw {dx, dy} | shoot {dx, dy}
  *   server -> client: welcome {selfId} | lobby PublicLobby | rejected {action, error}
  *                     | rejected {action:'spot', id, open} (toggle refused: draw this open flag)
  *                     | kicked {} | poses {p: [id, x, y, d, m, f][], drop?: id[]} | spot {id, open, by}
@@ -16,10 +18,12 @@
  *                     | round {minigame, gameSeed, items} | items {items} (per-client, never every spot's contents)
  *                     | minigameStartOk {minigame, gameSeed, puzzle} | minigameReveal {index, face}
  *                     | codeReveal {code} (winner only)
- *                     | phase {phase, endsAt, serverNow, roles, result?, entries?}
+ *                     | phase {phase, endsAt, serverNow, roles, result?, winnerId?, winnerName?, puzzle?, entries?}
  *                     | noise {id, x, y, level} drawer ripple, or {x, y, floor, kind} footstep
  *                       (Phantom phones only; footsteps carry no player id)
  *                     | held {x, y, f} (this phone may not walk in this phase; stand here)
+ *                     | catchReady {on} (Phantom phones: an uncaught player is inside Catch range)
+ *                     | caught {id} | shot {hit, x, y, f, until?} (the shooter and the stunned Phantom)
  *                     | pace {mode, until, sneakReadyAt, sprintReadyAt, serverNow}
  *
  * Drops: a client that disconnects without leaving keeps its seat for RECONNECT_SECONDS
@@ -59,6 +63,8 @@ export class HouseRoom extends Room {
   private pendingPos = new Map<string, unknown>();
   /** Last minimap bearing list sent to each player id. */
   private lastMap = new Map<string, string>();
+  /** Last Catch hint sent to each Phantom player id. */
+  private lastCatch = new Map<string, boolean>();
 
   onCreate(): void {
     const code = newRoomCode();
@@ -182,6 +188,50 @@ export class HouseRoom extends Room {
         this.pushPhase();
       } else client.send('rejected', { action: 'unlockBedroom', error: r.error });
     });
+    const puzzleAction = (type: string, run: (client: Client, msg: unknown) => { ok: boolean; error?: string }) => {
+      this.onMessage(type, (client, msg) => {
+        if (!this.allow(client, 'act')) return;
+        const r = run(client, msg);
+        if (r.ok) {
+          this.sendItemsToAll();
+          this.pushPhase();
+        } else client.send('rejected', { action: type, error: r.error });
+      });
+    };
+    puzzleAction('cutWire', (c) => this.logic.cutWire(c.sessionId));
+    puzzleAction('battery', (c, m) => this.logic.battery(c.sessionId, m));
+    puzzleAction('car', (c, m) => this.logic.car(c.sessionId, m));
+    puzzleAction('walkOut', (c) => this.logic.walkOut(c.sessionId));
+    this.onMessage('catch', (client, msg) => {
+      if (!this.allow(client, 'act')) return;
+      const r = this.logic.catchPlayer(client.sessionId, msg, Date.now());
+      if (!r.ok) { client.send('rejected', { action: 'catch', error: r.error }); return; }
+      this.broadcast('caught', { id: r.caught });
+      this.sendItemsToAll();
+      this.pushPhase();
+      this.sendInterest();
+    });
+    this.onMessage('throw', (client, msg) => {
+      if (!this.allow(client, 'act')) return;
+      const r = this.logic.throwItem(client.sessionId, msg, Date.now());
+      if (!r.ok) { client.send('rejected', { action: 'throw', error: r.error }); return; }
+      this.sendFootsteps();
+      this.sendItemsToAll();
+    });
+    this.onMessage('shoot', (client, msg) => {
+      if (!this.allow(client, 'act')) return;
+      const r = this.logic.shoot(client.sessionId, msg, Date.now());
+      if (!r.ok) { client.send('rejected', { action: 'shoot', error: r.error }); return; }
+      const body = { hit: !!r.hit, x: r.x, y: r.y, f: r.f, until: r.until };
+      client.send('shot', body);
+      if (r.hit) {
+        const sid = this.logic.sessionOf(r.hit);
+        const target = sid ? this.clients.getById(sid) : undefined;
+        target?.send('shot', body);
+      }
+      this.sendItemsToAll();
+      this.pushPhase();
+    });
     this.onMessage('minigameStart', (client) => {
       if (!this.allow(client, 'act')) return;
       const r = this.logic.startMinigame(client.sessionId);
@@ -213,6 +263,7 @@ export class HouseRoom extends Room {
       this.flushPendingPoses();
       const dirty = this.logic.takeDirtyPoses();
       this.sendInterest();
+      this.sendCatchHints();
       // A player who just moved may have gained line of sight on an open spot.
       if (dirty.length) this.sendItemsToAll();
     }, 1000 / TICK_HZ);
@@ -249,6 +300,19 @@ export class HouseRoom extends Room {
         this.lastMap.set(id, sig);
         c.send('map', { b });
       }
+    }
+  }
+
+  /** Catch shows on a Phantom phone only while the server has a target in range. */
+  private sendCatchHints(): void {
+    const now = Date.now();
+    for (const c of this.clients) {
+      const id = this.logic.playerId(c.sessionId);
+      if (!id || this.logic.roleOf(id) !== 'phantom') continue;
+      const on = !!this.logic.catchTargetFor(id, now);
+      if (this.lastCatch.get(id) === on) continue;
+      this.lastCatch.set(id, on);
+      c.send('catchReady', { on });
     }
   }
 
@@ -391,6 +455,7 @@ export class HouseRoom extends Room {
       if (pid && see) client.send('items', { items: this.logic.itemListFor(pid) });
       this.sendPublicCode(client);
       if (pid) {
+        this.lastCatch.delete(pid);
         const p = this.logic.posesFor(pid);
         this.logic.noteDelivered(pid, p);
         if (p.length) client.send('poses', { p });

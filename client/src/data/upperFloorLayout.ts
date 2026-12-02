@@ -19,7 +19,7 @@ export const FLOOR2_RECT = { x: 180, y: -640, width: 805, height: 580 };
 /** Approved upstairs layout is in. Kept so older call sites can still ask. */
 export const UPPER_FLOOR_LAYOUT_PENDING = false;
 
-/** Stage 4 puzzle stations (data only; no puzzle logic yet). Floor 1 = upstairs. */
+/** Stage 4 puzzle stations. The rules live in logic/escapePuzzle.ts. Floor 1 = upstairs. */
 export interface PuzzleStation {
   id: 'car_table' | 'main_door_wire' | 'battery_station';
   name: string;

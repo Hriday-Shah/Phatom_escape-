@@ -55,7 +55,8 @@ export function toyCarArtKey(colour: ToyCarColour): string {
   return `item_toy_car_${colour}`;
 }
 
-export function artKeyFor(kind: ItemKind, variant?: string): string {
+export function artKeyFor(kind: ItemKind, variant?: string, loaded?: boolean): string {
+  if (kind === 'stun_gun' && loaded) return 'item_stun_gun_loaded';
   if (kind === 'toy_car' && variant && (TOY_CAR_COLOURS as readonly string[]).includes(variant)) {
     return toyCarArtKey(variant as ToyCarColour);
   }
@@ -100,6 +101,8 @@ export interface WorldItem {
   f: number;
   /** Player id holding it, or null. */
   heldBy: string | null;
+  /** Stage 6: a stun gun with the bullet in it. */
+  loaded?: boolean;
 }
 
 export type PublicItem = WorldItem;

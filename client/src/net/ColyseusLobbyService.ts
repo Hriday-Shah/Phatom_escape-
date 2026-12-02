@@ -69,6 +69,22 @@ export interface GameLink {
   sendSkipHiding(): void;
   sendSetPaperCode(code: string[]): void;
   sendUnlockBedroom(): void;
+  sendCutWire(): void;
+  sendBattery(op: 'insert' | 'remove', slot: number): void;
+  sendCar(op: 'place' | 'remove', slot: number): void;
+  sendWalkOut(): void;
+  /** Stage 5: Phantom Catch (server picks the target in range). */
+  sendCatch(): void;
+  /** Stage 5: throw the held item along (dx, dy). */
+  sendThrow(dx: number, dy: number): void;
+  /** Stage 6: fire the loaded stun gun along (dx, dy). */
+  sendShoot(dx: number, dy: number): void;
+  /** Phantom phone: Catch has a target in range (server-checked). */
+  onCatchReady(cb: (on: boolean) => void): () => void;
+  /** A shot this phone fired, or one that stunned this Phantom. */
+  onShot(cb: (s: ShotPayload) => void): () => void;
+  /** A player was caught (everyone hears this). */
+  onCaught(cb: (id: string) => void): () => void;
   sendMinigameStart(): void;
   sendMinigameWin(log: LogEvent[]): void;
   sendMinigameClose(): void;
@@ -92,6 +108,8 @@ export interface GameLink {
   /** Accepted sneak or sprint (times are server epoch ms). */
   onPace(cb: (v: PaceView) => void): () => void;
 }
+
+export interface ShotPayload { hit: boolean; x: number; y: number; f: number; until?: number }
 
 type Listener<T extends unknown[]> = (...a: T) => void;
 class Emitter<T extends unknown[]> {
@@ -162,6 +180,9 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   private phaseEv = new Emitter<[PhasePayload, number]>();
   private noiseEv = new Emitter<[HeardNoise]>();
   private heldEv = new Emitter<[{ x: number; y: number; f: number }]>();
+  private catchEv = new Emitter<[boolean]>();
+  private shotEv = new Emitter<[ShotPayload]>();
+  private caughtEv = new Emitter<[string]>();
   private hideRejectedEv = new Emitter<[string]>();
   private paceEv = new Emitter<[PaceView]>();
   private phaseState: { view: PhasePayload; at: number } | null = null;
@@ -246,6 +267,11 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
       }
       if (typeof (m as NoisePayload).id === 'string' && typeof (m as NoisePayload).level === 'string') this.noiseEv.emit(m);
     });
+    room.onMessage('catchReady', (m: { on?: unknown }) => this.catchEv.emit(m?.on === true));
+    room.onMessage('shot', (m: ShotPayload) => {
+      if (m && Number.isFinite(m.x) && Number.isFinite(m.y)) this.shotEv.emit(m);
+    });
+    room.onMessage('caught', (m: { id?: unknown }) => { if (typeof m?.id === 'string') this.caughtEv.emit(m.id); });
     room.onMessage('held', (m: { x: number; y: number; f: number }) => {
       if (m && Number.isFinite(m.x) && Number.isFinite(m.y)) this.heldEv.emit(m);
     });
@@ -441,7 +467,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     this.left = true;
     saveSeat(null);
     // Nothing more reaches the (torn-down) lobby / game after a deliberate leave.
-    for (const e of [this.changes, this.poses, this.mapEv, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv, this.paceEv]) e.clear();
+    for (const e of [this.changes, this.poses, this.mapEv, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv, this.paceEv, this.catchEv, this.shotEv, this.caughtEv]) e.clear();
     if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
     if (this.room.connection.isOpen) void this.room.leave(true); // else already gone (ended / dropped)
   }
@@ -500,6 +526,16 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   sendSkipHiding(): void { if (!this.left) this.room.send('skipHiding', {}); }
   sendSetPaperCode(code: string[]): void { if (!this.left) this.room.send('setPaperCode', { code }); }
   sendUnlockBedroom(): void { if (!this.left) this.room.send('unlockBedroom', {}); }
+  sendCutWire(): void { this.send('cutWire', {}); }
+  sendBattery(op: 'insert' | 'remove', slot: number): void { this.send('battery', { op, slot }); }
+  sendCar(op: 'place' | 'remove', slot: number): void { this.send('car', { op, slot }); }
+  sendWalkOut(): void { this.send('walkOut', {}); }
+  sendCatch(): void { this.send('catch', {}); }
+  sendThrow(dx: number, dy: number): void { this.send('throw', { dx, dy }); }
+  sendShoot(dx: number, dy: number): void { this.send('shoot', { dx, dy }); }
+  onCatchReady(cb: (on: boolean) => void): () => void { return this.catchEv.on(cb); }
+  onShot(cb: (s: ShotPayload) => void): () => void { return this.shotEv.on(cb); }
+  onCaught(cb: (id: string) => void): () => void { return this.caughtEv.on(cb); }
   sendItemDrop(x: number, y: number, spotId?: string | null): void { if (!this.left) this.room.send('itemDrop', { x, y, spotId: spotId ?? null }); }
   sendMinigameStart(): void { if (!this.left) this.room.send('minigameStart', {}); }
   sendMinigameWin(log: LogEvent[]): void { if (!this.left) this.room.send('minigameWin', { log }); }

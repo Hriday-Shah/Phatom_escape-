@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { gameDpr } from '../config/display';
 import { ButtonId, ShellLayout, snapToDevice } from '../ui/shellLayout';
+import { THROW_DRAG_MIN } from '../logic/combat';
 
 const ICONS: Record<Exclude<ButtonId, 'sprint'>, string> = {
   interact: 'icon_interact', drop: 'icon_drop', sneak: 'icon_sneak', shoot: 'icon_shoot',
@@ -51,14 +52,50 @@ export class UIControls {
     const entry = { face, icon, zone, enabled };
     this.buttons.set(id, entry);
     zone.setInteractive();
-    zone.on('pointerdown', () => {
+    zone.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
       if (!entry.enabled) return;
       this.setPressed(id, true);
+      // Drop and Shoot aim: press, drag to aim, release (Stage 5 throw / Stage 6 shot).
+      // A release without a real drag is a plain Drop / a shot along the facing.
+      if (id === 'drop' || id === 'shoot') { this.beginAim(id, ptr); return; }
       s.events.emit(id);
     });
-    const release = () => this.setPressed(id, false);
+    const release = () => { if (this.aim?.id !== id) this.setPressed(id, false); };
     zone.on('pointerup', release);
     zone.on('pointerout', release);
+  }
+
+  private aim: { id: 'drop' | 'shoot'; pointerId: number; x: number; y: number; stop: () => void } | null = null;
+
+  private beginAim(id: 'drop' | 'shoot', ptr: Phaser.Input.Pointer): void {
+    this.aim?.stop();
+    const s = this.scene;
+    const start = { x: ptr.x, y: ptr.y };
+    const vec = (p: Phaser.Input.Pointer) => ({ dx: p.x - start.x, dy: p.y - start.y });
+    const move = (p: Phaser.Input.Pointer) => {
+      if (!this.aim || p.id !== this.aim.pointerId) return;
+      const v = vec(p);
+      s.events.emit('aim', { id, ...v, dragged: Math.hypot(v.dx, v.dy) >= THROW_DRAG_MIN });
+    };
+    const up = (p: Phaser.Input.Pointer) => {
+      if (!this.aim || p.id !== this.aim.pointerId) return;
+      const v = vec(p);
+      const dragged = Math.hypot(v.dx, v.dy) >= THROW_DRAG_MIN;
+      this.aim.stop();
+      this.setPressed(id, false);
+      s.events.emit('aim-release', { id, ...v, dragged });
+    };
+    const stop = () => {
+      s.input.off('pointermove', move);
+      s.input.off('pointerup', up);
+      s.input.off('pointerupoutside', up);
+      this.aim = null;
+    };
+    s.input.on('pointermove', move);
+    s.input.on('pointerup', up);
+    s.input.on('pointerupoutside', up);
+    this.aim = { id, pointerId: ptr.id, x: start.x, y: start.y, stop };
+    s.events.emit('aim', { id, dx: 0, dy: 0, dragged: false });
   }
 
   private setPressed(id: ButtonId, pressed: boolean): void {
@@ -147,6 +184,33 @@ export class UIControls {
     }
   }
 
+  private slotBadge: Phaser.GameObjects.Text | null = null;
+
+  /** Small text over the item slot (stun gun reload seconds), or null to clear. */
+  public setSlotBadge(text: string | null): void {
+    if (!text) { this.slotBadge?.setVisible(false); return; }
+    const size = this.itemSlotSize();
+    if (!this.slotBadge) {
+      this.slotBadge = this.scene.add.text(0, 0, '', {
+        fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#f4f1ea', fontStyle: 'bold',
+        backgroundColor: '#1b2a33',
+      }).setOrigin(1, 1).setDepth(1003);
+      this.itemSlot.add(this.slotBadge);
+    }
+    this.slotBadge.setResolution(gameDpr(this.scene)).setPosition(size - 2, size - 2).setText(text).setVisible(true);
+    this.itemSlot.bringToTop(this.slotBadge);
+  }
+
+  /** Swap the slot frame (e.g. the loaded-gun frame). Falls back to the plain slot. */
+  public setSlotFrame(key: string): void {
+    const first = this.itemSlot.list[0];
+    if (!(first instanceof Phaser.GameObjects.Image)) return;
+    const want = this.scene.textures.exists(key) ? key : 'ui_item_slot';
+    if (first.texture.key === want) return;
+    const w = first.displayWidth, h = first.displayHeight;
+    first.setTexture(want).setDisplaySize(w, h);
+  }
+
   private itemSlotSize(): number {
     const L = this.layout;
     if (!L) return 60;
@@ -175,6 +239,7 @@ export class UIControls {
   }
 
   public destroy(): void {
+    this.aim?.stop();
     this.buttons.forEach((b) => { b.face.destroy(); b.icon.destroy(); b.zone.destroy(); });
     this.buttons.clear();
     this.heldIcon = null;

@@ -35,6 +35,8 @@ export class Player {
   private role: RoundRole = 'player';
   private hoodieTint: number = DEFAULT_HOODIE_TINT;
   private passBedroom = false;
+  /** Main door collider is omitted once the escape puzzle has opened it. */
+  private passMain = false;
   /** Online: move with the shared slide instead of a private Arcade body. */
   private sharedSlide = false;
   /** Leftover milliseconds so every phone steps the slide at 60 Hz, whatever the refresh. */
@@ -180,13 +182,13 @@ export class Player {
   private stepSlide(dirX: number, dirY: number, delta: number): void {
     const step = 1000 / 60;
     this.slideDebt = Math.min(100, this.slideDebt + Math.max(0, delta));
-    const blockers = this.slideBlockers ??= movementBlockersForFloor(this.floorLevel, false, this.passBedroom);
+    const blockers = this.slideBlockers ??= movementBlockersForFloor(this.floorLevel, false, this.passBedroom, this.passMain);
     let x = this.x;
     let y = this.y;
     let guard = 0;
     while (this.slideDebt >= step && guard++ < 8) {
       this.slideDebt -= step;
-      const next = integrateSlide({ x, y }, dirX, dirY, step, blockers, this.speed, PLAYER_BODY_RADIUS, wallDoorBlockers(false, this.floorLevel, this.passBedroom));
+      const next = integrateSlide({ x, y }, dirX, dirY, step, blockers, this.speed, PLAYER_BODY_RADIUS, wallDoorBlockers(false, this.floorLevel, this.passBedroom, this.passMain));
       x = next.x;
       y = next.y;
     }
@@ -274,6 +276,12 @@ export class Player {
 
   public getPassBedroom(): boolean { return this.passBedroom; }
 
+  public setPassMain(on: boolean): void {
+    if (this.passMain === on) return;
+    this.passMain = on;
+    this.bumpBlockers();
+  }
+
   public update(delta = 1000 / 60): void {
     this.footBeforePhysics = { x: this.x, y: this.y, f: this.floorLevel };
     const phantomArt = this.role === 'phantom' && this.scene.textures.exists('phantom');
@@ -287,7 +295,7 @@ export class Player {
         this.stepSlide(normalized.x, normalized.y, delta);
       } else {
         this.physics.setVelocity(normalized.x * this.speed, normalized.y * this.speed);
-        this.slideBlockers = movementBlockersForFloor(this.floorLevel, false, this.passBedroom);
+        this.slideBlockers = movementBlockersForFloor(this.floorLevel, false, this.passBedroom, this.passMain);
       }
       
       // Determine direction (prioritize horizontal)

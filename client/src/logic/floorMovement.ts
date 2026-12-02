@@ -24,9 +24,9 @@ export type FloorPose = { x: number; y: number; f: FloorId };
 /** Ground: step into this pad to ride up. Upper: step into this pad to ride down. */
 export { STAIR_PAD_GROUND, STAIR_PAD_UPPER };
 
-export function movementBlockersForFloor(floor: FloorId, debugUnlock = false, passBedroom = false): Rect[] {
+export function movementBlockersForFloor(floor: FloorId, debugUnlock = false, passBedroom = false, passMain = false): Rect[] {
   const layout = floor === FLOOR_UPPER ? upperFloorLayout : houseLayout;
-  const c = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, layout, passBedroom);
+  const c = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, layout, passBedroom, passMain);
   return [...c.walls, ...c.furniture, ...c.spots, ...c.doors];
 }
 
@@ -40,9 +40,9 @@ export function losBlockersForFloor(floor: FloorId, debugUnlock = false): Rect[]
 }
 
 /** Walls + doors that still block this body (bedroom door omitted when the Phantom may pass). */
-export function wallDoorBlockersForFloor(floor: FloorId, debugUnlock = false, passBedroom = false): Rect[] {
+export function wallDoorBlockersForFloor(floor: FloorId, debugUnlock = false, passBedroom = false, passMain = false): Rect[] {
   const layout = floor === FLOOR_UPPER ? upperFloorLayout : houseLayout;
-  const c = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, layout, passBedroom);
+  const c = getStaticColliders(debugUnlock, EXTERIOR_WALL_BODY_EXTRA, layout, passBedroom, passMain);
   return [...c.walls, ...c.doors];
 }
 

@@ -125,6 +125,15 @@ export class ItemDirector {
     return !!id && String(id).startsWith('tv_unit');
   }
 
+  /** Stage 6: holding the empty gun with the bullet in reach, or the bullet with the gun. */
+  loadableInReach(): WorldItem | undefined {
+    const held = this.round?.heldBy(this.selfId);
+    if (!held || (held.kind !== 'stun_gun' && held.kind !== 'bullet') || held.loaded) return;
+    const want = held.kind === 'stun_gun' ? 'bullet' : 'stun_gun';
+    const pose = this.playerPose();
+    return this.round!.items.find((i) => i.kind === want && !i.heldBy && !i.spotId && !i.loaded && itemReachableFrom(pose, i, NEAR_ITEM));
+  }
+
   floorItemInReach(): WorldItem | undefined {
     if (!this.round) return;
     const pose = this.playerPose();
@@ -147,6 +156,8 @@ export class ItemDirector {
 
       return use;
     }
+    const loadable = this.loadableInReach();
+    if (loadable) return touch ? 'Load stun gun' : '[E] Load stun gun';
     if (!this.round?.heldBy(this.selfId) && this.floorItemInReach()) {
       const it = this.floorItemInReach()!;
       const label = itemLabel(it);
@@ -190,6 +201,8 @@ export class ItemDirector {
   /** Pick up a floor item from any side within reach (R14-2). */
   tryPickupFloor(): boolean {
     if (!this.round) return false;
+    const load = this.loadableInReach();
+    if (load && this.net) { this.net.sendItemPickup(load.id); return true; }
     const item = this.floorItemInReach();
     if (!item) return false;
     const pose = this.playerPose();
@@ -306,7 +319,7 @@ export class ItemDirector {
   private syncHeld(): void {
     const held = this.round?.heldBy(this.selfId);
     const ui = this.host.getUIScene();
-    ui?.setHeldItem?.(held ? artKeyFor(held.kind, held.variant) : null);
+    ui?.setHeldItem?.(held ? artKeyFor(held.kind, held.variant, held.loaded) : null);
   }
 
   syncSprites(): void {
@@ -330,7 +343,7 @@ export class ItemDirector {
       if (!visible) { this.sprites.get(item.id)?.setVisible(false); continue; }
       seen.add(item.id);
       let spr = this.sprites.get(item.id);
-      const key = artKeyFor(item.kind, item.variant);
+      const key = artKeyFor(item.kind, item.variant, item.loaded);
       if (!spr) {
         const tex = this.host.textures.exists(key) ? key : 'item_game_controller';
         spr = this.host.add.image(item.x, item.y, tex).setScale(2).setDepth(4);

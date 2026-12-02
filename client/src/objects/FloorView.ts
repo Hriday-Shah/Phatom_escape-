@@ -31,6 +31,7 @@ export class FloorView {
   readonly stairsLayer: Phaser.GameObjects.Container;
   private floor: FloorId = FLOOR_GROUND;
   private livingStairs: Phaser.GameObjects.GameObject[] = [];
+  private wireImage: Phaser.GameObjects.Image | null = null;
 
   constructor(private scene: Phaser.Scene) {
     this.ground = scene.add.container(0, 0).setDepth(-3);
@@ -91,6 +92,13 @@ export class FloorView {
     this.livingStairs = [g, label];
   }
 
+  /** Swap the wire-box placeholder once the lead is cut. The cut stays cut. */
+  setWireCut(cut: boolean): void {
+    if (!this.wireImage) return;
+    const key = cut ? 'ph_wire_cut' : 'ph_wire';
+    if (this.scene.textures.exists(key)) this.wireImage.setTexture(key);
+  }
+
   cameraBounds(floor: FloorId = this.floor): { x: number; y: number; width: number; height: number } {
     return floorBounds(floor);
   }
@@ -134,7 +142,8 @@ export class FloorView {
     // Stage 4 placeholder: the main door's wire box on the Living room 2 west wall.
     const wire = PUZZLE_STATIONS.find((s) => s.id === 'main_door_wire');
     if (wire && sc.textures.exists('ph_wire')) {
-      parts.push(sc.add.image(wire.x - 7, wire.y, 'ph_wire').setOrigin(0.5).setScale(2).setDepth(0.5));
+      this.wireImage = sc.add.image(wire.x - 7, wire.y, 'ph_wire').setOrigin(0.5).setScale(2).setDepth(0.5);
+      parts.push(this.wireImage);
     }
     this.upper.add(parts);
   }

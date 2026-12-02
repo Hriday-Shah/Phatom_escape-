@@ -78,23 +78,24 @@ export interface StaticColliders {
 }
 
 export function isDoorLocked(
-  doorId: string, locked: boolean, debugUnlock: boolean, passBedroom = false,
+  doorId: string, locked: boolean, debugUnlock: boolean, passBedroom = false, passMain = false,
 ): boolean {
   if (!locked) return false;
   if (doorId === 'bedroom_door' && (debugUnlock || passBedroom)) return false;
+  if (doorId === 'main_door' && passMain) return false;
   return true;
 }
 
 export function getStaticColliders(
   debugUnlock = false, exteriorExtra = EXTERIOR_WALL_BODY_EXTRA, layout: HouseLayout = houseLayout,
-  passBedroom = false,
+  passBedroom = false, passMain = false,
 ): StaticColliders {
   return {
     walls: layout.walls.flatMap((w) => wallBodyRects(w, exteriorExtra, layout)),
     furniture: layout.furniture.filter((f) => f.blocking).map(({ x, y, width, height }) => ({ x, y, width, height })),
     spots: layout.hidingSpots.map(({ x, y, width, height }) => ({ x, y, width, height })),
     doors: layout.doors
-      .filter((d) => isDoorLocked(d.id, d.locked, debugUnlock, passBedroom))
+      .filter((d) => isDoorLocked(d.id, d.locked, debugUnlock, passBedroom, passMain))
       .flatMap((d) => wallBodyRects(d, exteriorExtra, layout)),
   };
 }

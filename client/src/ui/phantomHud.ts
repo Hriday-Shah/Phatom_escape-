@@ -48,6 +48,20 @@ export function hidePhantomReveal(): void {
   if (root) root.hidden = true;
 }
 
+/** Full-screen result when someone walks out. The time-up line is a different screen. */
+export function showEscapeResult(text: string): void {
+  const root = el('pe-escape');
+  const title = el('pe-escape-title');
+  if (!root || !title) return;
+  title.textContent = text;
+  root.hidden = false;
+}
+
+export function hideEscapeResult(): void {
+  const root = el('pe-escape');
+  if (root) root.hidden = true;
+}
+
 let menuPickId: string | null = null;
 let confirmedSlot: HideMenuSlot | null = null;
 let bound = false;

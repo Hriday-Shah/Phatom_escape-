@@ -28,9 +28,9 @@ export type Point = { x: number; y: number };
  * wall bodies, blocking furniture, every hiding spot (those are solid too), and locked doors.
  */
 export function movementBlockers(
-  debugUnlock = false, floor: FloorId | number = FLOOR_GROUND, passBedroom = false,
+  debugUnlock = false, floor: FloorId | number = FLOOR_GROUND, passBedroom = false, passMain = false,
 ): Rect[] {
-  return movementBlockersForFloor(normaliseFloor(floor), debugUnlock, passBedroom);
+  return movementBlockersForFloor(normaliseFloor(floor), debugUnlock, passBedroom, passMain);
 }
 
 /** Bodies that block sight (walls + locked doors; furniture never does). */
@@ -40,9 +40,9 @@ export function losBlockers(debugUnlock = false, floor: FloorId | number = FLOOR
 
 /** Walls and doors that still block this body — used so furniture corners are not treated as doorways. */
 export function wallDoorBlockers(
-  debugUnlock = false, floor: FloorId | number = FLOOR_GROUND, passBedroom = false,
+  debugUnlock = false, floor: FloorId | number = FLOOR_GROUND, passBedroom = false, passMain = false,
 ): Rect[] {
-  return wallDoorBlockersForFloor(normaliseFloor(floor), debugUnlock, passBedroom);
+  return wallDoorBlockersForFloor(normaliseFloor(floor), debugUnlock, passBedroom, passMain);
 }
 
 /** Axis-aligned rect inflated by a circle radius (conservative at corners). */
