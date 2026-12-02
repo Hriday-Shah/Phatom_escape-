@@ -6,7 +6,7 @@
  * joystick and the buttons in every layout).
  */
 import './quit.css';
-import { hidingToolsBox, quitButtonBox, ShellLayout } from './shellLayout';
+import { flashlightBox, hidingToolsBox, hidingToolsLayout, quitButtonBox, ShellLayout } from './shellLayout';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
@@ -16,8 +16,8 @@ export function placeQuitButton(layout: ShellLayout): void {
   if (!b) return;
   const q = quitButtonBox(layout);
   Object.assign(b.style, { left: `${q.x}px`, top: `${q.y}px`, width: `${q.w}px`, height: `${q.h}px` });
-  // Flashlight stays to the right of Quit. The Phantom's hiding tools (Choose item,
-  // Code, End hiding, Skip hiding) sit in a panel next to the game controls.
+  // Flashlight and the Phantom's hiding tools sit in the shell chrome, next to the
+  // joystick / action buttons, never on the playfield.
   const gap = Math.max(6, layout.s * 2);
   const root = document.documentElement.style;
   root.setProperty('--pe-hud-left', `${q.x + q.w + gap}px`);
@@ -37,6 +37,14 @@ export function placeQuitButton(layout: ShellLayout): void {
     const tbox = hidingToolsBox(layout);
     Object.assign(tools.style, {
       left: `${tbox.x}px`, top: `${tbox.y}px`, width: `${tbox.w}px`, height: `${tbox.h}px`,
+    });
+    tools.dataset.layout = hidingToolsLayout(tbox);
+  }
+  const light = document.getElementById('pe-flashlight');
+  if (light) {
+    const lb = flashlightBox(layout);
+    Object.assign(light.style, {
+      left: `${lb.x}px`, top: `${lb.y}px`, width: `${lb.w}px`, height: `${lb.h}px`,
     });
   }
 }

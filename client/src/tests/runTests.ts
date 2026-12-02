@@ -24,6 +24,7 @@ import { runInterestTest } from './interestTest';
 import { runPaceTest } from './paceTest';
 import { runFootstepTest } from './footstepTest';
 import { runEscapePuzzleTest } from './escapePuzzleTest';
+import { runEndScreenTest } from './endScreenTest';
 import { runCombatTest } from './combatTest';
 import { runPickupTest } from './pickupTest';
 
@@ -52,6 +53,7 @@ try {
   runPaceTest();
   runFootstepTest();
   runEscapePuzzleTest();
+  runEndScreenTest();
   runCombatTest();
   runPickupTest();
   console.log('\n✅ All tests passed!');

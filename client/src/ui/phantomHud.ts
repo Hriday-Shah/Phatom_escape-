@@ -63,12 +63,34 @@ export function hidePhantomReveal(): void {
   if (root) root.hidden = true;
 }
 
-/** Full-screen result when someone walks out. The time-up line is a different screen. */
-export function showEscapeResult(text: string): void {
+export type EndScreenHandlers = { onAgain: () => void; onHome: () => void };
+
+let endHandlers: EndScreenHandlers | null = null;
+let endBound = false;
+
+/** Play again leaves the ended room and opens a new host lobby; Home returns to the homepage. */
+export function configureEndScreen(handlers: EndScreenHandlers): void {
+  endHandlers = handlers;
+  if (endBound) return;
+  endBound = true;
+  el('pe-escape-again')?.addEventListener('click', (e) => { e.stopPropagation(); endHandlers?.onAgain(); });
+  el('pe-escape-home')?.addEventListener('click', (e) => { e.stopPropagation(); endHandlers?.onHome(); });
   const root = el('pe-escape');
-  const title = el('pe-escape-title');
-  if (!root || !title) return;
-  title.textContent = text;
+  if (root) {
+    for (const ev of ['pointerdown', 'touchstart', 'mousedown']) {
+      root.addEventListener(ev, (e) => e.stopPropagation());
+    }
+  }
+}
+
+/** Gothic end-of-round card for every client: caught-all, escape, and time-out. */
+export function showEscapeResult(title: string, summary = ''): void {
+  const root = el('pe-escape');
+  const titleEl = el('pe-escape-title');
+  const sum = el('pe-escape-summary');
+  if (!root || !titleEl) return;
+  titleEl.textContent = title;
+  if (sum) sum.textContent = summary;
   root.hidden = false;
 }
 

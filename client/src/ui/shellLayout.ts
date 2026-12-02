@@ -238,64 +238,89 @@ export function minimapBox(l: ShellLayout): Box {
 }
 
 const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-const inside = (a: Box, b: Box) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+
+/** Axis-aligned bounds of the action-button cluster. */
+export function buttonClusterBox(l: ShellLayout): Box {
+  const socks = Object.values(l.buttons).map((b) => b.socket);
+  const x = Math.min(...socks.map((s) => s.x));
+  const y = Math.min(...socks.map((s) => s.y));
+  return {
+    x, y,
+    w: Math.max(...socks.map((s) => s.x + s.w)) - x,
+    h: Math.max(...socks.map((s) => s.y + s.h)) - y,
+  };
+}
+
+function gridSize(l: ShellLayout, cols: number, rows: number, pad: number, gap: number): { w: number; h: number } {
+  return {
+    w: snapToDevice(pad * 2 + TOUCH_MIN * cols + gap * Math.max(0, cols - 1), l.dpr),
+    h: snapToDevice(pad * 2 + TOUCH_MIN * rows + gap * Math.max(0, rows - 1), l.dpr),
+  };
+}
+
+/** True when `box` sits in the shell chrome: off the playfield, clear of the joystick and sockets. */
+function inChrome(box: Box, l: ShellLayout, avoid: readonly Box[] = []): boolean {
+  const scr = l.screen;
+  const onField = box.x + 0.5 < scr.x + scr.w && scr.x + 0.5 < box.x + box.w
+    && box.y + 0.5 < scr.y + scr.h && scr.y + 0.5 < box.y + box.h;
+  if (onField) return false;
+  if (box.x < -0.5 || box.y < -0.5 || box.x + box.w > l.body.w + 0.5 || box.y + box.h > l.body.h + 0.5) return false;
+  if (!clearOfJoystick(box, l) || overlap(box, l.well)) return false;
+  for (const b of Object.values(l.buttons)) if (overlap(box, b.socket)) return false;
+  for (const e of avoid) if (e.w > 0 && overlap(box, e)) return false;
+  return true;
+}
+
+function placeChromeGrid(l: ShellLayout, cols: number, rows: number, avoid: readonly Box[] = []): Box {
+  const dpr = l.dpr;
+  const gap = snapToDevice(Math.max(4, l.s), dpr);
+  const cluster = buttonClusterBox(l);
+  const pads = [snapToDevice(Math.max(4, l.s), dpr), 0];
+  const candidates: Box[] = [];
+  const add = (x: number, y: number, w: number, h: number) => {
+    candidates.push({ x: snapToDevice(x, dpr), y: snapToDevice(y, dpr), w, h });
+  };
+  for (const pad of pads) {
+    const { w, h } = gridSize(l, cols, rows, pad, gap);
+    if (l.portrait) {
+      const bandY = l.screen.y + l.screen.h;
+      const bandH = cluster.y - bandY;
+      if (bandH + 1e-6 >= h) {
+        const y = bandY + Math.max(0, (bandH - h) / 2);
+        add(cluster.x + cluster.w - w, y, w, h);
+        add(cluster.x - gap - w, y, w, h);
+        add(l.well.x, y, w, h);
+      }
+    } else {
+      const wingX = l.screen.x + l.screen.w + gap;
+      add(cluster.x + cluster.w - w, cluster.y - gap - h, w, h);
+      add(Math.max(wingX, cluster.x), cluster.y - gap - h, w, h);
+      add(cluster.x + cluster.w - w, cluster.y + cluster.h + gap, w, h);
+      add(Math.max(wingX, cluster.x), cluster.y + cluster.h + gap, w, h);
+    }
+  }
+  const hit = candidates.find((b) => inChrome(b, l, avoid));
+  return hit ?? candidates[0] ?? { x: cluster.x, y: Math.max(0, cluster.y - TOUCH_MIN), w: TOUCH_MIN * cols, h: TOUCH_MIN * rows };
+}
 
 /**
  * Phantom hiding tools (Choose item, Code, End hiding, Skip hiding): a 2×2 panel
- * at the bottom-right of the game screen, next to the joystick / action cluster,
- * clear of the minimap, Quit, the item slot, and the joystick touch zone.
- * Buttons stay at least 48 CSS px.
+ * in the shell chrome next to the joystick / action cluster, never on the playfield.
+ * Short portrait chrome uses a single 4-button row. Buttons stay at least 48 CSS px.
  */
 export function hidingToolsBox(l: ShellLayout): Box {
-  const scr = l.screen;
-  const dpr = l.dpr;
-  const m = snapToDevice(Math.max(4, 2 * l.s), dpr);
-  const gap = snapToDevice(Math.max(4, l.s), dpr);
-  const map = minimapBox(l);
-  const quit = quitButtonBox(l);
-  const pad = snapToDevice(Math.max(6, 2 * l.s), dpr);
-  const btnGap = snapToDevice(Math.max(4, l.s), dpr);
-  const slotSize = Math.min(60, Math.floor(scr.w * 0.2), Math.floor(scr.h * 0.2));
-  const slot = { x: scr.x + scr.w - 2 * l.s - slotSize, y: scr.y + 2 * l.s, w: slotSize, h: slotSize };
-  const inset = { x: scr.x + m, y: scr.y + m, w: scr.w - 2 * m, h: scr.h - 2 * m };
-  const rightLimit = snapToDevice(Math.min(inset.x + inset.w, slot.x - gap), dpr);
-  const bottomLimit = snapToDevice(inset.y + inset.h, dpr);
-  const minW = snapToDevice(pad * 2 + TOUCH_MIN * 2 + btnGap, dpr);
-  const minH = snapToDevice(pad * 2 + TOUCH_MIN * 2 + btnGap, dpr);
-  const preferredW = snapToDevice(Math.min(
-    pad * 2 + Math.max(TOUCH_MIN, Math.min(88, scr.w * 0.22)) * 2 + btnGap,
-    Math.max(minW, rightLimit - inset.x),
-  ), dpr);
+  const cluster = buttonClusterBox(l);
+  const bandH = cluster.y - (l.screen.y + l.screen.h);
+  if (l.portrait && bandH < TOUCH_MIN * 2 + 8) return placeChromeGrid(l, 4, 1);
+  return placeChromeGrid(l, 2, 2);
+}
 
-  const ok = (box: Box) => box.w + 1e-6 >= minW && box.h + 1e-6 >= minH
-    && inside(box, inset)
-    && !overlap(box, map) && !overlap(box, quit) && !overlap(box, slot)
-    && clearOfJoystick(box, l);
+/** 'row' when the box is a single wide strip (portrait chrome), else a 2×2 grid. */
+export function hidingToolsLayout(box: Box): 'row' | 'grid' {
+  return box.w > box.h * 1.5 ? 'row' : 'grid';
+}
 
-  const atBottomRight = (w: number, h: number): Box => {
-    let x = snapToDevice(rightLimit - w, dpr);
-    let y = snapToDevice(bottomLimit - h, dpr);
-    if (x < inset.x) x = inset.x;
-    if (y < inset.y) y = inset.y;
-    const box = { x, y, w, h };
-    if (!overlap(box, map) && !overlap(box, quit)) return box;
-    // Sit to the right of the minimap when the bottom-right corner hits it.
-    const afterMap = snapToDevice(map.x + map.w + gap, dpr);
-    if (afterMap + w <= rightLimit + 0.5 && !overlap({ x: afterMap, y, w, h }, quit)) {
-      return { x: afterMap, y, w, h };
-    }
-    // Otherwise lift the panel just above the minimap, still right-aligned.
-    y = snapToDevice(Math.min(y, map.y - gap - h), dpr);
-    if (y < inset.y) y = inset.y;
-    return { x, y, w, h };
-  };
-
-  let box = atBottomRight(preferredW, minH);
-  if (!ok(box)) box = atBottomRight(minW, minH);
-  const step = Math.max(l.s, 1 / dpr);
-  for (let i = 0; i < 16 && !ok(box); i++) {
-    const y = snapToDevice(box.y - step * 2, dpr);
-    box = { ...box, y: y < inset.y ? inset.y : y };
-  }
-  return box;
+/** Player flashlight toggle: one 48 CSS px control in the same chrome, off the playfield. */
+export function flashlightBox(l: ShellLayout): Box {
+  return placeChromeGrid(l, 1, 1);
 }

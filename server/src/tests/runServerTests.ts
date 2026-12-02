@@ -289,7 +289,8 @@ test('a table: the server keeps the slide the phone walked, including facing and
   const h = room(2);
   h.start('s0', 0);
   const table = houseLayout.furniture.find((f) => f.id === 'dining_table')!;
-  const spawn = { x: table.x + 30, y: table.y - PLAYER_BODY_RADIUS - 30 };
+  // Walk in between the north chairs, at the middle of the table's north edge.
+  const spawn = { x: table.x + table.width / 2, y: table.y - PLAYER_BODY_RADIUS - 30 };
   h.setPoseForTest('s0', { x: spawn.x, y: spawn.y, d: 0, m: 0, f: 0 }, 0);
 
   // Stick straight into the table: stop on the near edge, still walking, still facing down.
@@ -357,7 +358,7 @@ test('a wall slide keeps the free axis and a hiding spot stays solid', () => {
 test('a stall then one pose through the foyer is not stuck on the sideboard', () => {
   const h = room(1);
   h.start('s0', 0);
-  const start = { x: 700, y: 380 };
+  const start = { x: 730, y: 380 };
   stand(h, 's0', start.x, start.y, 0);
   assert.equal(pointBlocked(start.x, start.y, movementBlockers()), false, 'start is open floor');
   const goal = { x: 900, y: 265 };
