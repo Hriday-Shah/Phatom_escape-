@@ -4,6 +4,8 @@ import { SERVER_KEY, httpBase, normaliseServer, onlineInviteLink, serverFromUrl 
 import { GAP_MS, PoseBuffer } from '../net/interpolation';
 import { dirOf, poseIntent } from '../net/dirOf';
 import { reconcilePose } from '../net/reconcile';
+import { loadSeat, SEAT_KEY } from '../net/ColyseusLobbyService';
+import { RECONNECT_WINDOW_MS } from '../net/protocol';
 
 function memStore() {
   const m = new Map<string, string>();
@@ -97,5 +99,14 @@ export function runNetTest(): void {
   const farSpawn = reconcilePose([], { x: 100, y: 0 }, { x: 10, y: 0 });
   assert.equal(farSpawn.dx, 0);
 
-  console.log('  ✓ server URL, invite link, pose buffer, direction');
+  assert.ok(RECONNECT_WINDOW_MS >= 60_000, 'the client retries for the full 60s seat window');
+  const seatStore = memStore();
+  const seat = { server: 'wss://game.example', code: 'ABC234', token: 'tok-1' };
+  seatStore.setItem(SEAT_KEY, JSON.stringify(seat));
+  assert.deepEqual(loadSeat('wss://game.example', seatStore), seat, 'reload reads the token from sessionStorage');
+  assert.equal(loadSeat('wss://other.example', seatStore), null, 'a token from another server is ignored');
+  seatStore.setItem(SEAT_KEY, '{not json');
+  assert.equal(loadSeat('wss://game.example', seatStore), null);
+
+  console.log('  ✓ server URL, invite link, pose buffer, direction, reconnect seat');
 }
