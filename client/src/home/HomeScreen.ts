@@ -22,7 +22,7 @@ import { JOIN_FAILURE_TEXT, WAKING_TEXT } from '../net/protocol';
 import { OFFLINE_JOIN_TEXT, joinPrompt } from './joinPrompt';
 import { mountHauntBackdrop, type HauntHandle } from './hauntBackdrop';
 import { playCinematic } from '../fx/cinematics';
-import { bindAudioDirector, setAudioMode, sting, unlockAudio } from '../audio/director';
+import { bindAudioDirector, setAudioMode, unlockAudio } from '../audio/director';
 export { OFFLINE_JOIN_TEXT, joinPrompt };
 
 export interface StartInfo {
@@ -76,7 +76,6 @@ export class HomeScreen {
     const on = (el: EventTarget, ev: string, f: (e: any) => void) => el.addEventListener(ev, f, { signal: this.ac.signal });
     bindAudioDirector();
     setAudioMode('menu');
-    on(this.root, 'click', (e: MouseEvent) => { if ((e.target as HTMLElement).closest('button')) sting('ui'); });
     this.nickname.value = loadNickname();
 
     // Nickname: invisible characters stripped and 16 grapheme clusters max while typing (R10-2).

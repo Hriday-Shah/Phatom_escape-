@@ -33,7 +33,29 @@ export const SFX_GAP_MS: Record<SfxName, number> = {
   chime: 8000,
 };
 
-const lastPlayedAt = new Map<SfxName, number>();
+const lastPlayedAt = new Map<string, number>();
+
+/** Aliases of the same synthesizer share one gap so two hooks cannot stack. */
+export function sfxGapGroup(name: SfxName): string {
+  return name === 'click' || name === 'ui' ? 'ui' : name;
+}
+
+/** @internal test helper — clears the gap clock. */
+export function resetSfxGaps(): void {
+  lastPlayedAt.clear();
+}
+
+/** True and records the play if `name` is past its gap (shared with aliases). */
+export function takeSfxGap(name: SfxName, now: number = typeof performance !== 'undefined' ? performance.now() : Date.now()): boolean {
+  const key = sfxGapGroup(name);
+  const last = lastPlayedAt.get(key);
+  if (last !== undefined && now - last < SFX_GAP_MS[name]) return false;
+  lastPlayedAt.set(key, now);
+  return true;
+}
+
+/** Test hook: fired with the name after a play is accepted. */
+export let onSfxPlayed: ((name: SfxName) => void) | null = null;
 
 /** Names the grandfather-clock hush suppresses (chime, and a tick if one is added). */
 export const CLOCK_HUSH_NAMES: readonly SfxName[] = ['chime'];
@@ -58,9 +80,11 @@ export function playSfx(name: SfxName, opts: { rate?: number } = {}): void {
   if (!ctx || !dest || !engine.prefs.sfx || engine.hidden) return;
   if (hushed.has(name)) return;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const gap = SFX_GAP_MS[name];
-  if (now - (lastPlayedAt.get(name) ?? 0) < gap) return;
-  lastPlayedAt.set(name, now);
+  if (!takeSfxGap(name, now)) return;
+  onSfxPlayed?.(name);
+  if (typeof window !== 'undefined') {
+    (window as Window & { __onSfxPlayed?: (n: SfxName) => void }).__onSfxPlayed?.(name);
+  }
   const t = ctx.currentTime;
   const rate = opts.rate ?? 1;
   switch (name) {
