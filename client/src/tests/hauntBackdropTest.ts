@@ -1,4 +1,4 @@
-import { HAUNT_LOOP_S, phantomPose, windowGlow } from '../home/hauntBackdrop';
+import { HAUNT_LOOP_S, HOME_ZOOM, JOIN_ZOOM, LOGIN_ZOOM, hauntCamera, phantomPose, windowGlow } from '../home/hauntBackdrop';
 
 export function runHauntBackdropTest(): void {
   const errors: string[] = [];
@@ -31,7 +31,18 @@ export function runHauntBackdropTest(): void {
     if (p.x < -20 || p.x > 230) errors.push(`phantom x ${p.x} far off-scene at ${t}`);
   }
 
+  eq(LOGIN_ZOOM < HOME_ZOOM && HOME_ZOOM < JOIN_ZOOM, 'login is zoomed out further than Home, join zooms in');
+  const loginCam = hauntCamera('login');
+  const homeCam = hauntCamera('home');
+  const joinCam = hauntCamera('home', 1);
+  eq(loginCam.zoom === LOGIN_ZOOM, 'login camera uses the establishing zoom');
+  eq(homeCam.zoom === HOME_ZOOM && joinCam.zoom === JOIN_ZOOM, 'join zoom eases to the door');
+  eq(joinCam.cy > homeCam.cy, 'join zoom aims down toward the front door');
+  const mid = hauntCamera('home', 0.5);
+  eq(mid.zoom > HOME_ZOOM && mid.zoom < JOIN_ZOOM, 'join zoom interpolates');
+
   if (errors.length) { errors.forEach((e) => console.log('✗ ' + e)); throw new Error('Haunt backdrop test failed'); }
   console.log('✓ window flicker phases and a looping Phantom path around the house');
+  console.log('✓ login stays zoomed out; the join-room camera eases toward the door');
   console.log('✅ HAUNT BACKDROP TEST PASSED');
 }

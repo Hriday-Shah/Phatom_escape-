@@ -221,7 +221,7 @@ export class HomeScreen {
     const svc = role === 'host'
       ? LocalLobbyService.create(name, { placeholders: debugEntry ? 2 : 0 })
       : LocalLobbyService.joinLocal(name, isFullRoomCode(this.roomCode.value) ? this.roomCode.value : 'DEBUG1', { placeholders: debugEntry ? 1 : 0 });
-    this.showLobby(svc, null);
+    void this.revealLobby(svc, null, !debugEntry);
   }
 
   /**
@@ -254,7 +254,7 @@ export class HomeScreen {
         : await ColyseusLobbyService.join(server, this.roomCode.value, name);
       msgEl.textContent = '';
       this.setBusy(false);
-      this.showLobby(svc, server);
+      void this.revealLobby(svc, server, true);
     } catch (e) {
       this.setBusy(false);
       if (role === 'player') this.renderJoin();
@@ -272,6 +272,18 @@ export class HomeScreen {
     this.homeMessage.textContent = ''; this.renderJoin();
     this.el('pe-online-status').textContent = 'Offline: this device only.';
     this.openLobby('host');
+  }
+
+  /**
+   * Play the join-room zoom (menu stays up) then open the lobby. The zoom is
+   * skippable and never holds a server timer; `motion` is false for debug entries.
+   */
+  private async revealLobby(svc: LobbyService, server: string | null, motion: boolean): Promise<void> {
+    if (motion && this.haunt) {
+      try { await this.haunt.playJoinZoom(); } catch { /* backdrop gone */ }
+    }
+    if (this.root.hidden) return;
+    this.showLobby(svc, server);
   }
 
   private showLobby(svc: LobbyService, server: string | null): void {
