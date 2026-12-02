@@ -40,16 +40,27 @@
   justify-content: center;
   padding: max(env(safe-area-inset-top, 0px), 16px) max(env(safe-area-inset-right, 0px), 16px)
            max(env(safe-area-inset-bottom, 0px), 16px) max(env(safe-area-inset-left, 0px), 16px);
-  background:
-    radial-gradient(80% 50% at 50% -10%, rgb(58 138 134 / 0.28), transparent 55%),
-    radial-gradient(60% 40% at 100% 100%, rgb(176 58 91 / 0.18), transparent 50%),
-    var(--pe-shell);
+  background: #07080f;
+  align-items: flex-end;
   color: var(--pe-text);
   font: var(--pe-text-size) / 1.35 var(--pe-font);
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 #pe-home[hidden], #pe-home [hidden] { display: none !important; }
+
+
+#pe-haunt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+#pe-home > .pe-screen { position: relative; z-index: 1; }
 
 /* ---- the "screen": one panel per view, only one visible ---- */
 .pe-screen {
@@ -61,15 +72,16 @@
   touch-action: pan-y;
   padding: var(--pe-pad);
   background:
-    linear-gradient(180deg, rgb(32 42 50 / 0.9), var(--pe-screen));
+    linear-gradient(180deg, rgb(18 20 28 / 0.86), rgb(12 14 20 / 0.92));
   border: var(--pe-border) solid var(--pe-outline);
-  box-shadow: inset 0 0 0 var(--pe-border) var(--pe-bezel), 0 16px 40px rgb(0 0 0 / 0.45);
+  box-shadow: inset 0 0 0 var(--pe-border) var(--pe-bezel), 0 16px 40px rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(2px);
   border-radius: var(--pe-radius);
 }
 
-/* Main / login: a single-column card on phones and desktop. Short landscape
-   splits name and actions so the form still fits, with the title full-width. */
-#pe-view-main {
+/* Login and Home: a compact single-column card. Short landscape keeps the
+   card narrow so the house stays visible at the sides. */
+#pe-view-login, #pe-view-main {
   display: flex;
   flex-direction: column;
   gap: var(--pe-gap);
@@ -77,35 +89,42 @@
   width: min(100%, var(--pe-panel-max));
   max-width: var(--pe-panel-max);
 }
-#pe-title {
+.pe-title, #pe-title, #pe-login-title {
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+.pe-playing-as {
+  margin: 0;
+  color: var(--pe-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+  font-size: 0.95em;
+}
+.pe-playing-as strong { color: var(--pe-text); }
+#pe-change-name {
+  min-height: 36px;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 0.9em;
 }
 @media (orientation: landscape) and (max-height: 500px) {
   #pe-home {
     padding: max(env(safe-area-inset-top, 0px), 8px) max(env(safe-area-inset-right, 0px), 12px)
              max(env(safe-area-inset-bottom, 0px), 8px) max(env(safe-area-inset-left, 0px), 12px);
+    align-items: center;
   }
-  #pe-view-main {
-    width: min(100%, 40rem);
-    max-width: 40rem;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "title title" "header actions";
-    align-items: start;
-    column-gap: 24px;
-    row-gap: 8px;
+  #pe-view-login, #pe-view-main {
+    width: min(100%, 36rem);
+    max-width: 36rem;
   }
-  #pe-title { grid-area: title; }
-  #pe-home-header { grid-area: header; display: contents; }
-  /* display:contents: the title uses "title", the name field stays in "header". */
-  #pe-nickname-box { grid-area: header; }
-  #pe-home-actions { grid-area: actions; }
   #pe-home-links { flex-wrap: wrap; }
 }
 
 /* ---- containers (each element is separable) ---- */
-#pe-title {
+#pe-title, #pe-login-title, .pe-title {
   margin: 0;
   font: 800 var(--pe-title-size) / 1.05 var(--pe-font-title);
   letter-spacing: 0.06em;
@@ -113,9 +132,9 @@
   text-shadow: 0 0 24px rgb(58 138 134 / 0.35);
   white-space: nowrap;
 }
-#pe-title .pe-title-accent { color: var(--pe-accent); }
+#pe-title .pe-title-accent, #pe-login-title .pe-title-accent, .pe-title .pe-title-accent { color: var(--pe-accent); }
 @media (orientation: landscape) and (max-height: 500px) {
-  #pe-title { font-size: clamp(20px, 8vh, 28px); letter-spacing: 0.06em; }
+  #pe-title, #pe-login-title, .pe-title { font-size: clamp(20px, 8vh, 28px); letter-spacing: 0.06em; }
 }
 
 .pe-col { display: flex; flex-direction: column; gap: var(--pe-gap); min-width: 0; }
