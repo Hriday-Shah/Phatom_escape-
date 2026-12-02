@@ -8,6 +8,7 @@
  * through history too.
  */
 import './home.css';
+import '../fx/cinematics.css';
 import {
   cleanNickname, displayNickname, fixNicknameInput, fixRoomCodeInput, isFullRoomCode, loadNickname, loadSoundOn, saveNickname,
   saveSoundOn,
@@ -20,6 +21,8 @@ import { bindNetOverlay } from '../net/NetOverlay';
 import { JOIN_FAILURE_TEXT, WAKING_TEXT } from '../net/protocol';
 import { OFFLINE_JOIN_TEXT, joinPrompt } from './joinPrompt';
 import { mountHauntBackdrop, type HauntHandle } from './hauntBackdrop';
+import { playCinematic } from '../fx/cinematics';
+import { bindAudioDirector, setAudioMode, sting, unlockAudio } from '../audio/director';
 export { OFFLINE_JOIN_TEXT, joinPrompt };
 
 export interface StartInfo {
@@ -71,6 +74,9 @@ export class HomeScreen {
 
   constructor(private cb: HomeCallbacks) {
     const on = (el: EventTarget, ev: string, f: (e: any) => void) => el.addEventListener(ev, f, { signal: this.ac.signal });
+    bindAudioDirector();
+    setAudioMode('menu');
+    on(this.root, 'click', (e: MouseEvent) => { if ((e.target as HTMLElement).closest('button')) sting('ui'); });
     this.nickname.value = loadNickname();
 
     // Nickname: invisible characters stripped and 16 grapheme clusters max while typing (R10-2).
@@ -279,11 +285,14 @@ export class HomeScreen {
    * skippable and never holds a server timer; `motion` is false for debug entries.
    */
   private async revealLobby(svc: LobbyService, server: string | null, motion: boolean): Promise<void> {
+    void unlockAudio();
     if (motion && this.haunt) {
       try { await this.haunt.playJoinZoom(); } catch { /* backdrop gone */ }
+      try { await playCinematic('door-foyer'); } catch { /* overlay gone */ }
     }
     if (this.root.hidden) return;
     this.showLobby(svc, server);
+    setAudioMode('menu');
   }
 
   private showLobby(svc: LobbyService, server: string | null): void {

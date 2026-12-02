@@ -131,6 +131,7 @@ for (const [i, ph] of rest.entries()) {
 }
 await wait(800);
 check((await host.page.$$('#pe-lobby-player-list li')).length === 4, 'four phones in the lobby');
+await host.page.click('#pe-lobby-settings-btn');
 await host.page.selectOption('#pe-set-search', '120');
 await host.page.selectOption('#pe-set-chase', '5');
 await wait(300);

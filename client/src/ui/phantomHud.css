@@ -366,3 +366,40 @@
 #pe-spectator[hidden] { display: none !important; }
 #pe-spectator-title { margin: 0; font-size: 16px; font-weight: 700; }
 #pe-spectator-copy { margin: 4px 0 0; color: var(--pe-muted, #a9b4c8); font-size: 14px; }
+
+/* Animated end card: fog, flicker title, panel rise. Respect reduced motion. */
+#pe-escape.pe-escape-anim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 40% at 50% 80%, rgba(200, 210, 220, 0.18), transparent 70%),
+    radial-gradient(30% 20% at 20% 70%, rgba(180, 190, 200, 0.12), transparent 70%);
+  animation: pe-escape-fog 6s ease-in-out infinite;
+}
+#pe-escape[data-result='escaped'].pe-escape-anim { background: #0c120e; }
+#pe-escape[data-result='phantom'].pe-escape-anim { background: #12080a; }
+#pe-escape.pe-escape-anim #pe-escape-panel {
+  animation: pe-escape-rise 0.7s ease-out both;
+}
+#pe-escape.pe-escape-anim #pe-escape-title {
+  animation: pe-escape-flicker 1.8s ease-in-out 0.3s both;
+}
+@keyframes pe-escape-rise {
+  from { transform: translateY(18px) scale(0.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes pe-escape-flicker {
+  0%, 20%, 42%, 100% { opacity: 1; }
+  18%, 22%, 40% { opacity: 0.45; }
+}
+@keyframes pe-escape-fog {
+  0%, 100% { transform: translateX(0); opacity: 0.85; }
+  50% { transform: translateX(4%); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pe-escape.pe-escape-anim::before,
+  #pe-escape.pe-escape-anim #pe-escape-panel,
+  #pe-escape.pe-escape-anim #pe-escape-title { animation: none; }
+}

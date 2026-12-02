@@ -3,6 +3,19 @@
  * and (unused here) a full-panel fallback. Markup: #pe-waiting in index.html.
  */
 import './waiting.css';
+import '../fx/cinematics.css';
+import { mountWaitingArt, type WaitHandle } from '../fx/waitingArt';
+
+let art: WaitHandle | null = null;
+let remaining: number | null = null;
+
+function ensureArt(kind: WaitingKind): WaitHandle {
+  const root = el('pe-waiting');
+  if (!art) art = mountWaitingArt(root, kind === 'phantom-search' ? 'attic' : 'foyer');
+  else art.setScene(kind === 'phantom-search' ? 'attic' : 'foyer');
+  art.setRemaining(remaining);
+  return art;
+}
 
 function el(id: string): HTMLElement {
   const node = document.getElementById(id);
@@ -25,9 +38,12 @@ const COPY: Record<WaitingKind, { title: string; body: string; timed: boolean }>
   },
 };
 
-export function showWaitingRoom(clock: string, phantomLine?: string, untimed = true, kind: WaitingKind = 'players-hiding'): void {
+export function showWaitingRoom(clock: string, phantomLine?: string, untimed = true, kind: WaitingKind = 'players-hiding', remainingMs: number | null = null): void {
   const spec = COPY[kind];
   const root = el('pe-waiting');
+  remaining = untimed && !spec.timed ? null : remainingMs;
+  root.dataset.kind = kind;
+  ensureArt(kind);
   const title = document.getElementById('pe-waiting-title');
   const copy = document.getElementById('pe-waiting-copy');
   if (title) title.textContent = spec.title;
@@ -40,14 +56,19 @@ export function showWaitingRoom(clock: string, phantomLine?: string, untimed = t
   root.hidden = false;
 }
 
-export function updateWaitingClock(clock: string): void {
+export function updateWaitingClock(clock: string, remainingMs?: number | null): void {
   const node = document.getElementById('pe-waiting-clock');
   if (node && !node.hidden) node.textContent = clock;
+  if (remainingMs !== undefined) {
+    remaining = remainingMs;
+    art?.setRemaining(remainingMs);
+  }
 }
 
 export function hideWaitingRoom(): void {
   const root = document.getElementById('pe-waiting');
   if (root) root.hidden = true;
+  remaining = null;
 }
 
 export function waitingRoomOpen(): boolean {

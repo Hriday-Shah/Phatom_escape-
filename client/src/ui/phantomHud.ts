@@ -84,19 +84,27 @@ export function configureEndScreen(handlers: EndScreenHandlers): void {
 }
 
 /** Gothic end-of-round card for every client: caught-all, escape, and time-out. */
-export function showEscapeResult(title: string, summary = ''): void {
+export function showEscapeResult(title: string, summary = '', result?: string): void {
   const root = el('pe-escape');
   const titleEl = el('pe-escape-title');
   const sum = el('pe-escape-summary');
   if (!root || !titleEl) return;
   titleEl.textContent = title;
   if (sum) sum.textContent = summary;
+  root.dataset.result = result === 'escaped' ? 'escaped' : 'phantom';
   root.hidden = false;
+  root.classList.remove('pe-escape-anim');
+  void root.offsetWidth;
+  root.classList.add('pe-escape-anim');
 }
 
 export function hideEscapeResult(): void {
   const root = el('pe-escape');
-  if (root) root.hidden = true;
+  if (root) {
+    root.hidden = true;
+    root.classList.remove('pe-escape-anim');
+    delete root.dataset.result;
+  }
 }
 
 export function showSpectatorBanner(on: boolean): void {

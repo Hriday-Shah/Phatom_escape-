@@ -96,3 +96,20 @@
 /* Online: a dropped player whose seat is held while they reconnect. */
 .pe-lobby-player.pe-away { opacity: 0.55; }
 .pe-lobby-away { color: var(--pe-muted); font-style: italic; }
+
+#pe-lobby { position: relative; isolation: isolate; background: transparent; overflow: hidden; }
+#pe-lobby-header,
+#pe-lobby-body,
+#pe-lobby-actions { position: relative; z-index: 1; }
+#pe-lobby-header,
+#pe-lobby-players,
+#pe-lobby-side,
+#pe-lobby-actions {
+  background: rgb(20 16 14 / 0.72);
+  backdrop-filter: blur(3px);
+  border-radius: var(--pe-radius, 12px);
+  padding: 8px 10px;
+}
+#pe-lobby-settings { max-height: min(60vh, 420px); overflow: auto; }
+#pe-audio-prefs { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; border: 0; padding: 0; }
+#pe-audio-prefs label { display: flex; align-items: center; gap: 8px; }

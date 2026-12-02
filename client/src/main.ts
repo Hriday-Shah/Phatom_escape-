@@ -10,6 +10,7 @@ import { serverFromUrl } from './net/serverConfig';
 import { confirmLeave, hideQuitButton, showQuitButton } from './ui/QuitButton';
 import { hideOverlay, setHomeHandler } from './net/NetOverlay';
 import { hideWaitingRoom } from './lobby/WaitingRoom';
+import { setAudioMode } from './audio/director';
 import { configureEndScreen } from './ui/phantomHud';
 
 // Production builds must not leave window.Phaser (or __PE_GAME__) for the console.
@@ -96,6 +97,7 @@ async function quitGame(opts?: { playAgain?: boolean }): Promise<void> {
   hideQuitButton();
   hideWaitingRoom();
   hideOverlay();
+  setAudioMode('menu');
   teardown?.();
   teardown = null;
   await new Promise<void>((resolve) => {

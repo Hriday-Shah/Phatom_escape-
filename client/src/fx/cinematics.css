@@ -1,0 +1,59 @@
+#pe-cine {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 80;
+  pointer-events: none;
+  display: none;
+  background: #07080e;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+#pe-cine.is-on {
+  display: block;
+  pointer-events: auto;
+  cursor: pointer;
+}
+#pe-cine[hidden] { display: none !important; }
+
+.pe-wait-art, #pe-lobby-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+#pe-lobby { position: relative; }
+#pe-lobby .pe-lobby-body,
+#pe-lobby header,
+#pe-lobby .pe-players,
+#pe-lobby-settings,
+#pe-lobby-toolbar { position: relative; z-index: 1; }
+
+#pe-waiting { position: relative; overflow: hidden; }
+#pe-waiting .pe-waiting-card,
+#pe-waiting h2,
+#pe-waiting p { position: relative; z-index: 1; }
+
+#pe-lobby-toolbar { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+#pe-lobby-settings-btn {
+  appearance: none;
+  border: 2px solid var(--pe-outline, #3a322a);
+  background: #2a2420;
+  color: #f4e6c3;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+#pe-lobby-settings[hidden] { display: none !important; }
+#pe-lobby-settings.is-open { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  #pe-cine { transition: none; }
+}

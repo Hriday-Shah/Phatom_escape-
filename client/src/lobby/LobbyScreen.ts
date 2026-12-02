@@ -4,11 +4,15 @@
  * always set with textContent (never innerHTML).
  */
 import './lobby.css';
+import '../fx/cinematics.css';
 import {
   ColourId, DRAWER_NOISE, DrawerNoise, LobbyPlayer, LobbyService, LobbySettings, LobbyState, NUMERIC_SETTINGS,
   NumericSettingDef, NumericSettingKey, PLAYER_COLOURS, maxPhantoms, parseSettingInput,
 } from './lobby';
 import { onlineInviteLink } from '../net/serverConfig';
+import { mountWaitingArt, type WaitHandle } from '../fx/waitingArt';
+import { loadAudioPrefs } from '../home/settings';
+import { updateAudioPrefs } from '../audio/director';
 
 export interface LobbyCallbacks {
   /** Leave pressed (the service has already been left). */
@@ -64,6 +68,7 @@ export class LobbyScreen {
   /** R11-4: a Kick in flight (row index among the Kick buttons), focus moves on when it lands. */
   private pendingKick: { id: string; index: number } | null = null;
   private ac = new AbortController();
+  private art: WaitHandle | null = null;
 
   /** `server`: the online game server (the invite link carries it), or null when offline. */
   constructor(private svc: EndingService, private cb: LobbyCallbacks, private server: string | null = null) {
@@ -97,6 +102,26 @@ export class LobbyScreen {
     on(this.selects.drawerNoise, 'change', () => {
       if (!this.svc.updateSettings({ drawerNoise: this.selects.drawerNoise.value as DrawerNoise }).ok) this.render(this.svc.getState());
     });
+
+    const settingsBtn = document.getElementById('pe-lobby-settings-btn');
+    const settingsPanel = document.getElementById('pe-lobby-settings');
+    if (settingsBtn && settingsPanel) {
+      on(settingsBtn, 'click', () => {
+        const open = settingsPanel.hasAttribute('hidden');
+        settingsPanel.toggleAttribute('hidden', !open);
+        settingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
+    const music = document.getElementById('pe-set-music') as HTMLInputElement | null;
+    const sfx = document.getElementById('pe-set-sfx') as HTMLInputElement | null;
+    const vol = document.getElementById('pe-set-volume') as HTMLInputElement | null;
+    const prefs = loadAudioPrefs();
+    if (music) music.checked = prefs.music;
+    if (sfx) sfx.checked = prefs.sfx;
+    if (vol) vol.value = String(Math.round(prefs.volume * 100));
+    if (music) on(music, 'change', () => updateAudioPrefs({ music: music.checked }));
+    if (sfx) on(sfx, 'change', () => updateAudioPrefs({ sfx: sfx.checked }));
+    if (vol) on(vol, 'input', () => updateAudioPrefs({ volume: Number(vol.value) / 100 }));
 
     on(this.readyBtn, 'click', () => { const me = this.self(); if (me) this.svc.setReady(!me.ready); });
     on($('pe-lobby-start'), 'click', () => {
@@ -139,6 +164,7 @@ export class LobbyScreen {
     copy.disabled = !server;
     if (!server) { share.hidden = true; this.copyStatus.textContent = 'Offline room: invites need the online game (a game server).'; }
     else this.copyStatus.textContent = '';
+    this.art = mountWaitingArt($('pe-lobby'), 'foyer');
     this.render(this.svc.getState());
   }
 
@@ -164,6 +190,8 @@ export class LobbyScreen {
     this.unsub();
     this.unsubEnd();
     this.ac.abort();
+    this.art?.destroy();
+    this.art = null;
   }
 
   private self(): LobbyPlayer | undefined {

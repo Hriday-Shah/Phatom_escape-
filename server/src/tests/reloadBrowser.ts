@@ -187,6 +187,7 @@ async function main(): Promise<void> {
     assert.equal(await lobbyCode(player), code, 'lobby reload kept the room code');
     console.log('  ✓ lobby reload rejoins the same seat');
 
+    await host.locator('#pe-lobby-settings-btn').click();
     await host.locator('#pe-set-search').selectOption('15');
     await host.locator('#pe-set-chase').selectOption('5');
     await host.locator('#pe-lobby-start').click();
