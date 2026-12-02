@@ -55,7 +55,7 @@
 #pe-home .pe-colour:disabled { opacity: 0.25; cursor: not-allowed; }
 #pe-home .pe-colour:disabled::after { content: '×'; color: var(--pe-outline); font-size: 28px; line-height: 1; }
 
-/* Settings: label (+ optional hint) on the left, select on the right; the screen scrolls. */
+/* Settings: label (+ optional hint) on the left, select on the right; the body scrolls. */
 #pe-lobby-host-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6.5em, max-content); gap: 6px var(--pe-gap); align-items: center; }
 #pe-lobby-host-settings select { min-width: 0; max-width: 100%; width: 100%; }
 .pe-set-label, .pe-set-hint { overflow-wrap: anywhere; }
@@ -70,10 +70,9 @@
 #pe-lobby-settings-readonly dt { color: var(--pe-muted); }
 #pe-lobby-settings-readonly dd { margin: 0; }
 
-/* Actions stay reachable at the bottom of the scrolling screen. */
+/* Start, Leave and Ready live in a pinned footer. The body scrolls above it. */
 #pe-lobby-actions {
-  position: sticky; bottom: calc(-1 * var(--pe-pad)); margin: 0 calc(-1 * var(--pe-pad)) calc(-1 * var(--pe-pad));
-  padding: var(--pe-gap) var(--pe-pad); background: var(--pe-screen); border-top: 2px solid var(--pe-bezel);
+  flex: 0 0 auto;
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--pe-gap);
 }
 #pe-lobby-actions > button { flex: 1 1 auto; }
@@ -97,10 +96,27 @@
 .pe-lobby-player.pe-away { opacity: 0.55; }
 .pe-lobby-away { color: var(--pe-muted); font-style: italic; }
 
-#pe-lobby { position: relative; isolation: isolate; background: transparent; overflow: hidden; }
+/* The lobby itself does not scroll: overflow:hidden plus a flex column lets the
+   footer stay on screen while #pe-lobby-body takes the leftover height. */
+#pe-lobby {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+#pe-lobby-header { flex: 0 0 auto; }
+#pe-lobby-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
 #pe-lobby-header,
-#pe-lobby-body,
-#pe-lobby-actions { position: relative; z-index: 1; }
+#pe-lobby-body { position: relative; z-index: 1; }
+#pe-lobby-actions { position: relative; z-index: 2; }
 #pe-lobby-header,
 #pe-lobby-players,
 #pe-lobby-side,
@@ -109,6 +125,10 @@
   backdrop-filter: blur(3px);
   border-radius: var(--pe-radius, 12px);
   padding: 8px 10px;
+}
+#pe-lobby-actions {
+  background: rgb(20 16 14 / 0.92);
+  border-top: 2px solid var(--pe-bezel);
 }
 #pe-lobby-settings { max-height: min(60vh, 420px); overflow: auto; }
 #pe-audio-prefs { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; border: 0; padding: 0; }
