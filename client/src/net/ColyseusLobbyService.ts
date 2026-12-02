@@ -16,6 +16,7 @@ import type {
 import {
   CLOSE_CONSENTED, HEARTBEAT_MS, WAKE_MAX_MS, SILENCE_DROP_MS, CLOSE_FLOOD, CLOSE_KICKED, HeardNoise, JoinFailure, ItemPayload, MapPayload, NoisePayload, PaceView, PhasePayload, PoseTuple, RECONNECT_RETRY_MS, RECONNECT_WINDOW_MS, RoundPayload, isFootstepNoise,
 } from './protocol';
+import { reconnectRoomGone, retryUntil, resumeWindowMs } from './resumeSeat';
 import { authoritativePoseMap, phaseEntriesFor, readBearings, type WirePose } from '../logic/interest';
 import type { EscapeCode } from '../logic/escapeCode';
 import type { RoundPublic } from '../logic/itemRound';
@@ -204,7 +205,8 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   /** Wire a (new or reconnected) room to this service. */
   private attach(room: Room): void {
     this.room = room;
-    saveSeat({ server: this.server, code: this.state.code, token: room.reconnectionToken });
+    const token = room.reconnectionToken;
+    if (token) saveSeat({ server: this.server, code: this.state.code, token });
     room.onMessage('lobby', (l: Omit<LobbyState, 'selfId'>) => { this.state = { ...l, selfId: this.state.selfId }; this.changes.emit(this.getState()); });
     room.onMessage('welcome', (m: { selfId: string }) => { if (m?.selfId) this.state = { ...this.state, selfId: m.selfId }; });
     room.onMessage('rejected', (m: { action?: string; id?: string; open?: boolean; error?: string } & Partial<PaceView>) => {
@@ -367,7 +369,11 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     const seat = loadSeat(server);
     if (!seat) return null;
     try {
-      return await ColyseusLobbyService.connect(server, (c) => c.reconnect(seat.token));
+      // Retry: the first reconnect often races the server noticing the drop.
+      return await retryUntil(
+        () => ColyseusLobbyService.connect(server, (c) => c.reconnect(seat.token)),
+        { until: Date.now() + resumeWindowMs(), giveUp: reconnectRoomGone },
+      );
     } catch {
       saveSeat(null);
       return null;

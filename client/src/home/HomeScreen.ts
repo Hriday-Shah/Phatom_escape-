@@ -14,7 +14,8 @@ import {
 } from './settings';
 import { LobbyScreen } from '../lobby/LobbyScreen';
 import { ColourId, LobbyService, LobbySettings, LocalLobbyService } from '../lobby/lobby';
-import { ColyseusLobbyService, JoinError } from '../net/ColyseusLobbyService';
+import { ColyseusLobbyService, JoinError, loadSeat } from '../net/ColyseusLobbyService';
+import { REJOIN_FAILED_TEXT } from '../net/resumeSeat';
 import { bindNetOverlay } from '../net/NetOverlay';
 import { JOIN_FAILURE_TEXT, WAKING_TEXT } from '../net/protocol';
 import { OFFLINE_JOIN_TEXT, joinPrompt } from './joinPrompt';
@@ -122,10 +123,17 @@ export class HomeScreen {
   private async resume(server: string): Promise<void> {
     this.setBusy(true);
     this.homeMessage.textContent = 'Rejoining your room…';
+    const seat = loadSeat(server);
     const svc = await ColyseusLobbyService.resume(server);
     this.setBusy(false);
-    this.homeMessage.textContent = '';
-    if (svc) this.showLobby(svc, server); // a started room goes straight into the house
+    if (svc) {
+      this.homeMessage.textContent = '';
+      this.showLobby(svc, server); // a started room goes straight into the house
+      return;
+    }
+    // Seat gone or the server never held it (an older host that has not been redeployed).
+    this.homeMessage.textContent = REJOIN_FAILED_TEXT;
+    if (seat?.code) { this.roomCode.value = seat.code; this.renderJoin(); }
   }
 
   /** The server this visit uses (null after "Play offline instead"), for the next homepage. */

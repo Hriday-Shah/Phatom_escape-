@@ -30,6 +30,7 @@ import { runPickupTest } from './pickupTest';
 
 console.log('Running tests...\n');
 
+async function main(): Promise<void> {
 try {
   runManifestTest();
   runPathfindingTest();
@@ -41,7 +42,7 @@ try {
   runHomeSettingsTest();
   runLobbyTest();
   runFacingFilterTest();
-  runNetTest();
+  await runNetTest();
   runOnlineSpawnTest();
   runMinigameTest();
   runHouseFloorsTest();
@@ -62,3 +63,6 @@ try {
   console.error('\n❌ Tests failed:', error);
   process.exit(1);
 }
+}
+
+void main();

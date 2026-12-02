@@ -5,14 +5,15 @@ import { GAP_MS, PoseBuffer } from '../net/interpolation';
 import { dirOf, poseIntent } from '../net/dirOf';
 import { reconcilePose } from '../net/reconcile';
 import { loadSeat, SEAT_KEY } from '../net/ColyseusLobbyService';
-import { RECONNECT_WINDOW_MS } from '../net/protocol';
+import { INTERP_DELAY_MS, RECONNECT_WINDOW_MS, SEND_HZ } from '../net/protocol';
+import { reconnectRoomGone, retryUntil } from '../net/resumeSeat';
 
 function memStore() {
   const m = new Map<string, string>();
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m };
 }
 
-export function runNetTest(): void {
+export async function runNetTest(): Promise<void> {
   console.log('Online (client): server config, invite link, interpolation');
   assert.equal(normaliseServer('wss://game-server.example'), 'wss://game-server.example');
   assert.equal(normaliseServer('https://game-server.example/'), 'wss://game-server.example');
@@ -100,6 +101,28 @@ export function runNetTest(): void {
   assert.equal(farSpawn.dx, 0);
 
   assert.ok(RECONNECT_WINDOW_MS >= 60_000, 'the client retries for the full 60s seat window');
+
+  assert.ok(INTERP_DELAY_MS >= 80 && INTERP_DELAY_MS <= 120, 'remote poses lerp across about one send');
+  assert.ok(INTERP_DELAY_MS >= (1000 / SEND_HZ) - 10);
+
+  // Rejoin retries: the first reconnect often races the server noticing the drop.
+  let tries = 0;
+  const ok = await retryUntil(async () => {
+    tries += 1;
+    if (tries < 3) throw new Error('Invalid or expired reconnection token');
+    return 'seat';
+  }, { until: 10_000, now: () => tries * 100, sleep: async () => {}, giveUp: reconnectRoomGone });
+  assert.equal(ok, 'seat');
+  assert.equal(tries, 3, 'keeps retrying invalid-or-expired');
+  assert.equal(reconnectRoomGone(new Error('Invalid or expired reconnection token')), false);
+  assert.equal(reconnectRoomGone(new Error('room disposed')), true);
+
+  let once = 0;
+  await retryUntil(async () => { once += 1; throw new Error('room not found'); }, {
+    until: 10_000, now: () => 0, sleep: async () => { throw new Error('should not sleep'); }, giveUp: reconnectRoomGone,
+  }).then(() => { throw new Error('expected give-up'); }, () => {});
+  assert.equal(once, 1, 'a disposed room does not retry');
+
   const seatStore = memStore();
   const seat = { server: 'wss://game.example', code: 'ABC234', token: 'tok-1' };
   seatStore.setItem(SEAT_KEY, JSON.stringify(seat));
