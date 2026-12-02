@@ -49,7 +49,7 @@ Runner-up, Fly.io: always on and no sleep at all, but its free allowance needs a
   - `PORT`: set by the host (Render: 10000); 2567 locally.
   - `ALLOWED_ORIGINS`: comma-separated browser origins; default `https://hriday-shah.github.io,localhost`
     (`localhost` = any localhost port). The Blueprint sets `https://hriday-shah.github.io` only.
-  - `RECONNECT_SECONDS`: how long a dropped player's seat is kept (default 30).
+  - `RECONNECT_SECONDS`: how long a dropped player's seat is kept (default 60).
 - `GET /health` → `{ok, rooms, players, uptime}` (the host's health check).
 - Graceful shutdown: on `SIGTERM` (deploys, restarts) rooms are disposed and clients get a clean
   close; the process exits within 10 s.
