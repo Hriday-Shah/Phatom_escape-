@@ -236,3 +236,66 @@ export function minimapBox(l: ShellLayout): Box {
   if (y + size > scr.y + scr.h) y = snapToDevice(scr.y + scr.h - size, dpr);
   return { x, y, w: size, h: size };
 }
+
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const inside = (a: Box, b: Box) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+
+/**
+ * Phantom hiding tools (Choose item, Code, End hiding, Skip hiding): a 2×2 panel
+ * at the bottom-right of the game screen, next to the joystick / action cluster,
+ * clear of the minimap, Quit, the item slot, and the joystick touch zone.
+ * Buttons stay at least 48 CSS px.
+ */
+export function hidingToolsBox(l: ShellLayout): Box {
+  const scr = l.screen;
+  const dpr = l.dpr;
+  const m = snapToDevice(Math.max(4, 2 * l.s), dpr);
+  const gap = snapToDevice(Math.max(4, l.s), dpr);
+  const map = minimapBox(l);
+  const quit = quitButtonBox(l);
+  const pad = snapToDevice(Math.max(6, 2 * l.s), dpr);
+  const btnGap = snapToDevice(Math.max(4, l.s), dpr);
+  const slotSize = Math.min(60, Math.floor(scr.w * 0.2), Math.floor(scr.h * 0.2));
+  const slot = { x: scr.x + scr.w - 2 * l.s - slotSize, y: scr.y + 2 * l.s, w: slotSize, h: slotSize };
+  const inset = { x: scr.x + m, y: scr.y + m, w: scr.w - 2 * m, h: scr.h - 2 * m };
+  const rightLimit = snapToDevice(Math.min(inset.x + inset.w, slot.x - gap), dpr);
+  const bottomLimit = snapToDevice(inset.y + inset.h, dpr);
+  const minW = snapToDevice(pad * 2 + TOUCH_MIN * 2 + btnGap, dpr);
+  const minH = snapToDevice(pad * 2 + TOUCH_MIN * 2 + btnGap, dpr);
+  const preferredW = snapToDevice(Math.min(
+    pad * 2 + Math.max(TOUCH_MIN, Math.min(88, scr.w * 0.22)) * 2 + btnGap,
+    Math.max(minW, rightLimit - inset.x),
+  ), dpr);
+
+  const ok = (box: Box) => box.w + 1e-6 >= minW && box.h + 1e-6 >= minH
+    && inside(box, inset)
+    && !overlap(box, map) && !overlap(box, quit) && !overlap(box, slot)
+    && clearOfJoystick(box, l);
+
+  const atBottomRight = (w: number, h: number): Box => {
+    let x = snapToDevice(rightLimit - w, dpr);
+    let y = snapToDevice(bottomLimit - h, dpr);
+    if (x < inset.x) x = inset.x;
+    if (y < inset.y) y = inset.y;
+    const box = { x, y, w, h };
+    if (!overlap(box, map) && !overlap(box, quit)) return box;
+    // Sit to the right of the minimap when the bottom-right corner hits it.
+    const afterMap = snapToDevice(map.x + map.w + gap, dpr);
+    if (afterMap + w <= rightLimit + 0.5 && !overlap({ x: afterMap, y, w, h }, quit)) {
+      return { x: afterMap, y, w, h };
+    }
+    // Otherwise lift the panel just above the minimap, still right-aligned.
+    y = snapToDevice(Math.min(y, map.y - gap - h), dpr);
+    if (y < inset.y) y = inset.y;
+    return { x, y, w, h };
+  };
+
+  let box = atBottomRight(preferredW, minH);
+  if (!ok(box)) box = atBottomRight(minW, minH);
+  const step = Math.max(l.s, 1 / dpr);
+  for (let i = 0; i < 16 && !ok(box); i++) {
+    const y = snapToDevice(box.y - step * 2, dpr);
+    box = { ...box, y: y < inset.y ? inset.y : y };
+  }
+  return box;
+}

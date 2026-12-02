@@ -23,6 +23,21 @@ function el<T extends HTMLElement = HTMLElement>(id: string): T | null {
   return document.getElementById(id) as T | null;
 }
 
+
+let toolsPointerBound = false;
+function syncHideToolsPanel(): void {
+  const panel = el('pe-hide-tools');
+  if (!panel) return;
+  const ids = ['pe-hide-open', 'pe-code-open', 'pe-end-hiding', 'pe-skip-hiding'];
+  panel.hidden = ids.every((id) => { const b = el(id); return !b || b.hidden; });
+  if (!toolsPointerBound) {
+    toolsPointerBound = true;
+    for (const ev of ['pointerdown', 'touchstart', 'mousedown']) {
+      panel.addEventListener(ev, (e) => e.stopPropagation());
+    }
+  }
+}
+
 export function phantomRevealText(
   roles: readonly { id: string; role: string }[],
   players: readonly { id: string; nickname: string }[],
@@ -199,6 +214,7 @@ export function showPhantomHideControls(items: readonly WorldItem[]): void {
   if (rules) rules.textContent = `${BEDROOM_LIMIT_ERROR} ${BEDROOM_KEY_ERROR}`;
   open.hidden = false;
   updateHideMenu(items);
+  syncHideToolsPanel();
 }
 
 export function updateHideMenu(items: readonly WorldItem[], error?: string | null): void {
@@ -215,6 +231,7 @@ export function hidePhantomHideControls(): void {
   const backdrop = el('pe-hide-backdrop');
   if (open) open.hidden = true;
   if (backdrop) backdrop.hidden = true;
+  syncHideToolsPanel();
   menuPickId = null;
   confirmedSlot = null;
   lastError = null;
@@ -347,6 +364,7 @@ export function configurePhantomHidingActions(opts: {
     skip.hidden = !DEV_SKIP_HIDING;
     skip.onclick = (e) => { e.preventDefault(); opts.onSkip?.(); };
   }
+  syncHideToolsPanel();
 }
 
 export function hidePhantomHidingActions(): void {
@@ -358,6 +376,7 @@ export function hidePhantomHidingActions(): void {
   if (skip) { skip.hidden = true; skip.onclick = null; }
   if (open) open.hidden = true;
   if (take) take.hidden = true;
+  syncHideToolsPanel();
   setCodePanelOpen(false);
   onEndHiding = null;
   onSetCode = null;

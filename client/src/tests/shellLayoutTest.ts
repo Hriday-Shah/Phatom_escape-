@@ -7,7 +7,7 @@
  * orientation-matched (notch top/bottom in portrait, left/right in landscape) plus none; and
  * also the worst case on every viewport as a robustness check (scale steps down to fit).
  */
-import { Box, computeShellLayout, minimapBox, quitButtonBox, shellScale } from '../ui/shellLayout';
+import { Box, computeShellLayout, hidingToolsBox, minimapBox, quitButtonBox, shellScale } from '../ui/shellLayout';
 import { snappedCameraZoom } from '../logic/cameraZoom';
 
 const VIEWPORTS: [number, number][] = [
@@ -83,6 +83,23 @@ export function runShellLayoutTest(): void {
     if (overlap(map, L.well)) errors.push(`${tag}: minimap overlaps the joystick`);
     const mx = Math.max(map.x, Math.min(cx, map.x + map.w)), my = Math.max(map.y, Math.min(cy, map.y + map.h));
     if (Math.hypot(mx - cx, my - cy) < zr - 0.5) errors.push(`${tag}: minimap inside the joystick touch zone`);
+    // Phantom hiding tools: 2×2 panel, >= 48 CSS px cells, on the game screen, clear of
+    // Quit, the minimap, the item slot, the joystick, and the action sockets.
+    const tools = hidingToolsBox(L);
+    const pad = Math.max(6, 2 * L.s);
+    const btnGap = Math.max(4, L.s);
+    const cellW = (tools.w - pad * 2 - btnGap) / 2;
+    const cellH = (tools.h - pad * 2 - btnGap) / 2;
+    if (cellW < 48 - 1e-6 || cellH < 48 - 1e-6) errors.push(`${tag}: hiding tools cell ${cellW.toFixed(1)}x${cellH.toFixed(1)} < 48`);
+    if (!inside(tools, L.screen)) errors.push(`${tag}: hiding tools outside the game screen ${JSON.stringify(tools)}`);
+    if (!whole(tools)) errors.push(`${tag}: hiding tools not on whole device px ${JSON.stringify(tools)}`);
+    if (overlap(tools, q)) errors.push(`${tag}: hiding tools overlap quit`);
+    if (overlap(tools, map)) errors.push(`${tag}: hiding tools overlap the minimap`);
+    if (overlap(tools, slot)) errors.push(`${tag}: hiding tools overlap the item slot`);
+    if (overlap(tools, L.well)) errors.push(`${tag}: hiding tools overlap the joystick`);
+    const tx = Math.max(tools.x, Math.min(cx, tools.x + tools.w)), ty = Math.max(tools.y, Math.min(cy, tools.y + tools.h));
+    if (Math.hypot(tx - cx, ty - cy) < zr - 0.5) errors.push(`${tag}: hiding tools inside the joystick touch zone`);
+    for (const [id, b] of Object.entries(L.buttons)) if (overlap(tools, b.socket)) errors.push(`${tag}: hiding tools overlap ${id}`);
   }
   // R7-6: small landscape windows keep the camera zoom (screen at least as wide as tall).
   for (const [w, h, dpr, minZoom] of [[800, 600, 1, 2], [568, 320, 2, 2], [844, 390, 3, 3.5], [667, 375, 2, 2.5], [1366, 768, 1, 2.5]] as const) {
