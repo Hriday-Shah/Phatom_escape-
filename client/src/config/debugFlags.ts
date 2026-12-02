@@ -72,6 +72,11 @@ export function debugMinigame(search?: string): DebugMinigameName | null {
   return null;
 }
 
+/** `?debug=waiting` — show the waiting screen + Quit, without starting a game. */
+export function debugWaitingScreen(search?: string): boolean {
+  return debugFlags(search).has('waiting');
+}
+
 /** `?debug=items` hides the controller even on a QA boot that skips the lobby. */
 export function debugItems(search?: string): boolean {
   return debugFlags(search).has('items');

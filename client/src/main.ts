@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { qaHooksAllowed, setOnlineSession, isDevOrQaBuild, debugEndScreen } from './config/debugFlags';
+import { qaHooksAllowed, setOnlineSession, isDevOrQaBuild, debugEndScreen, debugWaitingScreen } from './config/debugFlags';
 import { gameConfig } from './config/gameConfig';
 import { SafeAreaManager } from './utils/SafeAreaManager';
 import { currentRenderDpr } from './config/display';
@@ -10,7 +10,7 @@ import type { StartInfo } from './home/HomeScreen';
 import { serverFromUrl } from './net/serverConfig';
 import { confirmLeave, hideQuitButton, showQuitButton } from './ui/QuitButton';
 import { hideOverlay, setHomeHandler } from './net/NetOverlay';
-import { hideWaitingRoom } from './lobby/WaitingRoom';
+import { hideWaitingRoom, showWaitingRoom } from './lobby/WaitingRoom';
 import { setAudioMode } from './audio/director';
 import { configureEndScreen, showEscapeResult, hideEscapeResult, hideChaseStartCue } from './ui/phantomHud';
 
@@ -77,6 +77,21 @@ window.addEventListener('load', () => {
       ? endScreenCopy({ result: 'escaped', winnerName: 'A player' })
       : endScreenCopy({ result: 'phantom-wins', reason: 'caught' });
     showEscapeResult(copy.title, copy.summary, endKind);
+    return;
+  }
+
+  // Offline / QA: ?debug=waiting shows the waiting screen with Quit clickable above it.
+  if (debugWaitingScreen()) {
+    showWaitingRoom('—', undefined, true, 'players-hiding');
+    const q = document.getElementById('pe-quit');
+    if (q) Object.assign((q as HTMLElement).style, { left: '12px', top: '12px', width: '48px', height: '48px' });
+    showQuitButton(async () => {
+      if (await confirmLeave()) {
+        hideWaitingRoom();
+        hideQuitButton();
+        openHome({ afterGame: true });
+      }
+    });
     return;
   }
 

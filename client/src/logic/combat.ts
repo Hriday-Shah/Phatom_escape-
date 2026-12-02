@@ -73,6 +73,32 @@ export function catchTarget(
   return best;
 }
 
+/**
+ * When Catch should show as in-range. Online rooms use only the server hint
+ * (`catchReady`); the local fallback is for offline play and, when given, a
+ * wall-aware `los`.
+ */
+export function catchButtonLit(input: {
+  canAttempt: boolean;
+  online: boolean;
+  serverHint: boolean;
+  self: Body;
+  others: readonly Body[];
+  los: (f: number, ax: number, ay: number, bx: number, by: number) => boolean;
+}): boolean {
+  if (!input.canAttempt) return false;
+  if (input.online) return input.serverHint;
+  if (!input.others.length) return false;
+  return !!catchTarget(input.self, input.others, input.los, CATCH_SERVER_RANGE);
+}
+
+/** Short cue when the server refuses a Catch press. */
+export function catchRejectedMessage(error?: string): string {
+  if (error === 'stunned') return 'Stunned! You cannot move or Catch.';
+  if (error === 'not-allowed') return "Can't Catch now.";
+  return 'Catch missed — no one in reach.';
+}
+
 /** First body the segment from -> to passes within `radius` of, and the impact point on the line. */
 export function firstHit(
   from: { x: number; y: number }, to: { x: number; y: number }, bodies: readonly Body[], radius = PHANTOM_HIT_RADIUS,

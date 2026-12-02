@@ -84,6 +84,8 @@ export interface GameLink {
   sendShoot(dx: number, dy: number): void;
   /** Phantom phone: Catch has a target in range (server-checked). */
   onCatchReady(cb: (on: boolean) => void): () => void;
+  /** Server refused a Catch press. */
+  onCatchRejected(cb: (error: string) => void): () => void;
   /** A shot this phone fired, or one that stunned this Phantom. */
   onShot(cb: (s: ShotPayload) => void): () => void;
   /** A player was caught (everyone hears this). */
@@ -188,6 +190,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   private shotEv = new Emitter<[ShotPayload]>();
   private caughtEv = new Emitter<[string]>();
   private hideRejectedEv = new Emitter<[string]>();
+  private catchRejectedEv = new Emitter<[string]>();
   private paceEv = new Emitter<[PaceView]>();
   private phaseState: { view: PhasePayload; at: number } | null = null;
 
@@ -224,6 +227,9 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
       }
       if (m?.action === 'hideItem' && typeof m.error === 'string') {
         this.hideRejectedEv.emit(m.error);
+      }
+      if (m?.action === 'catch') {
+        this.catchRejectedEv.emit(typeof m.error === 'string' ? m.error : 'unknown');
       }
     });
     room.onMessage('kicked', () => { this.kicked = true; });
@@ -477,7 +483,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     this.left = true;
     saveSeat(null);
     // Nothing more reaches the (torn-down) lobby / game after a deliberate leave.
-    for (const e of [this.changes, this.poses, this.mapEv, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv, this.paceEv, this.catchEv, this.shotEv, this.caughtEv]) e.clear();
+    for (const e of [this.changes, this.poses, this.mapEv, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv, this.paceEv, this.catchEv, this.catchRejectedEv, this.shotEv, this.caughtEv]) e.clear();
     if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
     if (this.room.connection.isOpen) void this.room.leave(true); // else already gone (ended / dropped)
   }
@@ -547,6 +553,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   sendThrow(dx: number, dy: number): void { this.send('throw', { dx, dy }); }
   sendShoot(dx: number, dy: number): void { this.send('shoot', { dx, dy }); }
   onCatchReady(cb: (on: boolean) => void): () => void { cb(this.lastCatchReady); return this.catchEv.on(cb); }
+  onCatchRejected(cb: (error: string) => void): () => void { return this.catchRejectedEv.on(cb); }
   onShot(cb: (s: ShotPayload) => void): () => void { return this.shotEv.on(cb); }
   onCaught(cb: (id: string) => void): () => void { return this.caughtEv.on(cb); }
   sendItemDrop(x: number, y: number, spotId?: string | null): void { if (!this.left) this.room.send('itemDrop', { x, y, spotId: spotId ?? null }); }

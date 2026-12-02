@@ -8,8 +8,8 @@ import type { GameLink, ShotPayload } from '../net/ColyseusLobbyService';
 import type { PhasePayload } from '../net/protocol';
 import type { RoundRole } from '../logic/roundPhase';
 import type { WorldItem } from '../logic/items';
-import { CATCH_SERVER_RANGE, STUN_RANGE, THROW_RANGE, canShoot, castRay, catchTarget, reloadSecondsLeft, unitAim, type Body } from '../logic/combat';
-import { losBlockers, movementBlockers } from '../logic/worldCollision';
+import { STUN_RANGE, THROW_RANGE, canShoot, catchButtonLit, catchRejectedMessage, castRay, reloadSecondsLeft, unitAim, type Body } from '../logic/combat';
+import { hasLineOfSight, losBlockers, movementBlockers } from '../logic/worldCollision';
 import { sting } from '../audio/director';
 
 export interface CombatHost {
@@ -61,6 +61,10 @@ export class CombatController {
     const net = host.net();
     if (net) {
       this.unsubs.push(net.onCatchReady((on) => { this.catchReady = on; }));
+      this.unsubs.push(net.onCatchRejected((err) => {
+        this.catchReady = false;
+        this.host.ui()?.showDoorMessage?.(catchRejectedMessage(err), 2000);
+      }));
       this.unsubs.push(net.onShot((shot) => this.onShot(shot)));
       this.unsubs.push(net.onCaught((id) => this.onCaught(id)));
     }
@@ -118,12 +122,15 @@ export class CombatController {
   }
 
   private catchLit(): boolean {
-    if (!this.catchCanAttempt()) return false;
-    if (this.catchReady) return true;
-    const others = this.host.others?.() ?? [];
-    if (!others.length) return false;
     const p = this.host.pose();
-    return !!catchTarget({ id: 'self', x: p.x, y: p.y, f: p.f }, others, () => true, CATCH_SERVER_RANGE);
+    return catchButtonLit({
+      canAttempt: this.catchCanAttempt(),
+      online: !!this.host.net(),
+      serverHint: this.catchReady,
+      self: { id: 'self', x: p.x, y: p.y, f: p.f },
+      others: this.host.others?.() ?? [],
+      los: (f, ax, ay, bx, by) => hasLineOfSight(ax, ay, bx, by, losBlockers(false, f)),
+    });
   }
 
   private catchEnabled(): boolean {

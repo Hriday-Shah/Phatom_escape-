@@ -1,7 +1,10 @@
 /* In-game Quit / Home button and its confirm (placeholder; theme from :root in home.css).
-   #pe-quit's position and size are set inline from the shell layout (>= 48 CSS px). */
+   #pe-quit's position and size are set inline from the shell layout (>= 48 CSS px).
+   z-index 26 sits above the waiting screen (25) so Quit stays clickable there,
+   and below the end card (30) and cinematics (80). The confirm is a modal <dialog>
+   (top layer), so it still stacks above Quit. */
 #pe-quit {
-  position: fixed; z-index: 20; box-sizing: border-box; padding: 0;
+  position: fixed; z-index: 26; box-sizing: border-box; padding: 0;
   display: flex; align-items: center; justify-content: center;
   min-width: var(--pe-touch); min-height: var(--pe-touch);
   color: var(--pe-button-text); background: rgb(11 13 20 / 0.72);
