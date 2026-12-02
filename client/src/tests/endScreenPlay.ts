@@ -79,12 +79,26 @@ async function openEnd(page: Page, base: string, result: 'escaped' | 'phantom'):
   await canvas.waitFor({ state: 'attached' });
 }
 
+function isMissingBrowser(err: unknown): boolean {
+  const msg = String((err as Error)?.message ?? err);
+  return /Executable doesn't exist|browserType\.launch/i.test(msg);
+}
+
 export async function runEndScreenPlay(): Promise<void> {
   let vite: { url: string; close: () => Promise<void> } | undefined;
   let browser: Browser | undefined;
   try {
     vite = await listenVite();
-    browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    } catch (err) {
+      // Pages / CI images may not have Playwright browsers. Unit tests still ran.
+      if (isMissingBrowser(err)) {
+        console.log('  end-card Playwright: skipped (Chromium not installed)');
+        return;
+      }
+      throw err;
+    }
 
     // Mid-animation: doors / avatars are in flight; a tap jumps to the final state.
     {
