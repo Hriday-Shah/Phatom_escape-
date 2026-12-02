@@ -32,6 +32,7 @@ import { runEscapePuzzleTest } from './escapePuzzleTest';
 import { runEndScreenTest } from './endScreenTest';
 import { runEndingsTest } from './endingsTest';
 import { runEndScreenPlay } from './endScreenPlay';
+import { runLobbyLayoutPlay } from './lobbyLayoutPlay';
 import { runCombatTest } from './combatTest';
 import { runPickupTest } from './pickupTest';
 
@@ -69,6 +70,7 @@ try {
   runEndScreenTest();
   runEndingsTest();
   await runEndScreenPlay();
+  await runLobbyLayoutPlay();
   runCombatTest();
   runPickupTest();
   console.log('\n✅ All tests passed!');
