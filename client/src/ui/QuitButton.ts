@@ -6,7 +6,7 @@
  * joystick and the buttons in every layout).
  */
 import './quit.css';
-import { quitButtonBox, ShellLayout } from './shellLayout';
+import { hidingToolsBox, quitButtonBox, ShellLayout } from './shellLayout';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
@@ -16,8 +16,8 @@ export function placeQuitButton(layout: ShellLayout): void {
   if (!b) return;
   const q = quitButtonBox(layout);
   Object.assign(b.style, { left: `${q.x}px`, top: `${q.y}px`, width: `${q.w}px`, height: `${q.h}px` });
-  // The other top-left HUD buttons (Choose item, Code, Flashlight) start to the right
-  // of Quit so nothing sits on top of it in portrait or landscape (item 8).
+  // Flashlight stays to the right of Quit. The Phantom's hiding tools (Choose item,
+  // Code, End hiding, Skip hiding) sit in a panel next to the game controls.
   const gap = Math.max(6, layout.s * 2);
   const root = document.documentElement.style;
   root.setProperty('--pe-hud-left', `${q.x + q.w + gap}px`);
@@ -32,6 +32,13 @@ export function placeQuitButton(layout: ShellLayout): void {
   root.setProperty('--pe-action-left', `${ax}px`);
   root.setProperty('--pe-action-top', `${ay}px`);
   root.setProperty('--pe-action-left-2', `${ax + aw + gap}px`);
+  const tools = document.getElementById('pe-hide-tools');
+  if (tools) {
+    const tbox = hidingToolsBox(layout);
+    Object.assign(tools.style, {
+      left: `${tbox.x}px`, top: `${tbox.y}px`, width: `${tbox.w}px`, height: `${tbox.h}px`,
+    });
+  }
 }
 
 let ac: AbortController | null = null;
