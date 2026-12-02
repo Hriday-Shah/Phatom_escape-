@@ -8,7 +8,7 @@ import type { GameLink, ShotPayload } from '../net/ColyseusLobbyService';
 import type { PhasePayload } from '../net/protocol';
 import type { RoundRole } from '../logic/roundPhase';
 import type { WorldItem } from '../logic/items';
-import { STUN_RANGE, THROW_RANGE, canShoot, castRay, reloadSecondsLeft, unitAim } from '../logic/combat';
+import { CATCH_SERVER_RANGE, STUN_RANGE, THROW_RANGE, canShoot, castRay, catchTarget, reloadSecondsLeft, unitAim, type Body } from '../logic/combat';
 import { losBlockers, movementBlockers } from '../logic/worldCollision';
 
 export interface CombatHost {
@@ -20,6 +20,8 @@ export interface CombatHost {
   phaseAt(): number;
   selfId(): string | null;
   pose(): { x: number; y: number; f: number; facing: { x: number; y: number } };
+  /** Other players this phone can see (drawn poses), for a local Catch hint. */
+  others?(): Body[];
   held(): WorldItem | null;
   ui(): {
     setActionReady?: (r: { catch: boolean; shoot: boolean }) => void;
@@ -109,8 +111,22 @@ export class CombatController {
     });
   }
 
+  /** Catch can be tapped throughout chase; the gold face is a separate in-range hint. */
+  private catchCanAttempt(): boolean {
+    return this.host.role() === 'phantom' && this.host.phase()?.phase === 'chase' && !this.isStunned();
+  }
+
+  private catchLit(): boolean {
+    if (!this.catchCanAttempt()) return false;
+    if (this.catchReady) return true;
+    const others = this.host.others?.() ?? [];
+    if (!others.length) return false;
+    const p = this.host.pose();
+    return !!catchTarget({ id: 'self', x: p.x, y: p.y, f: p.f }, others, () => true, CATCH_SERVER_RANGE);
+  }
+
   private catchEnabled(): boolean {
-    return this.host.role() === 'phantom' && this.host.phase()?.phase === 'chase' && this.catchReady && !this.isStunned();
+    return this.catchLit();
   }
 
   /** Per frame: button readiness, the gun slot, desktop keys, stun notice. */
@@ -136,7 +152,7 @@ export class CombatController {
   }
 
   private onCatch(): void {
-    if (!this.catchEnabled()) return;
+    if (!this.catchCanAttempt()) return;
     this.host.net()?.sendCatch();
   }
 

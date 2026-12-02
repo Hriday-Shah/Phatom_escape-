@@ -6,7 +6,7 @@
  *   client -> server: colour {colour} | ready {ready} | settings {patch} | kick {id} | start {}
  *                     | pos {x, y, d, m, f} | spot {id, open}   (any hiding / search spot)
  *                     | pace {mode:'sneak'|'sprint'}
- *                     | itemPickup {id} | itemDrop {x, y, spotId}
+ *                     | itemPickup {id} | itemDrop {x, y, spotId} | unhideItem {spotId}
  *                     | minigameStart {} | minigameWin {log} | minigameClose {} | minigameInput {index}
  *                     | cutWire {} | battery {op:'insert'|'remove', slot?} | car {op:'place'|'remove', slot?}
  *                     | walkOut {} | catch {id?} | throw {dx, dy} | shoot {dx, dy}
@@ -161,6 +161,16 @@ export class HouseRoom extends Room {
         this.broadcastSpots();
       } else client.send('rejected', { action: 'hideItem', error: r.error });
     });
+    this.onMessage('unhideItem', (client, msg) => {
+      if (!this.allow(client, 'act')) return;
+      const spotId = msg && typeof msg === 'object' && typeof (msg as { spotId?: unknown }).spotId === 'string'
+        ? (msg as { spotId: string }).spotId : '';
+      const r = this.logic.takeHiddenItem(client.sessionId, spotId);
+      if (r.ok) {
+        this.sendItemsToAll();
+        this.broadcastSpots();
+      } else client.send('rejected', { action: 'unhideItem', error: r.error });
+    });
     this.onMessage('endHiding', (client) => {
       if (!this.allow(client, 'act')) return;
       const r = this.logic.endHiding(client.sessionId, Date.now());
@@ -310,7 +320,9 @@ export class HouseRoom extends Room {
       const id = this.logic.playerId(c.sessionId);
       if (!id || this.logic.roleOf(id) !== 'phantom') continue;
       const on = !!this.logic.catchTargetFor(id, now);
-      if (this.lastCatch.get(id) === on) continue;
+      // Always re-send while in range so a late subscriber or a dropped packet
+      // cannot leave the Catch button dark for the rest of the chase.
+      if (!on && this.lastCatch.get(id) === on) continue;
       this.lastCatch.set(id, on);
       c.send('catchReady', { on });
     }

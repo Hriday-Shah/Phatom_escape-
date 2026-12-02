@@ -30,7 +30,7 @@ export const CLOSE_KICKED = 4001;
 export const CLOSE_FLOOD = 4002;
 
 /** The server holds a dropped player's seat this long (server RECONNECT_SECONDS default). */
-export const RECONNECT_WINDOW_MS = 32_000; // the server keeps the seat 30 s (RECONNECT_SECONDS), plus a little slack
+export const RECONNECT_WINDOW_MS = 62_000; // the server keeps the seat 60 s (RECONNECT_SECONDS), plus a little slack
 /** Time between reconnection attempts. */
 export const RECONNECT_RETRY_MS = 2_000;
 
@@ -49,7 +49,7 @@ export const SILENCE_DROP_MS = 10000;
 /** How long Create / Join wait for a sleeping free-tier server to wake (Render free: about a minute). */
 export const WAKE_MAX_MS = 75000;
 /** Shown while waiting for it. */
-export const WAKING_TEXT = 'Waking up the game server… free hosting can take up to a minute.';
+export const WAKING_TEXT = 'Waking up the game server… it can take up to a minute.';
 
 import type { RoundPhase, RoundRole } from '../logic/roundPhase';
 import type { PuzzleSnapshot } from '../logic/escapePuzzle';

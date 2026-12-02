@@ -1,7 +1,7 @@
 /** Stage 5/6 shared rules: Catch reach, throw / shot rays, hit test, Shoot gating, throw ripple. */
 import assert from 'node:assert/strict';
 import {
-  CATCH_RANGE, STUN_RANGE, THROW_HEAR_RANGE, canShoot, castRay, catchTarget, endLine, firstHit, reloadSecondsLeft, unitAim,
+  CATCH_RANGE, CATCH_SERVER_RANGE, CATCH_POINT_BLANK, STUN_RANGE, THROW_HEAR_RANGE, canShoot, castRay, catchTarget, endLine, firstHit, reloadSecondsLeft, unitAim,
 } from '../logic/combat';
 import { PHANTOM_DARK_VISION_RADIUS } from '../config/lightConfig';
 import { SPRINT_RANGE, footstepRange, footstepRipple, hearsFootstep } from '../logic/footsteps';
@@ -17,8 +17,12 @@ export function runCombatTest(): void {
   assert.equal(catchTarget(ph, [{ id: 'a', x: CATCH_RANGE - 1, y: 0, f: 0 }], open), 'a');
   assert.equal(catchTarget(ph, [{ id: 'a', x: CATCH_RANGE + 1, y: 0, f: 0 }], open), null, 'just outside');
   assert.equal(catchTarget(ph, [{ id: 'a', x: 10, y: 0, f: 1 }], open), null, 'other floor');
-  assert.equal(catchTarget(ph, [{ id: 'a', x: 10, y: 0, f: 0 }], () => false), null, 'through a wall');
+  assert.equal(catchTarget(ph, [{ id: 'a', x: CATCH_POINT_BLANK + 8, y: 0, f: 0 }], () => false), null, 'through a wall');
   assert.equal(catchTarget(ph, [{ id: 'a', x: 40, y: 0, f: 0 }, { id: 'b', x: 20, y: 0, f: 0 }], open), 'b', 'nearest');
+  assert.ok(CATCH_SERVER_RANGE > CATCH_RANGE && CATCH_SERVER_RANGE < PHANTOM_DARK_VISION_RADIUS, 'server Catch is forgiving but shorter than sight');
+  assert.equal(catchTarget(ph, [{ id: 'a', x: CATCH_RANGE + 10, y: 0, f: 0 }], open, CATCH_SERVER_RANGE), 'a', 'lag tolerance still reaches');
+  assert.equal(catchTarget(ph, [{ id: 'a', x: CATCH_SERVER_RANGE + 1, y: 0, f: 0 }], open, CATCH_SERVER_RANGE), null, 'still capped');
+  assert.equal(catchTarget(ph, [{ id: 'a', x: CATCH_POINT_BLANK - 1, y: 0, f: 0 }], () => false, CATCH_SERVER_RANGE), 'a', 'point-blank ignores a clipped wall corner');
 
   const wall = [{ x: 100, y: -50, width: 10, height: 100 }];
   const ray = castRay({ x: 0, y: 0 }, { x: 1, y: 0 }, 300, wall, 3);

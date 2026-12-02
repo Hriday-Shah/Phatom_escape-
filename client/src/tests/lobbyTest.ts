@@ -1,10 +1,16 @@
 /** Placeholder lobby logic: colours unique, kick, host-only settings / start, ready, leave. */
+import { WAKING_TEXT } from '../net/protocol';
+import { searchDurationMs } from '../logic/roundPhase';
+import { mainDoorBlockedMessage } from '../logic/escapePuzzle';
 import { DEFAULT_SETTINGS, LobbyRoom, LocalLobbyService, MAX_PLAYERS, NUMERIC_SETTINGS, PLACEHOLDER_HOST_NAME, PLAYER_COLOURS, SETTING_LIMITS, clampSetting, makeRoomCode, validSettings, hoodieTint, DEFAULT_HOODIE_TINT, maxPhantoms, parseSettingInput, placeholderName, placeholderHostName } from '../lobby/lobby';
 
 export function runLobbyTest(): void {
   console.log('\n=== LOBBY TEST ===');
   const errors: string[] = [];
   const t = (cond: boolean, what: string) => { if (!cond) errors.push(what); };
+  t(WAKING_TEXT.includes('it can take up to a minute') && !WAKING_TEXT.includes('free hosting'), 'waking line no longer mentions free hosting');
+  t(searchDurationMs() === 30_000 && searchDurationMs({ searchMinutes: 1 }) === 60_000 && searchDurationMs({ searchSeconds: 45 }) === 45_000, 'search length prefers seconds, default 30s');
+  t(mainDoorBlockedMessage({ wireCut: false, batteries: [null, null, null, null], cars: [null, null, null, null], doorOpen: false }).includes('cut the wire'), 'main door toast lists unfinished tasks');
 
   const room = new LobbyRoom('ABC123', 'Host');
   const host = room.hostId;
@@ -33,7 +39,7 @@ export function runLobbyTest(): void {
   room.state.players.forEach((p) => room.setReady(p.id, true)); t(room.allReady(), 'all ready');
   // Settings: defaults and ranges as specified.
   const spec: Record<string, [number, number, number]> = {
-    hidingMinutes: [5, 1, 10], searchMinutes: [5, 1, 10], chaseMinutes: [20, 5, 40], stunSeconds: [30, 10, 60],
+    hidingMinutes: [5, 1, 10], searchSeconds: [30, 15, 300], chaseMinutes: [20, 5, 40], stunSeconds: [30, 10, 60],
     reloadMinutes: [5, 1, 10], sneakSeconds: [10, 5, 20], sneakCooldownSeconds: [30, 10, 90],
     sprintSeconds: [10, 5, 20], sprintCooldownSeconds: [30, 10, 90], phantoms: [1, 1, 3],
   };
@@ -48,7 +54,9 @@ export function runLobbyTest(): void {
   // Clamping to the ranges (and snapping to the step).
   const cl = (patch: object) => validSettings(DEFAULT_SETTINGS, patch as any);
   t(cl({ chaseMinutes: 99 })?.chaseMinutes === 40 && cl({ chaseMinutes: 0 })?.chaseMinutes === 5, 'chase clamped to 5-40');
-  t(cl({ hidingMinutes: -3 })?.hidingMinutes === 1 && cl({ searchMinutes: 11 })?.searchMinutes === 10, 'hiding / search clamped to 1-10');
+  t(cl({ hidingMinutes: -3 })?.hidingMinutes === 1, 'hiding clamped to 1-10');
+  t(cl({ searchSeconds: 5 })?.searchSeconds === 15 && cl({ searchSeconds: 400 })?.searchSeconds === 300 && cl({ searchSeconds: 40 })?.searchSeconds === 45, 'search clamped to 15-300 s, snapped to 15');
+  t(cl({ searchMinutes: 1 })?.searchSeconds === 60 && cl({ searchMinutes: 11 })?.searchSeconds === 300, 'legacy searchMinutes is converted to seconds and clamped');
   t(cl({ stunSeconds: 5 })?.stunSeconds === 10 && cl({ stunSeconds: 61 })?.stunSeconds === 60 && cl({ stunSeconds: 33 })?.stunSeconds === 35, 'stun clamped to 10-60, snapped to 5 s');
   t(cl({ reloadMinutes: 1e9 })?.reloadMinutes === 10 && cl({ reloadMinutes: 2.4 })?.reloadMinutes === 2, 'reload clamped and rounded');
   t(cl({ sneakSeconds: 1 })?.sneakSeconds === 5 && cl({ sneakSeconds: 25 })?.sneakSeconds === 20, 'sneak clamped to 5-20');

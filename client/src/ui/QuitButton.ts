@@ -24,6 +24,14 @@ export function placeQuitButton(layout: ShellLayout): void {
   root.setProperty('--pe-hud-top', `${q.y}px`);
   root.setProperty('--pe-hud-size', `${q.h}px`);
   root.setProperty('--pe-hud-gap', `${gap}px`);
+  // Pick up / Open door sit just above the Place (interact) button, in the shell, not on the map.
+  const place = layout.buttons.interact.button;
+  const aw = Math.max(place.w, 72);
+  const ax = place.x;
+  const ay = Math.max(0, place.y - place.h - gap);
+  root.setProperty('--pe-action-left', `${ax}px`);
+  root.setProperty('--pe-action-top', `${ay}px`);
+  root.setProperty('--pe-action-left-2', `${ax + aw + gap}px`);
 }
 
 let ac: AbortController | null = null;

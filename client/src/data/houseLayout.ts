@@ -101,13 +101,13 @@ export const houseLayout: HouseLayout = {
   height: 760,
   
   rooms: [
-    { id: 'bedroom', name: 'Bedroom', x: 70, y: 140, width: 360, height: 240, floorColor: 0x8B7355 },
-    { id: 'entrance', name: 'Entrance', x: 150, y: 380, width: 280, height: 110, floorColor: 0x9B8B7E },
-    { id: 'living', name: 'Living Room', x: 430, y: 100, width: 380, height: 200, floorColor: 0xA0826D },
-    { id: 'dining', name: 'Dining Area', x: 430, y: 300, width: 380, height: 190, floorColor: 0xA0826D },
-    { id: 'bathroom', name: 'Bathroom', x: 810, y: 100, width: 160, height: 130, floorColor: 0xC0C0C0 },
-    { id: 'foyer', name: 'Foyer', x: 810, y: 230, width: 160, height: 80, floorColor: 0x9B8B7E },
-    { id: 'kitchen', name: 'Kitchen', x: 810, y: 310, width: 280, height: 300, floorColor: 0xB8B8B8 },
+    { id: 'bedroom', name: 'Bedroom', x: 70, y: 140, width: 360, height: 240, floorColor: 0x4a5560 },
+    { id: 'entrance', name: 'Entrance', x: 150, y: 380, width: 280, height: 110, floorColor: 0x3e4a54 },
+    { id: 'living', name: 'Living Room', x: 430, y: 100, width: 380, height: 200, floorColor: 0x45525c },
+    { id: 'dining', name: 'Dining Area', x: 430, y: 300, width: 380, height: 190, floorColor: 0x45525c },
+    { id: 'bathroom', name: 'Bathroom', x: 810, y: 100, width: 160, height: 130, floorColor: 0x5a656c },
+    { id: 'foyer', name: 'Foyer', x: 810, y: 230, width: 160, height: 80, floorColor: 0x3e4a54 },
+    { id: 'kitchen', name: 'Kitchen', x: 810, y: 310, width: 280, height: 300, floorColor: 0x4e585e },
   ],
 
   walls: [
@@ -461,5 +461,20 @@ export const houseLayout: HouseLayout = {
       rotation: 270,
       artCrop: { x: 0, y: 0, w: 27, h: 18 },
     },
+    // Gothic decor (item 10): keep doors and the stair pad clear.
+    { id: 'gothic_clock', name: 'Grandfather clock', x: 372, y: 148, width: 32, height: 56, blocking: false, texture: 'ph_clock' },
+    { id: 'gothic_armchair', name: 'Armchair', x: 372, y: 330, width: 36, height: 32, blocking: false, texture: 'ph_armchair' },
+    { id: 'gothic_portrait_bed', name: 'Portrait', x: 200, y: 148, width: 24, height: 32, blocking: false, texture: 'ph_portrait' },
+    { id: 'gothic_coat_rack', name: 'Coat rack', x: 162, y: 400, width: 24, height: 48, blocking: false, texture: 'ph_coat_rack' },
+    { id: 'gothic_entrance_rug', name: 'Rug', x: 210, y: 410, width: 80, height: 48, blocking: false, texture: 'ph_gothic_rug' },
+    { id: 'gothic_urn_living', name: 'Urn', x: 444, y: 112, width: 20, height: 28, blocking: false, texture: 'ph_urn' },
+    { id: 'gothic_candlestand_living', name: 'Candlestand', x: 786, y: 112, width: 16, height: 32, blocking: false, texture: 'ph_candlestand' },
+    { id: 'gothic_portrait_living', name: 'Portrait', x: 760, y: 112, width: 24, height: 32, blocking: false, texture: 'ph_portrait' },
+    { id: 'gothic_dining_rug', name: 'Rug', x: 540, y: 360, width: 80, height: 48, blocking: false, texture: 'ph_gothic_rug' },
+    { id: 'gothic_candelabra', name: 'Candelabra', x: 606, y: 436, width: 28, height: 20, blocking: false, texture: 'ph_candelabra' },
+    { id: 'gothic_sconce_foyer', name: 'Sconce', x: 816, y: 236, width: 12, height: 16, blocking: false, texture: 'ph_sconce' },
+    { id: 'gothic_bust', name: 'Bust', x: 940, y: 270, width: 16, height: 24, blocking: false, texture: 'ph_bust' },
+    { id: 'gothic_chest', name: 'Chest', x: 850, y: 480, width: 32, height: 20, blocking: false, texture: 'ph_iron_chest' },
+    { id: 'gothic_sconce_bath', name: 'Sconce', x: 816, y: 108, width: 12, height: 16, blocking: false, texture: 'ph_sconce' },
   ],
 };

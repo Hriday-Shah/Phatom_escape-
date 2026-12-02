@@ -2,23 +2,27 @@ import Phaser from 'phaser';
 import { gameDpr } from '../config/display';
 import { ButtonId, ShellLayout, snapToDevice } from '../ui/shellLayout';
 import { THROW_DRAG_MIN } from '../logic/combat';
+import { ensureHudIcons } from '../ui/hudIcons';
 
-const ICONS: Record<Exclude<ButtonId, 'sprint'>, string> = {
-  interact: 'icon_interact', drop: 'icon_drop', sneak: 'icon_sneak', shoot: 'icon_shoot',
+const ICONS: Record<ButtonId, string> = {
+  interact: 'icon_interact', drop: 'icon_drop', sneak: 'icon_sneak', shoot: 'icon_shoot', sprint: 'icon_sprint',
 };
 
-type ButtonIcon = Phaser.GameObjects.Image | Phaser.GameObjects.Text;
+type ButtonIcon = Phaser.GameObjects.Image;
 export type PaceFace = 'ready' | 'on' | 'wait';
 
 /**
  * The console's round buttons (btn_round + 12x12 icon at +6,+5; pressed: btn_round_pressed,
  * icon at +6,+6) and the item slot, which sits inside the game screen (top-right).
- * Sprint has no approved icon, so it uses the same round button with a ">>" mark.
+ * Sprint uses a drawn chevron icon with a distinct active (teal) state. On a Phantom
+ * phone the sneak button shows a Catch claw icon, gold when a target is in range.
  * Hit area = the whole 28*s socket (>= 56 CSS px; the button art itself is >= 48).
  */
 export class UIControls {
   private scene: Phaser.Scene;
-  private buttons = new Map<ButtonId, { face: Phaser.GameObjects.Image; icon: ButtonIcon; zone: Phaser.GameObjects.Zone; enabled: boolean }>();
+  private buttons = new Map<ButtonId, { face: Phaser.GameObjects.Image; icon: ButtonIcon; glow: Phaser.GameObjects.Arc; zone: Phaser.GameObjects.Zone; enabled: boolean }>();
+  private phantom = false;
+  private pace: Partial<Record<'sneak' | 'sprint', PaceFace>> = {};
   private itemSlot: Phaser.GameObjects.Container;
   private heldIcon: Phaser.GameObjects.GameObject | null = null;
   private layout: ShellLayout | null = null;
@@ -27,6 +31,7 @@ export class UIControls {
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
+    ensureHudIcons(scene);
     (['sprint', 'drop', 'shoot', 'sneak', 'interact'] as ButtonId[]).forEach((id) => this.createButton(id));
     this.itemSlot = scene.add.container(0, 0).setDepth(1000);
     if (scene.textures.exists('ui_item_slot')) {
@@ -42,14 +47,11 @@ export class UIControls {
   private createButton(id: ButtonId): void {
     const s = this.scene;
     const enabled = this.enabled[id];
+    const glow = s.add.circle(0, 0, 1, 0x9ad0c8, 0).setDepth(999);
     const face = s.add.image(0, 0, enabled ? 'btn_round' : 'btn_round_disabled').setOrigin(0, 0).setDepth(1000);
-    const icon: ButtonIcon = id === 'sprint'
-      ? s.add.text(0, 0, '>>', {
-        fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#f4f1ea', fontStyle: 'bold',
-      }).setOrigin(0.5, 0.5).setDepth(1001)
-      : s.add.image(0, 0, id === 'shoot' && !enabled ? 'icon_shoot_disabled' : ICONS[id]).setOrigin(0, 0).setDepth(1001);
+    const icon: ButtonIcon = s.add.image(0, 0, id === 'shoot' && !enabled ? 'icon_shoot_disabled' : ICONS[id]).setOrigin(0, 0).setDepth(1001);
     const zone = s.add.zone(0, 0, 1, 1).setOrigin(0, 0).setDepth(1002);
-    const entry = { face, icon, zone, enabled };
+    const entry = { face, icon, glow, zone, enabled };
     this.buttons.set(id, entry);
     zone.setInteractive();
     zone.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
@@ -109,13 +111,22 @@ export class UIControls {
   private placeIcon(id: ButtonId, pressed: boolean, box: { x: number; y: number; w: number; h: number }, s: number): void {
     const b = this.buttons.get(id);
     if (!b) return;
-    if (b.icon instanceof Phaser.GameObjects.Text) {
-      b.icon.setFontSize(`${Math.max(11, Math.round(9 * s))}px`);
-      b.icon.setResolution(this.layout?.dpr ?? 1);
-      b.icon.setPosition(box.x + box.w / 2, box.y + box.h / 2 + (pressed ? s : 0));
-      return;
-    }
     b.icon.setPosition(box.x + 6 * s, box.y + (pressed ? 6 : 5) * s); // k*6/dpr: whole device px
+    this.placeGlow(b, box);
+  }
+
+  private placeGlow(b: { glow: Phaser.GameObjects.Arc }, box: { x: number; y: number; w: number; h: number }): void {
+    // The shell covers anything outside the button hole, so the ring lives inside the face.
+    b.glow.setPosition(box.x + box.w / 2, box.y + box.h / 2).setRadius(box.w * 0.40).setDepth(1000.5);
+  }
+
+  /** Phantom phones show Catch on the sneak socket; players show Sneak. */
+  public setRoleIcons(phantom: boolean): void {
+    this.phantom = phantom;
+    const b = this.buttons.get('sneak');
+    if (b) this.paintSneakOrCatch();
+    const sp = this.buttons.get('sprint');
+    if (sp && this.layout) this.paintSprint(this.pace.sprint ?? (sp.enabled ? 'ready' : 'wait'));
   }
 
   /**
@@ -127,10 +138,48 @@ export class UIControls {
     if (!b) return;
     b.enabled = face === 'ready';
     this.enabled[id] = b.enabled;
+    this.pace[id] = face;
+    if (id === 'sprint') this.paintSprint(face);
+    else {
+      b.face.setTexture(face === 'wait' ? 'btn_round_disabled' : face === 'on' ? 'btn_round_pressed' : 'btn_round');
+      b.icon.setAlpha(face === 'wait' ? 0.45 : 1);
+      b.glow.setFillStyle(0x9ad0c8, 0).setStrokeStyle(0, 0x9ad0c8, 0);
+      b.face.clearTint();
+      if (this.layout) this.placeIcon(id, face === 'on', this.layout.buttons[id].button, this.layout.s);
+    }
+  }
+
+  private paintSprint(face: PaceFace): void {
+    const b = this.buttons.get('sprint');
+    if (!b) return;
     b.face.setTexture(face === 'wait' ? 'btn_round_disabled' : face === 'on' ? 'btn_round_pressed' : 'btn_round');
-    if (b.icon instanceof Phaser.GameObjects.Text) b.icon.setAlpha(face === 'wait' ? 0.4 : 1);
-    else b.icon.setAlpha(face === 'wait' ? 0.45 : 1);
-    if (this.layout) this.placeIcon(id, face === 'on', this.layout.buttons[id].button, this.layout.s);
+    const on = face === 'on';
+    b.icon.setTexture(on ? 'icon_sprint_on' : 'icon_sprint').setAlpha(face === 'wait' ? 0.4 : 1);
+    b.face.setTint(on ? 0x7ee8d8 : 0xffffff);
+    const stroke = on && this.layout ? Math.max(2, this.layout.buttons.sprint.button.w * 0.08) : 0;
+    b.glow.setFillStyle(0x7ef0e0, 0);
+    b.glow.setStrokeStyle(stroke, 0xb8fff0, on ? 1 : 0);
+    if (this.layout) this.placeIcon('sprint', on, this.layout.buttons.sprint.button, this.layout.s);
+  }
+
+  private catchLit = false;
+
+  /** Gold Catch face when a player is in range. The button stays tappable either way in chase. */
+  public setCatchLit(on: boolean): void {
+    this.catchLit = on;
+    this.paintSneakOrCatch();
+  }
+
+  private paintSneakOrCatch(): void {
+    const b = this.buttons.get('sneak');
+    if (!b) return;
+    const ready = this.phantom && this.catchLit;
+    b.icon.setTexture(this.phantom ? (ready ? 'icon_catch_ready' : 'icon_catch') : 'icon_sneak').setAlpha(b.enabled ? 1 : 0.45);
+    b.face.setTint(ready ? 0xffd978 : 0xffffff);
+    const stroke = ready && this.layout ? Math.max(2, this.layout.buttons.sneak.button.w * 0.08) : 0;
+    b.glow.setFillStyle(0xe8c878, 0);
+    b.glow.setStrokeStyle(stroke, 0xffe7a0, ready ? 1 : 0);
+    if (this.layout) this.placeIcon('sneak', false, this.layout.buttons.sneak.button, this.layout.s);
   }
 
   /** Centre of a button in CSS px (tests derive tap positions from this). */
@@ -146,10 +195,15 @@ export class UIControls {
       const r = layout.buttons[id];
       b.face.setScale(s).setPosition(r.button.x, r.button.y);
       b.icon.setScale(s);
+      this.placeGlow(b, r.button);
       b.zone.setPosition(r.socket.x, r.socket.y).setSize(r.socket.w, r.socket.h);
       b.zone.input?.hitArea.setTo(0, 0, r.socket.w, r.socket.h);
       this.setPressed(id, false);
     }
+    // Restore pace / Catch faces that setPressed would have flattened.
+    if (this.pace.sprint) this.paintSprint(this.pace.sprint);
+    if (this.pace.sneak) this.setPaceFace('sneak', this.pace.sneak);
+    this.paintSneakOrCatch();
     // Item slot: inside the screen, top-right (ui_item_slot is 120 px = 4x art; 2 CSS per art px).
     const scr = layout.screen;
     const size = Math.min(60, Math.floor(scr.w * 0.2), Math.floor(scr.h * 0.2));
@@ -224,8 +278,10 @@ export class UIControls {
     b.enabled = on;
     this.enabled[id] = on;
     if (b.face.texture) b.face.setTexture(on ? 'btn_round' : 'btn_round_disabled');
-    if (id === 'shoot' && b.icon instanceof Phaser.GameObjects.Image) b.icon.setTexture(on ? 'icon_shoot' : 'icon_shoot_disabled');
-    if (b.icon instanceof Phaser.GameObjects.Text) b.icon.setAlpha(on ? 1 : 0.4);
+    b.icon.setAlpha(on ? 1 : 0.45);
+    if (id === 'shoot') b.icon.setTexture(on ? 'icon_shoot' : 'icon_shoot_disabled');
+    if (id === 'sprint') this.paintSprint(on ? 'ready' : 'wait');
+    if (id === 'sneak') this.paintSneakOrCatch();
   }
 
   public setButtonVisible(id: ButtonId, on: boolean): void {
@@ -233,6 +289,7 @@ export class UIControls {
     if (!b) return;
     b.face.setVisible(on);
     b.icon.setVisible(on);
+    b.glow.setVisible(on);
     b.zone.setVisible(on);
     if (!on) b.zone.disableInteractive();
     else b.zone.setInteractive();
@@ -240,7 +297,7 @@ export class UIControls {
 
   public destroy(): void {
     this.aim?.stop();
-    this.buttons.forEach((b) => { b.face.destroy(); b.icon.destroy(); b.zone.destroy(); });
+    this.buttons.forEach((b) => { b.face.destroy(); b.icon.destroy(); b.glow.destroy(); b.zone.destroy(); });
     this.buttons.clear();
     this.heldIcon = null;
     this.itemSlot.destroy();

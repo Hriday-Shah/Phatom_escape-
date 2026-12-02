@@ -1,6 +1,6 @@
 /** Server room-logic unit tests (npm test -w server). */
 import assert from 'node:assert/strict';
-import { HouseLogic, MAX_ELAPSED_MS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
+import { HouseLogic, MAX_ELAPSED_MS, RECONNECT_SECONDS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
 import { formatPhaseClock, phaseRemainingMs, pickPhantoms, rippleFor } from '../../../client/src/logic/roundPhase';
 import { DEFAULT_SETTINGS, MAX_PLAYERS, maxPhantoms, PLAYER_COLOURS, SETTING_LIMITS } from '../../../client/src/lobby/lobby';
 import { PLAYER_SPEED } from '../../../client/src/config/physicsConfig';
@@ -23,7 +23,7 @@ import type { ItemKind, ToyCarColour } from '../../../client/src/logic/items';
 import { isOpenSurfaceSpot } from '../../../client/src/data/allSpots';
 import { solvingLog, replayWin, createPuzzle } from '../../../client/src/logic/minigames/replay';
 import { DEV_SKIP_HIDING } from '../../../client/src/logic/devFlags';
-import { CATCH_RANGE, THROW_RANGE } from '../../../client/src/logic/combat';
+import { CATCH_RANGE, CATCH_SERVER_RANGE, THROW_RANGE } from '../../../client/src/logic/combat';
 
 let n = 0;
 const test = (name: string, f: () => void) => { f(); n++; console.log(`  ✓ ${name}`); };
@@ -692,21 +692,29 @@ test('R15-2: a win must replay; empty and forged logs are rejected', () => {
 });
 
 test('R15-3: spot contents go only to the opener or to players who can see the spot', () => {
-  const h = room(2);
+  const h = room(3);
   h.start('s0', 0);
   h.items!.placeControllerForTest('study_drawer_1');
-  standAtSpot(h, 's0', 'study_drawer_1', 1000);
-  assert.ok(h.setSpot('s0', { id: 'study_drawer_1', open: true }));
-  const opener = h.itemListFor(h.playerId('s0')!);
+  const players: string[] = [];
+  for (const s of ['s0', 's1', 's2']) {
+    const id = h.playerId(s);
+    if (id && h.roleOf(id) === 'player') players.push(s);
+  }
+  const openerS = players[0]!, otherS = players[1]!;
+  // Drawers close when hiding ends; a player must open the spot in search.
+  enterSearch(h, h.roundView()!.serverNow);
+  const now = h.roundView()!.serverNow;
+  standAtSpot(h, openerS, 'study_drawer_1', now);
+  assert.ok(h.setSpot(openerS, { id: 'study_drawer_1', open: true }));
+  const opener = h.itemListFor(h.playerId(openerS)!);
   assert.equal(opener.length, 1);
   assert.equal(opener[0]!.spotId, 'study_drawer_1');
-  // Search lets the other player in at the entrance — a wall still blocks the study.
-  enterSearch(h, h.roundView()!.serverNow);
-  const other = h.itemListFor(h.playerId('s1')!);
+  // The other player is still at the entrance — a wall still blocks the study.
+  const other = h.itemListFor(h.playerId(otherS)!);
   assert.equal(other.length, 0, 'remote player must not receive hidden contents');
   // Walk the other player beside the open spot: they can now see it.
-  standAtSpot(h, 's1', 'study_drawer_1', h.roundView()!.endsAt);
-  assert.equal(h.itemListFor(h.playerId('s1')!).length, 1);
+  standAtSpot(h, otherS, 'study_drawer_1', h.roundView()!.endsAt);
+  assert.equal(h.itemListFor(h.playerId(otherS)!).length, 1);
 });
 
 test('R15-10: clamping a far drop to reach must not go through a wall', () => {
@@ -1080,6 +1088,27 @@ test('reconnect and host migration keep the role and the phase clock', () => {
   assert.equal(h.roundView()!.endsAt, endsAt, 'the new host keeps the same clock');
 });
 
+test('item 23: reload grace is 60s; a dropped Phantom or host does not disturb the round', () => {
+  assert.equal(RECONNECT_SECONDS, 60);
+  const h = room(3, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  const player = sessionRole(h, 'player');
+  const hostId = h.snapshot().hostId;
+  const endsAt = h.roundView()!.endsAt;
+  assert.equal(h.roundView()!.phase, 'hiding');
+  assert.ok(h.drop(phantom));
+  assert.equal(h.roundView()!.phase, 'hiding', 'search does not start while the Phantom may still reconnect');
+  assert.equal(h.snapshot().hostId, hostId);
+  assert.equal(h.roleOf(h.playerId(phantom)!), 'phantom');
+  assert.equal(h.roundView()!.endsAt, endsAt);
+  assert.equal(h.reconnect(phantom), true);
+  assert.equal(h.roundView()!.phase, 'hiding');
+  assert.equal(h.roleOf(h.playerId(phantom)!), 'phantom');
+  assert.ok(h.drop(player));
+  assert.equal(h.roundView()!.phase, 'hiding');
+  assert.equal(h.reconnect(player), true);
+});
 
 function reportSlidePass(from: { x: number; y: number }, dirX: number, dirY: number, passBedroom: boolean): { x: number; y: number } {
   const blockers = movementBlockers(false, FLOOR_GROUND, passBedroom);
@@ -1174,7 +1203,7 @@ test('a Phantom in hiding sees items in open spots without the search opener rul
   h.items!.placeControllerForTest('fridge');
   standAtSpot(h, phantom, 'study_drawer_1', 1000);
   assert.ok(h.placeHiddenItem(phantom, 'bullet', 'study_drawer_1'));
-  assert.ok(h.setSpot(phantom, { id: 'study_drawer_1', open: true })?.open);
+  assert.equal(h.isSpotOpen('study_drawer_1'), true, 'hiding an item leaves the drawer open');
   const list = h.itemListFor(h.playerId(phantom)!);
   assert.equal(list.find((i) => i.kind === 'bullet')?.spotId, 'study_drawer_1');
   standAtSpot(h, phantom, 'study_drawer_1', 2000);
@@ -1197,6 +1226,43 @@ test('each menu instance can be hidden only once (battery variant and toy car co
   const noVar = h.placeHiddenItem(phantom, 'battery', 'study_drawer_2', undefined);
   assert.equal(noVar.ok, false);
   assert.equal(noVar.error, 'missing-variant');
+});
+
+
+test('hiding leaves the drawer open, and the Phantom can pick the item back', () => {
+  const h = room(2, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  const player = sessionRole(h, 'player');
+  h.items!.placeControllerForTest('fridge');
+  assert.equal(hideAt(h, phantom, 'bullet', 'study_drawer_1', undefined, 100).ok, true);
+  assert.equal(h.isSpotOpen('study_drawer_1'), true, 'a just-filled drawer stays open in hiding');
+  standAtSpot(h, phantom, 'fridge', 150);
+  const far = h.takeHiddenItem(phantom, 'study_drawer_1');
+  assert.equal(far.ok, false);
+  assert.equal(far.error, 'too-far');
+  standAtSpot(h, phantom, 'study_drawer_1', 200);
+  const asPlayer = h.takeHiddenItem(player, 'study_drawer_1');
+  assert.equal(asPlayer.ok, false);
+  const took = h.takeHiddenItem(phantom, 'study_drawer_1');
+  assert.equal(took.ok, true, took.error);
+  assert.equal(h.items!.items.some((i) => i.kind === 'bullet' && i.spotId === 'study_drawer_1'), false, 'the spot is empty again');
+  assert.equal(h.isSpotOpen('study_drawer_1'), false, 'an emptied drawer closes');
+  assert.equal(hideAt(h, phantom, 'bullet', 'sofa_d1', undefined, 300).ok, true, 'the item can be hidden again');
+});
+
+test('every hiding drawer closes when search starts; search lasts 30 seconds by default', () => {
+  const h = room(2, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  h.items!.placeControllerForTest('fridge');
+  assert.equal(hideAt(h, phantom, 'bullet', 'study_drawer_1', undefined, 100).ok, true);
+  assert.equal(h.isSpotOpen('study_drawer_1'), true);
+  const t0 = 8_000;
+  enterSearch(h, t0);
+  assert.equal(h.roundView()!.phase, 'search');
+  assert.equal(h.isSpotOpen('study_drawer_1'), false, 'drawers close when hiding ends');
+  assert.equal(h.roundView()!.endsAt - t0, 30_000, 'default search is 30 seconds');
 });
 
 test('auto-place at the end of hiding keeps the bedroom limit and never hides the key there', () => {
@@ -1360,9 +1426,8 @@ test('the Phantom keeps its kit after a spot closes; players never see that list
   const phantom = sessionRole(h, 'phantom');
   const player = sessionRole(h, 'player');
   assert.equal(hideAt(h, phantom, 'stun_gun', 'sofa_d1', undefined, 100).ok, true);
-  assert.equal(h.isSpotOpen('sofa_d1'), false, 'placed spots start closed');
+  assert.equal(h.isSpotOpen('sofa_d1'), true, 'a drawer stays open while it holds a hidden item');
   standAtSpot(h, phantom, 'sofa_d1', 200);
-  assert.ok(h.setSpot(phantom, { id: 'sofa_d1', open: true })?.open);
   assert.ok(h.setSpot(phantom, { id: 'sofa_d1', open: false }));
   const list = h.itemListFor(h.playerId(phantom)!);
   assert.equal(list.find((i) => i.kind === 'stun_gun')?.spotId, 'sofa_d1');
@@ -1561,7 +1626,7 @@ test('a 16px body can sweep Living room 2 in 8 directions without freezing', () 
 });
 
 
-test('the Phantom can close a spot during hiding, and placing leaves it closed', () => {
+test('the Phantom can close a spot during hiding; placing leaves it open until search', () => {
   const h = room(2, () => 0);
   h.start('s0', 0);
   const phantom = sessionRole(h, 'phantom');
@@ -1573,13 +1638,14 @@ test('the Phantom can close a spot during hiding, and placing leaves it closed',
   assert.equal(h.isSpotOpen('sofa_d1'), false);
 
   standAtSpot(h, phantom, 'sofa_d1', 200);
-  assert.ok(h.setSpot(phantom, { id: 'sofa_d1', open: true })?.open);
   assert.equal(hideAt(h, phantom, 'stun_gun', 'sofa_d1', undefined, 300).ok, true);
-  assert.equal(h.isSpotOpen('sofa_d1'), false, 'placing an item closes the spot');
-  assert.equal(h.openSpots().includes('sofa_d1'), false);
+  assert.equal(h.isSpotOpen('sofa_d1'), true, 'placing an item leaves the drawer open');
+  assert.ok(h.setSpot(phantom, { id: 'sofa_d1', open: false }));
+  assert.equal(h.isSpotOpen('sofa_d1'), false, 'the Phantom may still close it');
 
   enterSearch(h, 400);
   const pid = h.playerId(player)!;
+  assert.equal(h.isSpotOpen('sofa_d1'), false, 'every drawer closes when hiding ends');
   assert.equal(h.itemListFor(pid).some((i) => i.kind === 'stun_gun'), false, 'players do not see an item in a closed spot');
   assert.equal(h.setSpot(phantom, { id: 'sofa_d1', open: true }), null, 'the Phantom cannot open spots after hiding');
 });
@@ -2408,7 +2474,7 @@ test('Catch: in range in chase succeeds and drops the item; out of range, other 
   toChase();
   stand(h, phantom, run.x, run.y, 120_100);
   stand(h, players[0]!, run.x + 30, run.y, 120_100);
-  stand(h, players[1]!, run.x + CATCH_RANGE + 20, run.y, 120_100);
+  stand(h, players[1]!, run.x + CATCH_SERVER_RANGE + 20, run.y, 120_100);
   stand(h, players[2]!, run.x + 20, run.y, 120_100, 1);
   holdItem(h, players[0]!, 'battery', '1');
   const pid0 = h.playerId(players[0]!)!;
@@ -2426,10 +2492,68 @@ test('Catch: in range in chase succeeds and drops the item; out of range, other 
   assert.equal(h.roundView()!.phase, 'chase', 'others are still in');
   assert.equal(h.catchPlayer(phantom, { id: pid0 }, 120_400).error, 'already-out');
   assert.equal(h.move(players[0]!, { x: run.x + 40, y: run.y, d: 2, m: 1, f: 0 }, 121_000), null, 'a caught player cannot walk');
-  assert.equal(h.canSeeHouse(pid0), false, 'a caught player no longer sees the house');
+  assert.equal(h.canSeeHouse(pid0), true, 'a caught player spectates and can still see the house');
   assert.equal(h.posesFor(h.playerId(players[1]!)!).some((p) => p[0] === pid0), false, 'teammates no longer get a caught pose');
   assert.equal(h.cutWire(players[0]!).error, 'not-allowed');
   CATCH_RANGE < 96 || assert.fail('Catch range must be shorter than sight');
+  CATCH_SERVER_RANGE < 96 || assert.fail('forgiving Catch range must still be shorter than sight');
+});
+
+test('item 23: drop and reconnect keep pose, held item, and caught / spectator state', () => {
+  const { h, phantom, players, toChase } = chaseRoom();
+  toChase();
+  const run = openRun(200);
+  stand(h, phantom, run.x, run.y, 120_100);
+  stand(h, players[0]!, run.x + 30, run.y, 120_100);
+  stand(h, players[1]!, run.x + 80, run.y, 120_100);
+  holdItem(h, players[1]!, 'battery', '1');
+  assert.equal(h.catchPlayer(phantom, {}, 120_200).ok, true);
+  const caught = h.playerId(players[0]!)!;
+  const carrier = h.playerId(players[1]!)!;
+  const heldPose = h.poseForTest(players[1]!)!;
+  assert.equal(h.isOut(caught), true);
+  assert.equal(h.canSeeHouse(caught), true, 'a spectator still sees the house');
+  assert.ok(h.drop(players[0]!));
+  assert.ok(h.drop(players[1]!));
+  assert.equal(h.roundView()!.phase, 'chase', 'the round stays in chase while they may reconnect');
+  assert.equal(h.isOut(caught), true, 'caught state is kept while away');
+  assert.equal(h.reconnect(players[0]!), true);
+  assert.equal(h.reconnect(players[1]!), true);
+  assert.equal(h.isOut(caught), true);
+  assert.equal(h.canSeeHouse(caught), true);
+  const bat = h.items!.items.find((i) => i.kind === 'battery' && i.variant === '1')!;
+  assert.equal(bat.heldBy, carrier, 'a held item is not dropped on a brief disconnect');
+  const back = h.poseForTest(players[1]!)!;
+  assert.ok(Math.hypot(back.x - heldPose.x, back.y - heldPose.y) < 1, 'position is kept');
+});
+
+
+test('Catch still succeeds when the Phantom\'s last pose lags a little behind what she sees', () => {
+  const { h, phantom, players, toChase } = chaseRoom();
+  toChase();
+  const run = openRun(200);
+  // Player is in nominal range of where the Phantom is standing; the accepted pose is 24px back.
+  stand(h, players[0]!, run.x + 50, run.y, 120_100);
+  stand(h, phantom, run.x, run.y, 120_100);
+  h.setPoseForTest(phantom, { x: run.x - 24, y: run.y, d: 0, m: 0, f: 0 }, 120_150);
+  const r = h.catchPlayer(phantom, {}, 120_200);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.caught, h.playerId(players[0]!));
+});
+
+test('a player who just opened a drawer can pick up its item, even if their pose lagged a little', () => {
+  const h = room(2, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  const player = sessionRole(h, 'player');
+  h.items!.placeControllerForTest('fridge');
+  assert.equal(hideAt(h, phantom, 'battery', 'study_drawer_1', '1', 100).ok, true);
+  enterSearch(h, 1000);
+  assert.equal(h.isSpotOpen('study_drawer_1'), false, 'drawers close when hiding ends');
+  standAtSpot(h, player, 'study_drawer_1', 2000);
+  assert.ok(h.setSpot(player, { id: 'study_drawer_1', open: true }));
+  const bat = h.items!.items.find((i) => i.kind === 'battery' && i.variant === '1')!;
+  assert.equal(h.pickup(player, { id: bat.id }).ok, true, 'open then pick up in the same moment');
 });
 
 test('Catch after the player leaves range is refused, and players walk straight through the Phantom', () => {

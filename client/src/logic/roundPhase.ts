@@ -19,6 +19,15 @@ export function minutesToMs(minutes: number): number {
   return minutes * 60 * 1000;
 }
 
+/** Search length in ms. Prefers `searchSeconds` (default 30). `searchMinutes` is a legacy alias. */
+export function searchDurationMs(settings?: { searchSeconds?: number; searchMinutes?: number } | null): number {
+  const s = settings?.searchSeconds;
+  if (typeof s === 'number' && Number.isFinite(s)) return Math.max(0, s) * 1000;
+  const m = settings?.searchMinutes;
+  if (typeof m === 'number' && Number.isFinite(m)) return minutesToMs(m);
+  return 30_000;
+}
+
 /** Phantoms move while they hide and once they are let in. Players move from search on. */
 export function canMove(role: RoundRole, phase: RoundPhase): boolean {
   if (phase === 'hiding') return role === 'phantom';

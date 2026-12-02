@@ -60,6 +60,17 @@ export function carsMatchCode(cars: readonly (ToyCarColour | null)[], code: read
 }
 
 /** Closed, wire cut, powered (wire cut and every battery in), then open. */
+/** Toast when a player tries the sealed main door before the puzzle is finished. */
+export function mainDoorBlockedMessage(puzzle: Pick<PuzzleSnapshot, 'wireCut' | 'batteries' | 'cars' | 'doorOpen'>): string {
+  if (puzzle.doorOpen) return 'The main door is open.';
+  const missing: string[] = [];
+  if (!puzzle.wireCut) missing.push('cut the wire');
+  if (!puzzle.batteries.length || puzzle.batteries.some((s) => s == null)) missing.push('insert all four batteries');
+  if (!puzzle.cars.length || puzzle.cars.some((c) => c == null)) missing.push('place the toy cars in code order');
+  if (!missing.length) return 'The main door will not open yet. Finish the last escape task.';
+  return `The main door will not open yet. Still to do: ${missing.join('; ')}.`;
+}
+
 export function doorArtFor(puzzle: Pick<PuzzleSnapshot, 'wireCut' | 'batteries' | 'doorOpen'>): DoorArt {
   if (puzzle.doorOpen) return 'open';
   const full = puzzle.batteries.length > 0 && puzzle.batteries.every((slot) => slot != null);

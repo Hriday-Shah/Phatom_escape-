@@ -11,7 +11,7 @@ import {
   ColourId, DEFAULT_SETTINGS, DrawerNoise, LobbyPlayer, LobbyResult, LobbyRoom, LobbySettings, MAX_PLAYERS, PLAYER_COLOURS, maxPhantoms, validSettings,
 } from '../../client/src/lobby/lobby';
 import {
-  RoundPhase, RoundRole, canMove, canOpenSpot, canSeeInside, minutesToMs, pickPhantoms,
+  RoundPhase, RoundRole, canMove, canOpenSpot, canSeeInside, minutesToMs, searchDurationMs, pickPhantoms,
 } from '../../client/src/logic/roundPhase';
 import {
   type InterestActor, type LosFn, interestSignature, mayShareExactPose, phaseEntriesFor, posesForViewer, teammateBearings, type WirePose,
@@ -25,7 +25,7 @@ import {
   footstepInterval, footstepKind, hearsFootstep, jitterFootstep, type FootstepKind,
 } from '../../client/src/logic/footsteps';
 import type { FootstepPayload, PaceView } from '../../client/src/net/protocol';
-import { ItemRound, RoundPublic, createServerRoundFrom, hidingSpotList } from '../../client/src/logic/itemRound';
+import { ItemRound, RoundPublic, createServerRoundFrom, hidingSpotList, ITEM_SERVER_REACH } from '../../client/src/logic/itemRound';
 import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type ToyCarColour, type WorldItem } from '../../client/src/logic/items';
 import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/bedroomHide';
 import { hideInstanceAlreadyPlaced, hideVariantRequired } from '../../client/src/logic/hidePlacement';
@@ -39,7 +39,7 @@ import {
 import { puzzleStation, type PuzzleStation } from '../../client/src/data/upperFloorLayout';
 import { DEV_SKIP_HIDING } from '../../client/src/logic/devFlags';
 import {
-  STUN_RANGE, THROW_RANGE, castRay, catchTarget, firstHit, unitAim, type Body,
+  CATCH_SERVER_RANGE, STUN_RANGE, THROW_RANGE, castRay, catchTarget, firstHit, unitAim, type Body,
 } from '../../client/src/logic/combat';
 import { houseLayout } from '../../client/src/data/houseLayout';
 import { onlineSpawnSlots } from '../../client/src/logic/onlineSpawn';
@@ -140,7 +140,7 @@ const SPOT_ID = /^[A-Za-z0-9_-]{1,48}$/;
 /** At most this many distinct spot ids per room (the house has far fewer). */
 export const MAX_SPOTS = 256;
 /** A dropped player keeps their seat (colour, host) this long while reconnecting. */
-export const RECONNECT_SECONDS = Number(process.env.RECONNECT_SECONDS) > 0 ? Number(process.env.RECONNECT_SECONDS) : 30;
+export const RECONNECT_SECONDS = Number(process.env.RECONNECT_SECONDS) > 0 ? Number(process.env.RECONNECT_SECONDS) : 60;
 /** Any position outside this box is refused (the house is well inside it). */
 export const WORLD_LIMIT = 6000;
 /** Speed sanity: allowed distance = speed x elapsed x SLACK + JITTER (elapsed capped). */
@@ -426,7 +426,7 @@ export class HouseLogic {
       this.round = {
         phase: 'hiding',
         endsAt: now, // not used as a deadline; hiding is untimed
-        searchMs: minutesToMs(settings?.searchMinutes ?? 5),
+        searchMs: searchDurationMs(settings),
         chaseMs: minutesToMs(settings?.chaseMinutes ?? 20),
       };
       this.clockNow = now;
@@ -472,6 +472,7 @@ export class HouseLogic {
     const boundary = r.endsAt;
     this.placeOnReturn.clear();
     if (r.phase === 'hiding') {
+      this.closeAllHideSpots();
       const start = this.clockNow || boundary;
       r.phase = 'search';
       r.endsAt = start + r.searchMs;
@@ -652,7 +653,8 @@ export class HouseLogic {
   }
 
   canSeeHouse(playerId: string): boolean {
-    if (this.out.has(playerId)) return false;
+    // Caught players spectate: they can still see the house, but cannot act.
+    if (this.out.has(playerId)) return this.round?.phase === 'chase' || this.round?.phase === 'ended';
     const role = this.roles.get(playerId) ?? 'player';
     return canSeeInside(role, this.round?.phase ?? 'hiding');
   }
@@ -720,6 +722,7 @@ export class HouseLogic {
   pickup(session: string, msg: unknown): { ok: boolean; error?: string } {
     const id = this.bySession.get(session);
     if (!id || !this.started || !this.items) return { ok: false, error: 'not-started' };
+    if (this.out.has(id)) return { ok: false, error: 'not-allowed' };
     if (!this.canSeeHouse(id)) return { ok: false, error: 'outside' };
     const itemId = isObj(msg) && typeof msg.id === 'string' && msg.id.length <= 48 ? msg.id : null;
     if (!itemId) return { ok: false, error: 'no-item' };
@@ -732,7 +735,7 @@ export class HouseLogic {
     }
     const held = this.items.heldBy(id);
     if (held && target && role === 'player' && isGunBulletPair(held, target)) return this.loadGun(id, held, target, pose);
-    return this.items.pickup(id, itemId, pose, this.viewableSpots());
+    return this.items.pickup(id, itemId, pose, this.viewableSpots(), ITEM_SERVER_REACH);
   }
 
   /** Stage 6: the one two-item exception. Holding the gun or the bullet, pick up the other to load. */
@@ -741,7 +744,7 @@ export class HouseLogic {
     const bullet = gun === held ? target : held;
     if (gun.loaded) return { ok: false, error: 'hands-full' };
     held.heldBy = null; // free the hand only for the reach / spot checks
-    const r = this.items!.pickup(id, target.id, pose, this.viewableSpots());
+    const r = this.items!.pickup(id, target.id, pose, this.viewableSpots(), ITEM_SERVER_REACH);
     if (!r.ok) { held.heldBy = id; return r; }
     gun.heldBy = id; gun.spotId = null; gun.x = pose.x; gun.y = pose.y; gun.f = pose.f ?? FLOOR_GROUND;
     gun.loaded = true;
@@ -773,12 +776,12 @@ export class HouseLogic {
     if (this.isStunned(phantomId, now)) return null;
     const t = this.poses.get(phantomId);
     if (!t) return null;
-    return catchTarget({ id: phantomId, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, this.catchBodies(), SERVER_LOS);
+    return catchTarget({ id: phantomId, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, this.catchBodies(), SERVER_LOS, CATCH_SERVER_RANGE);
   }
 
   /**
    * Stage 5 Catch. Server-checked at tap time: chase, a Phantom who is not stunned, and an
-   * uncaught player on her floor inside CATCH_RANGE with nothing in between. `id` is optional;
+   * uncaught player on her floor inside CATCH_SERVER_RANGE with nothing in between. `id` is optional;
    * when sent it must be that player.
    */
   catchPlayer(session: string, msg: unknown, now = Date.now()): { ok: boolean; error?: string; caught?: string } {
@@ -797,7 +800,7 @@ export class HouseLogic {
       const body = this.catchBodies().find((b) => b.id === want);
       if (!body) return { ok: false, error: 'no-target' };
       if (body.f !== normaliseFloor(t.pose.f)) return { ok: false, error: 'wrong-floor' };
-      target = catchTarget({ id, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, [body], SERVER_LOS);
+      target = catchTarget({ id, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, [body], SERVER_LOS, CATCH_SERVER_RANGE);
       if (!target) return { ok: false, error: 'too-far' };
     } else {
       target = this.catchTargetFor(id, now);
@@ -1489,10 +1492,41 @@ export class HouseLogic {
 
   isBedroomUnlocked(): boolean { return this.bedroomUnlocked; }
 
+  /** During hiding, a drawer stays open while it holds the item just placed. */
+  private openHideSpot(spotId: string, by: string): void {
+    this.spots.set(spotId, true);
+    this.spotOpener.set(spotId, by);
+  }
+
   /** After a hide, the spot is closed so its item is not left visible. */
   private closeHideSpot(spotId: string): void {
     this.spots.set(spotId, false);
     this.spotOpener.delete(spotId);
+  }
+
+  /** All drawers close when hiding ends (open table-tops stay open). */
+  private closeAllHideSpots(): void {
+    for (const id of [...this.spots.keys()]) this.closeHideSpot(id);
+  }
+
+  /**
+   * Hiding stage: the Phantom takes a placed item back into her kit (it is not held in
+   * her hand). The hiding spot is empty again.
+   */
+  takeHiddenItem(session: string, spotId: string): { ok: boolean; error?: string } {
+    const by = this.bySession.get(session);
+    if (!by || !this.started || !this.items) return { ok: false, error: 'not-started' };
+    if ((this.roles.get(by) ?? 'player') !== 'phantom' || this.round?.phase !== 'hiding') {
+      return { ok: false, error: 'not-allowed' };
+    }
+    const item = this.items.items.find((i) => i.spotId === spotId && !i.heldBy);
+    if (!item) return { ok: false, error: 'no-item' };
+    const pose = this.poseOf(by);
+    const spotF = spotFloor(spotId);
+    if (!pose || pose.f !== spotF || !canUseSpot(pose, spotId)) return { ok: false, error: 'too-far' };
+    this.items.items = this.items.items.filter((i) => i.id !== item.id);
+    this.closeHideSpot(spotId);
+    return { ok: true };
   }
 
 
@@ -1537,7 +1571,7 @@ export class HouseLogic {
       held.x = spot.x + spot.width / 2;
       held.y = spot.y + spot.height / 2;
       held.f = spotF;
-      this.closeHideSpot(spotId);
+      this.openHideSpot(spotId, by);
       return { ok: true };
     }
     if (this.items.items.some((i) => i.spotId === spotId)) return { ok: false, error: 'spot-taken' };
@@ -1554,7 +1588,7 @@ export class HouseLogic {
       heldBy: null,
     };
     this.items.items.push(item);
-    this.closeHideSpot(spotId);
+    this.openHideSpot(spotId, by);
     return { ok: true };
   }
 
@@ -1583,7 +1617,7 @@ export class HouseLogic {
   /** In-game open / close of any hiding or search spot (after start, and only if this phase allows it). */
   setSpot(session: string, msg: unknown): { id: string; open: boolean; by: string } | null {
     const by = this.bySession.get(session);
-    if (!by || !this.started || this.away.has(session)) return null;
+    if (!by || !this.started || this.away.has(session) || this.out.has(by)) return null;
     const d = parse.spot(msg); if (!d) return null;
     const role = this.roles.get(by) ?? 'player';
     if (this.round && !canOpenSpot(role, this.round.phase)) return null;

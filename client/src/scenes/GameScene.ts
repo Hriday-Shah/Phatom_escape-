@@ -9,7 +9,6 @@ import { canMove, canOpenSpot, canSeeInside, formatPhaseClock, isWaiting, PHASE_
 import { BEARING_SECTORS } from '../logic/interest';
 import { facingAngle, minimapShowsFullPlan, type MinimapFrame } from '../logic/minimap';
 import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../logic/pace';
-import { canPassBedroomDoor } from '../logic/doorAccess';
 import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, phantomHouseIsLit } from '../config/lightConfig';
 import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
 import { bedroomHideError } from '../logic/bedroomHide';
@@ -27,9 +26,11 @@ import {
   phantomRevealText,
   configurePhantomHidingActions,
   showOpenDoorButton,
+  showSpectatorBanner,
   showTakeItemButton,
 } from '../ui/phantomHud';
-import { BEDROOM_DOOR_MESSAGE, nearBedroomDoor } from '../logic/doorAccess';
+import { BEDROOM_DOOR_MESSAGE, canPassBedroomDoor, nearBedroomDoor } from '../logic/doorAccess';
+import { mainDoorBlockedMessage, nearMainDoor } from '../logic/escapePuzzle';
 import type { EscapeCode } from '../logic/escapeCode';
 import { spawnFootstepRipple, spawnNoiseRipple } from '../objects/NoiseRipple';
 import { Furniture, houseLayout } from '../data/houseLayout';
@@ -98,6 +99,7 @@ export class GameScene extends Phaser.Scene {
   private floorView!: FloorView;
   private phantomCodeSet = false;
   private wasNearLockedBedroom = false;
+  private wasNearMainDoor = false;
   /** Bearing sectors only. Never another body's x,y. */
   private bearings: [string, number][] = [];
 
@@ -239,6 +241,7 @@ export class GameScene extends Phaser.Scene {
       phaseAt: () => this.phaseAt,
       selfId: () => (this.registry.get('net') as GameLink | null | undefined)?.selfId ?? null,
       pose: () => ({ x: this.player.x, y: this.player.y, f: this.player.getFloor(), facing: this.player.getFacing() }),
+      others: () => this.netSync?.remoteBodies() ?? [],
       held: () => {
         const self = (this.registry.get('net') as GameLink | null | undefined)?.selfId;
         return (self && this.items?.worldItems().find((i) => i.heldBy === self)) || null;
@@ -424,8 +427,10 @@ export class GameScene extends Phaser.Scene {
     const entry = view.entries?.find((e) => e.id === (this.registry.get('net') as GameLink).selfId);
     if (entry) this.player.place(entry.x, entry.y, (entry.f ?? 0) as FloorId);
     const waiting = isWaiting(role, view.phase);
-    this.setWaiting(waiting);
-    const blind = !waiting && role === 'phantom' && !canSeeInside(role, view.phase);
+    const phantomSearch = role === 'phantom' && view.phase === 'search';
+    if (phantomSearch) this.setWaiting(true, 'phantom-search');
+    else this.setWaiting(waiting);
+    const blind = !waiting && !phantomSearch && role === 'phantom' && !canSeeInside(role, view.phase);
     this.setOutside(blind);
     const open = !waiting && (!this.roundPhaseName || !this.roundRole || canOpenSpot(this.roundRole, this.roundPhaseName));
     this.hidingSpotManager.setInputEnabled(!blind && !waiting && open);
@@ -537,11 +542,13 @@ export class GameScene extends Phaser.Scene {
   private syncEscapeScreen(): void {
     const view = this.phaseView;
     const caughtAll = view?.phase === 'ended' ? endLine(view.result, view.reason) : null;
-    if (caughtAll) { showEscapeResult(caughtAll); return; }
+    if (caughtAll) { showSpectatorBanner(false); showEscapeResult(caughtAll); return; }
     if (view && view.phase !== 'ended' && this.combat?.isOut()) {
-      showEscapeResult('You were caught. You are out for this round.');
+      hideEscapeResult();
+      showSpectatorBanner(true);
       return;
     }
+    showSpectatorBanner(false);
     if (!view || view.phase !== 'ended' || view.result !== 'escaped') {
       hideEscapeResult();
       return;
@@ -549,6 +556,21 @@ export class GameScene extends Phaser.Scene {
     const net = this.registry.get('net') as GameLink | null | undefined;
     const self = !!view.winnerId && view.winnerId === net?.selfId;
     showEscapeResult(escapeLine(self, view.winnerName || 'A player'));
+  }
+
+
+  /** Caught players watch whoever is still in the house. */
+  private syncSpectatorCam(): void {
+    if (!this.combat?.isOut() || this.roundPhaseName === 'ended' || this.roundPhaseName === 'hiding') return;
+    const net = this.registry.get('net') as GameLink | null | undefined;
+    const self = net?.selfId;
+    const poses = net?.knownPoses() ?? [];
+    const other = poses.find((row) => row[0] !== self);
+    if (!other) return;
+    const x = other[1], y = other[2], f = (other[5] ?? 0) as FloorId;
+    if (this.shownFloor !== f) this.applyHouseFloor(f);
+    this.cameras.main.stopFollow();
+    this.cameras.main.centerOn(x, y);
   }
 
   private setBedroomDoorSolid(solid: boolean): void {
@@ -628,16 +650,17 @@ export class GameScene extends Phaser.Scene {
       return false;
     }
     net.sendHideItem(slot.kind, spot.data.id, slot.variant);
-    if (spot.isOpen) this.hidingSpotManager.setOpen(spot.data.id, false);
+    this.hidingSpotManager.setOpen(spot.data.id, true);
     return true;
   }
 
-  private setWaiting(on: boolean): void {
+  private setWaiting(on: boolean, kind: 'players-hiding' | 'phantom-search' = 'players-hiding'): void {
     if (on) {
       this.cameras.main.stopFollow();
       const net = this.registry.get('net') as GameLink | null | undefined;
       const who = net ? phantomRevealText(this.phaseView?.roles ?? [], net.players()) : '';
-      showWaitingRoom(this.waitingClockText(), who, this.phaseView?.untimedHiding !== false);
+      const untimed = kind === 'players-hiding' && this.phaseView?.untimedHiding !== false;
+      showWaitingRoom(this.waitingClockText(), who, untimed, kind);
       (this.uiScene as { hideHidingSpotPrompt?: () => void })?.hideHidingSpotPrompt?.();
     } else {
       hideWaitingRoom();
@@ -700,7 +723,9 @@ export class GameScene extends Phaser.Scene {
     const untimed = this.roundPhaseName === 'hiding' || this.phaseView.untimedHiding;
     const clock = untimed ? '' : formatPhaseClock(phaseRemainingMs(this.phaseView.endsAt, this.phaseView.serverNow, this.phaseAt, performance.now()));
     ui.setPhaseLine(`${who} · ${PHASE_LABEL[this.roundPhaseName]}${clock ? '  ' + clock : ''}${outside}`);
-    if (isWaiting(this.roundRole, this.roundPhaseName)) updateWaitingClock(clock);
+    if (isWaiting(this.roundRole, this.roundPhaseName) || (this.roundRole === 'phantom' && this.roundPhaseName === 'search')) {
+      updateWaitingClock(clock);
+    }
   }
 
   private createRooms(): void {
@@ -714,6 +739,7 @@ export class GameScene extends Phaser.Scene {
         this.add.tileSprite(room.x, room.y, room.width, room.height, floorKey)
           .setOrigin(0, 0)
           .setTileScale(2, 2) // Scale the tiles themselves, not the sprite
+          .setTint(0x7e8f9c)
           .setDepth(-2);
       } else {
         // Fallback to colored rectangle
@@ -739,6 +765,7 @@ export class GameScene extends Phaser.Scene {
       houseLayout.walls,
       composeWindowRects(houseLayout.windows),
     );
+    if (composed && 'setTint' in composed) (composed as Phaser.GameObjects.Image).setTint(0x6d7b88);
 
     // Physics + line of sight: invisible bodies per layout wall rect. Exterior sides (whole or
     // partial) are grown outward (data/colliders.ts) so a body cannot be pushed outside;
@@ -879,39 +906,35 @@ export class GameScene extends Phaser.Scene {
     };
     
     houseLayout.furniture.forEach(furniture => {
+      const textureKey = furniture.texture ?? furnitureTextures[furniture.id];
+      const croppedOrRotated = !!(furniture.rotation || furniture.artCrop);
+      const hasArt = !!(textureKey && this.textures.exists(textureKey));
+      if (hasArt && croppedOrRotated) this.placeFurnitureArt(furniture, textureKey);
+      else if (hasArt) {
+        this.add.image(furniture.x, furniture.y, textureKey)
+          .setOrigin(0, 0)
+          .setScale(2)
+          .setDepth(furniture.blocking ? 0 : -1.5);
+      } else if (!hasArt) {
+        this.add.rectangle(
+          furniture.x + furniture.width / 2,
+          furniture.y + furniture.height / 2,
+          furniture.width,
+          furniture.height,
+          furniture.blocking ? 0x3a3038 : 0x2a3a42,
+          furniture.blocking ? 1 : 0.85,
+        ).setDepth(furniture.blocking ? 0 : -1.5);
+      }
       if (furniture.blocking) {
-        const textureKey = furniture.texture ?? furnitureTextures[furniture.id];
-        const croppedOrRotated = !!(furniture.rotation || furniture.artCrop);
-
-        if (textureKey && this.textures.exists(textureKey) && croppedOrRotated) {
-          this.placeFurnitureArt(furniture, textureKey);
-          const body = this.add.rectangle(
-            furniture.x + furniture.width / 2,
-            furniture.y + furniture.height / 2,
-            furniture.width,
-            furniture.height,
-            0x000000,
-            0,
-          );
-          this.wallGroup.add(body);
-        } else if (textureKey && this.textures.exists(textureKey)) {
-          // Use art texture at 2x scale
-          const sprite = this.add.image(furniture.x, furniture.y, textureKey)
-            .setOrigin(0, 0)
-            .setScale(2)
-            .setDepth(0);
-          this.wallGroup.add(sprite);
-        } else {
-          // Fallback to rectangle
-          const furnitureSprite = this.add.rectangle(
-            furniture.x + furniture.width / 2,
-            furniture.y + furniture.height / 2,
-            furniture.width,
-            furniture.height,
-            0x795548
-          ).setStrokeStyle(2, 0x5D4037);
-          this.wallGroup.add(furnitureSprite);
-        }
+        const body = this.add.rectangle(
+          furniture.x + furniture.width / 2,
+          furniture.y + furniture.height / 2,
+          furniture.width,
+          furniture.height,
+          0x000000,
+          0,
+        );
+        this.wallGroup.add(body);
       }
     });
     
@@ -1023,20 +1046,26 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onInteract(): void {
-    if (this.roundRole && this.roundPhaseName && !canOpenSpot(this.roundRole, this.roundPhaseName)) return;
     if (this.outside) return;
+    // Floor items and puzzle stations must work even if the player cannot open a drawer
+    // (canOpenSpot is hiding/search/chase gated). Don't swallow a pick-up with that check.
     if (this.tryPuzzleAction()) return;
     if (this.items?.onUse()) return;
+    if (this.roundRole && this.roundPhaseName && !canOpenSpot(this.roundRole, this.roundPhaseName)) return;
     // Check for door interaction
     const nearbyDoor = this.checkNearbyDoor();
     if (nearbyDoor && nearbyDoor.id === 'bedroom_door' && !this.player.getPassBedroom()) {
       if (!this.items?.holdsKind('room_key')) {
-        (this.uiScene as any).showDoorMessage(BEDROOM_DOOR_MESSAGE, 2000);
+        (this.uiScene as any).showDoorMessage(BEDROOM_DOOR_MESSAGE, 2500);
       }
       return;
     }
+    if (nearbyDoor && nearbyDoor.id === 'main_door' && !this.phaseView?.puzzle?.doorOpen) {
+      (this.uiScene as any).showDoorMessage(mainDoorBlockedMessage(this.puzzleNow()), 3200);
+      return;
+    }
     if (nearbyDoor && nearbyDoor.id !== 'bedroom_door') {
-      (this.uiScene as any).showDoorMessage(nearbyDoor.message || 'Locked', 2000);
+      (this.uiScene as any).showDoorMessage(nearbyDoor.message || 'This door is locked.', 2500);
       return;
     }
 
@@ -1053,9 +1082,22 @@ export class GameScene extends Phaser.Scene {
 
   private syncTakeItemButton(): void {
     const hiding = this.roundRole === 'phantom' && this.roundPhaseName === 'hiding';
+    const searching = this.roundRole === 'player' && (this.roundPhaseName === 'search' || this.roundPhaseName === 'chase');
+    const net = this.registry.get('net') as GameLink | null | undefined;
     const spot = this.hidingSpotManager.highlighted();
     const hasItem = !!spot?.isOpen && !!this.items?.worldItems().some((i) => i.spotId === spot.data.id && !i.heldBy);
-    showTakeItemButton(hiding && hasItem, () => this.hidingSpotManager.takeHighlighted());
+    const floor = !hasItem && searching && !!this.items?.floorItemInReach() && !this.items?.round?.heldBy(
+      (net?.selfId ?? ''),
+    );
+    showTakeItemButton((hiding || searching) && (hasItem || !!floor), () => {
+      if (hiding) {
+        const id = this.hidingSpotManager.highlighted()?.data.id;
+        if (id) net?.sendUnhideItem(id);
+        return;
+      }
+      if (hasItem) { this.hidingSpotManager.takeHighlighted(); return; }
+      this.items?.tryPickupFloor();
+    });
   }
 
   private syncBedroomPrompt(): void {
@@ -1068,11 +1110,21 @@ export class GameScene extends Phaser.Scene {
     showOpenDoorButton(showOpen, () => net?.sendUnlockBedroom());
     if (near && !hasKey && !canPass && this.roundRole === 'player') {
       if (!this.wasNearLockedBedroom) {
-        (this.uiScene as any).showDoorMessage(BEDROOM_DOOR_MESSAGE, 2000);
+        (this.uiScene as any).showDoorMessage(BEDROOM_DOOR_MESSAGE, 2500);
       }
       this.wasNearLockedBedroom = true;
     } else {
       this.wasNearLockedBedroom = false;
+    }
+    const atMain = !this.outside && !!this.player && nearMainDoor({ x: this.player.x, y: this.player.y, f: this.player.getFloor() });
+    const mainOpen = !!this.phaseView?.puzzle?.doorOpen;
+    if (atMain && !mainOpen && this.roundRole === 'player') {
+      if (!this.wasNearMainDoor) {
+        (this.uiScene as any).showDoorMessage(mainDoorBlockedMessage(this.puzzleNow()), 3200);
+      }
+      this.wasNearMainDoor = true;
+    } else {
+      this.wasNearMainDoor = false;
     }
   }
 
@@ -1147,6 +1199,7 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.syncPace();
+    this.syncSpectatorCam();
     // While a mini-game is open the stick and USE go to it; the world keeps ticking.
     if (this.items?.open) {
       this.player.setMovement(0, 0);

@@ -144,6 +144,11 @@ export const upperFloorLayout: HouseLayout = {
     { id: 'f2_dryer', name: 'Dryer', x: 400, y: -120, width: 52, height: 48, blocking: true, texture: 'ph_dryer' },
     { id: 'f2_piano', name: 'Piano', x: 565, y: -128, width: 110, height: 58, blocking: true, texture: 'ph_piano' },
     { id: 'f2_library_table', name: 'Round Table', x: 802, y: -624, width: 40, height: 40, blocking: true, texture: 'ph_round_table' },
+    { id: 'f2_clock', name: 'Grandfather clock', x: 214, y: -620, width: 32, height: 56, blocking: false, texture: 'ph_clock' },
+    { id: 'f2_portrait', name: 'Portrait', x: 400, y: -620, width: 24, height: 32, blocking: false, texture: 'ph_portrait' },
+    { id: 'f2_urn', name: 'Urn', x: 900, y: -500, width: 20, height: 28, blocking: false, texture: 'ph_urn' },
+    { id: 'f2_candelabra', name: 'Candelabra', x: 600, y: -280, width: 28, height: 20, blocking: false, texture: 'ph_candelabra' },
+    { id: 'f2_sconce', name: 'Sconce', x: 214, y: -400, width: 12, height: 16, blocking: false, texture: 'ph_sconce' },
     // Stage 4 car table (moved here from the ground-floor entrance).
     { id: 'car_table', name: 'Car Table', x: 905, y: -630, width: 70, height: 28, blocking: true },
   ],

@@ -104,6 +104,54 @@ export const PLACEHOLDER_ART: Record<string, { w: number; h: number; draw: Draw 
   ph_car_slot: { w: 14, h: 8, draw: (px, w, h) => {
     px(0, 0, w, h, EDGE); px(1, 1, w - 2, h - 2, '#1a120c'); px(2, 2, w - 4, 1, WOOD_L);
   } },
+  ph_clock: { w: 16, h: 28, draw: (px, w, h) => {
+    px(0, 0, w, h, EDGE); px(1, 1, w - 2, h - 2, '#2a3038');
+    px(3, 2, w - 6, 12, '#1a2028'); px(4, 3, w - 8, 10, '#c8d0c4');
+    px(7, 6, 2, 2, '#1a2028'); px(8, 5, 1, 5, '#1a2028');
+    px(3, 15, w - 6, 11, '#3a2428'); px(4, 16, w - 8, 2, '#5a3a3a');
+  } },
+  ph_coat_rack: { w: 12, h: 24, draw: (px, _w, h) => {
+    px(5, 2, 2, h - 4, '#3a2a22'); px(4, h - 3, 4, 2, EDGE);
+    px(1, 3, 10, 1, EDGE); px(2, 2, 2, 4, '#4a3a32'); px(8, 2, 2, 4, '#4a3a32');
+    px(0, 6, 3, 6, '#2a3038'); px(9, 7, 3, 7, '#3a2428');
+  } },
+  ph_candlestand: { w: 8, h: 16, draw: (px) => {
+    px(3, 6, 2, 8, EDGE); px(1, 14, 6, 2, '#3a3038');
+    px(2, 2, 4, 5, '#d8c890'); px(3, 0, 2, 3, '#f0e8a0'); px(3, 5, 2, 2, '#7a3a2a');
+  } },
+  ph_urn: { w: 10, h: 14, draw: (px) => {
+    px(2, 0, 6, 2, '#3a4a52'); px(1, 2, 8, 8, '#2a3a42'); px(2, 10, 6, 3, '#3a4a52');
+    px(3, 3, 4, 5, '#1a2a32'); px(4, 1, 2, 1, '#8ab0b4');
+  } },
+  ph_armchair: { w: 18, h: 16, draw: (px, w, h) => {
+    px(0, 2, w, h - 2, EDGE); px(1, 3, w - 2, h - 4, '#3a2428');
+    px(0, 0, 3, h, '#2a1a1c'); px(w - 3, 0, 3, h, '#2a1a1c');
+    px(3, 4, w - 6, 5, '#4a3034');
+  } },
+  ph_candelabra: { w: 14, h: 10, draw: (px) => {
+    px(6, 4, 2, 6, EDGE); px(2, 8, 10, 2, '#3a3038');
+    for (const x of [1, 6, 11]) { px(x, 1, 2, 4, '#d8c890'); px(x, 0, 2, 2, '#f0e8a0'); }
+  } },
+  ph_portrait: { w: 12, h: 16, draw: (px, w, h) => {
+    px(0, 0, w, h, '#5a4a28'); px(1, 1, w - 2, h - 2, '#2a3038');
+    px(3, 3, 6, 5, '#4a3a32'); px(4, 9, 4, 4, '#3a2428'); px(2, 2, w - 4, 1, '#8ab0b4');
+  } },
+  ph_sconce: { w: 6, h: 8, draw: (px) => {
+    px(2, 3, 2, 5, EDGE); px(1, 0, 4, 4, '#d8c890'); px(2, 0, 2, 2, '#f0e8a0');
+  } },
+  ph_gothic_rug: { w: 40, h: 24, draw: (px, w, h) => {
+    px(0, 0, w, h, '#2a1a22'); px(2, 2, w - 4, h - 4, '#3a242c');
+    px(5, 5, w - 10, h - 10, '#4a2a34'); px(8, 8, w - 16, h - 16, '#2a3a42');
+    px(2, 2, w - 4, 1, '#8ab0b4'); px(2, h - 3, w - 4, 1, '#8ab0b4');
+  } },
+  ph_iron_chest: { w: 16, h: 10, draw: (px, w, h) => {
+    px(0, 0, w, h, EDGE); px(1, 1, w - 2, h - 2, '#3a4048');
+    px(1, 3, w - 2, 1, '#8ab0b4'); px(7, 5, 2, 2, '#d8c890');
+  } },
+  ph_bust: { w: 8, h: 12, draw: (px) => {
+    px(2, 0, 4, 4, '#8a8e92'); px(1, 4, 6, 4, '#7a7e82'); px(0, 9, 8, 3, '#4a4e52');
+  } },
+
 };
 
 /** Register every placeholder that has no approved texture under the same key. */

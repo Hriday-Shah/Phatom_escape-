@@ -3,7 +3,7 @@
  */
 import './phantomHud.css';
 import { toyCarArtKey, type ToyCarColour, type WorldItem } from '../logic/items';
-import { CODE_CSS, CODE_GLYPH, cycleCodeSlot } from '../logic/escapeCode';
+import { CODE_CSS, CODE_GLYPH, codeIsUnique, cycleCodeSlot } from '../logic/escapeCode';
 import { hideInstanceAlreadyPlaced } from '../logic/hidePlacement';
 import {
   BEDROOM_HIDE_LIMIT, BEDROOM_KEY_ERROR, BEDROOM_LIMIT_ERROR, bedroomItemCount,
@@ -60,6 +60,11 @@ export function showEscapeResult(text: string): void {
 export function hideEscapeResult(): void {
   const root = el('pe-escape');
   if (root) root.hidden = true;
+}
+
+export function showSpectatorBanner(on: boolean): void {
+  const root = el('pe-spectator');
+  if (root) root.hidden = !on;
 }
 
 let menuPickId: string | null = null;
@@ -265,7 +270,10 @@ function bindHidingActions(): void {
     paintCodeDraft();
   });
   confirm.addEventListener('click', () => {
-    if (new Set(draftCode).size !== 4) return;
+    if (!codeIsUnique(draftCode)) {
+      paintCodeDraft();
+      return;
+    }
     committedCode = draftCode.slice() as ToyCarColour[];
     codeConfirmed = true;
     onSetCode?.(draftCode.slice() as ToyCarColour[]);
@@ -305,7 +313,13 @@ function paintCodeDraft(): void {
     }
   });
   const confirm = el('pe-code-set-confirm') as HTMLButtonElement | null;
-  if (confirm) confirm.textContent = codeConfirmed && committedCode?.join() === draftCode.join() ? 'Update code' : 'Confirm';
+  const unique = codeIsUnique(draftCode);
+  if (confirm) {
+    confirm.disabled = !unique;
+    confirm.textContent = codeConfirmed && committedCode?.join() === draftCode.join() ? 'Update code' : 'Confirm';
+  }
+  const err = el('pe-code-error');
+  if (err) err.textContent = unique ? '' : 'Each colour can be used only once.';
 }
 
 export function configurePhantomHidingActions(opts: {
