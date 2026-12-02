@@ -4,6 +4,7 @@
  * preference skips or shortens the shot.
  */
 import { drawAttic, drawFoyer, WAIT_H, WAIT_W } from './waitingArt';
+import { setClockHush } from '../audio/sfx';
 
 export const CINE_MS = 2500;
 export const CINE_KINDS = ['door-foyer', 'door-game', 'attic-in', 'attic-out', 'search-start'] as const;
@@ -24,6 +25,29 @@ export function cineProgress(elapsedMs: number, durationMs: number): number {
 export function cineEase(u: number): number {
   const t = u <= 0 ? 0 : u >= 1 ? 1 : u;
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+/**
+ * search-start timing, in linear progress 0–1 of the shot.
+ * Sconces dim one by one (left, then right) before the overhead rise.
+ */
+export const SEARCH_START = {
+  sconceCount: 2,
+  /** Delay between the start of each sconce's dim. */
+  sconceStagger: 0.36,
+  /** How long one sconce takes to go dark. */
+  sconceDimDur: 0.18,
+  /** Overhead rise begins after both lamps have dimmed. */
+  riseAt: 0.58,
+} as const;
+
+/** 0–1 how far sconce `id` (0 = left, 1 = right) has dimmed at progress `u`. */
+export function sconceDimProgress(u: number, id: number): number {
+  const start = id * SEARCH_START.sconceStagger;
+  const end = start + SEARCH_START.sconceDimDur;
+  if (u <= start) return 0;
+  if (u >= end) return 1;
+  return cineEase((u - start) / (end - start));
 }
 
 let running: { skip: () => void; done: Promise<void> } | null = null;
@@ -172,20 +196,23 @@ function paintKind(ctx: CanvasRenderingContext2D, kind: CineKind, u: number, w: 
     }
     return;
   }
-  // search-start: sconces dim, camera lifts to a tense side/overhead house view
+  // search-start: sconces dim one by one, clock hushes, then a slow overhead rise
   const buf = offscreen();
-  const dim = Math.min(1, e / 0.45);
-  drawFoyer(buf, tsec, { dim });
-  if (e < 0.45) {
-    blitContain(ctx, buf.canvas, w, h);
+  const d0 = sconceDimProgress(u, 0);
+  const d1 = sconceDimProgress(u, 1);
+  drawFoyer(buf, tsec, { sconceDims: [d0, d1], hush: true });
+  if (u < SEARCH_START.riseAt) {
+    blitLetterbox(ctx, buf.canvas, w, h);
   } else {
-    const lift = cineEase((e - 0.45) / 0.55);
+    const lift = cineEase((u - SEARCH_START.riseAt) / (1 - SEARCH_START.riseAt));
+    ctx.fillStyle = '#100c0a';
+    ctx.fillRect(0, 0, w, h);
     ctx.save();
     ctx.translate(w / 2, h * (0.55 - lift * 0.25));
     ctx.scale(1 + lift * 0.5, 1 + lift * 0.5);
     ctx.rotate(-lift * 0.18);
     ctx.translate(-w / 2, -h * 0.55);
-    blitContain(ctx, buf.canvas, w, h);
+    blitLetterbox(ctx, buf.canvas, w, h);
     ctx.restore();
     ctx.fillStyle = `rgba(6,4,8,${lift * 0.45})`;
     ctx.fillRect(0, 0, w, h);
@@ -204,6 +231,16 @@ function offscreen(): CanvasRenderingContext2D {
 
 function blitContain(ctx: CanvasRenderingContext2D, src: HTMLCanvasElement, w: number, h: number): void {
   const scale = Math.max(w / WAIT_W, h / WAIT_H);
+  const dw = WAIT_W * scale, dh = WAIT_H * scale;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(src, 0, 0, WAIT_W, WAIT_H, Math.floor((w - dw) / 2), Math.floor((h - dh) / 2), dw, dh);
+}
+
+/** Fit the whole foyer in view so staggered sconces stay visible on a tall phone. */
+function blitLetterbox(ctx: CanvasRenderingContext2D, src: HTMLCanvasElement, w: number, h: number): void {
+  ctx.fillStyle = '#100c0a';
+  ctx.fillRect(0, 0, w, h);
+  const scale = Math.min(w / WAIT_W, h / WAIT_H);
   const dw = WAIT_W * scale, dh = WAIT_H * scale;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(src, 0, 0, WAIT_W, WAIT_H, Math.floor((w - dw) / 2), Math.floor((h - dh) / 2), dw, dh);
@@ -238,6 +275,7 @@ export function playCinematic(kind: CineKind): Promise<void> {
   const finish = (): void => {
     if (settled) return;
     settled = true;
+    if (kind === 'search-start') setClockHush(false);
     cancelAnimationFrame(raf);
     canvas.removeEventListener('pointerdown', onSkip);
     window.removeEventListener('resize', onResize);
@@ -261,6 +299,7 @@ export function playCinematic(kind: CineKind): Promise<void> {
   };
   canvas.addEventListener('pointerdown', onSkip);
   window.addEventListener('resize', onResize);
+  if (kind === 'search-start') setClockHush(true);
   running = { skip: finish, done };
   raf = requestAnimationFrame(tick);
   return done;
@@ -272,8 +311,30 @@ export function cinematicForTransition(
   next: string,
   role: 'player' | 'phantom',
 ): CineKind | null {
-  if (next === 'hiding' && prev !== 'hiding' && role === 'phantom') return 'door-game';
-  if (next === 'search' && prev !== 'search') return role === 'phantom' ? 'attic-in' : 'search-start';
+  // Round start: a door creaks open, then a zoom into the game, for both views.
+  if (next === 'hiding' && prev !== 'hiding') return 'door-game';
+  // Players: sconces, clock hush, overhead rise. The Phantom's attic-in is the hide click, not search.
+  if (next === 'search' && prev !== 'search') return role === 'phantom' ? null : 'search-start';
   if (next === 'chase' && prev !== 'chase' && role === 'phantom') return 'attic-out';
   return null;
+}
+
+/**
+ * Attic-in plays when the Phantom commits hiding (End hiding, or Skip hiding when
+ * DEV_SKIP_HIDING is on), not when search starts. Fire-and-forget on that click.
+ */
+export function cinematicForHideClick(
+  role: 'player' | 'phantom',
+  phase: string,
+): CineKind | null {
+  if (role === 'phantom' && phase === 'hiding') return 'attic-in';
+  return null;
+}
+
+/**
+ * If search begins for a Phantom who never clicked End/Skip (e.g. forceSearch),
+ * still play attic-in once. Pass true when the hide-click already started it.
+ */
+export function cinematicForPhantomSearchEntry(alreadyPlayed: boolean): CineKind | null {
+  return alreadyPlayed ? null : 'attic-in';
 }

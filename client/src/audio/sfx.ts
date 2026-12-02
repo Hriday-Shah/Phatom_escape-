@@ -35,11 +35,28 @@ export const SFX_GAP_MS: Record<SfxName, number> = {
 
 const lastPlayedAt = new Map<SfxName, number>();
 
+/** Names the grandfather-clock hush suppresses (chime, and a tick if one is added). */
+export const CLOCK_HUSH_NAMES: readonly SfxName[] = ['chime'];
+
+const hushed = new Set<SfxName>();
+
+export function setClockHush(on: boolean): void {
+  for (const name of CLOCK_HUSH_NAMES) {
+    if (on) hushed.add(name);
+    else hushed.delete(name);
+  }
+}
+
+export function isClockHushed(): boolean {
+  return CLOCK_HUSH_NAMES.some((n) => hushed.has(n));
+}
+
 export function playSfx(name: SfxName, opts: { rate?: number } = {}): void {
   engine.ensure();
   const ctx = engine.ctx;
   const dest = engine.sfx;
   if (!ctx || !dest || !engine.prefs.sfx || engine.hidden) return;
+  if (hushed.has(name)) return;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const gap = SFX_GAP_MS[name];
   if (now - (lastPlayedAt.get(name) ?? 0) < gap) return;

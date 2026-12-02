@@ -1,7 +1,13 @@
 /**
  * Cinematic timing, skip policy, and phase-transition mapping. Pure — no canvas.
  */
-import { CINE_KINDS, CINE_MS, cineDurationMs, cineEase, cineProgress, cinematicForTransition } from '../fx/cinematics';
+import { isClockHushed, setClockHush } from '../audio/sfx';
+import {
+  CINE_KINDS, CINE_MS, SEARCH_START,
+  cineDurationMs, cineEase, cineProgress,
+  cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition,
+  sconceDimProgress,
+} from '../fx/cinematics';
 
 export function testCinematics(): void {
   console.log('Cinematics');
@@ -16,12 +22,52 @@ export function testCinematics(): void {
   if (!kinds.has('door-foyer') || !kinds.has('door-game') || !kinds.has('attic-in') || !kinds.has('attic-out') || !kinds.has('search-start')) {
     throw new Error('missing cine kinds');
   }
-  if (cinematicForTransition(null, 'hiding', 'phantom') !== 'door-game') throw new Error('round start door');
-  if (cinematicForTransition(null, 'hiding', 'player') !== null) throw new Error('players stay in foyer at hiding');
-  if (cinematicForTransition('hiding', 'search', 'phantom') !== 'attic-in') throw new Error('hiding-to-attic');
+
+  // Round start (T3): door-game for both views.
+  if (cinematicForTransition(null, 'hiding', 'phantom') !== 'door-game') throw new Error('round start door (phantom)');
+  if (cinematicForTransition(null, 'hiding', 'player') !== 'door-game') throw new Error('round start door (player)');
+  if (cinematicForTransition('lobby', 'hiding', 'player') !== 'door-game') throw new Error('lobby-to-hiding player door');
+
+  // Search start (T4): attic-in is the Phantom hide-click, not the search phase change.
+  if (cinematicForTransition('hiding', 'search', 'phantom') !== null) throw new Error('phantom search must not replay attic-in');
   if (cinematicForTransition('hiding', 'search', 'player') !== 'search-start') throw new Error('player search start');
+  if (cinematicForHideClick('phantom', 'hiding') !== 'attic-in') throw new Error('hide-click attic-in');
+  if (cinematicForHideClick('player', 'hiding') !== null) throw new Error('players do not attic-in');
+  if (cinematicForHideClick('phantom', 'search') !== null) throw new Error('hide-click only during hiding');
+  // Real End hiding and DEV_SKIP_HIDING Skip hiding share cinematicForHideClick.
+  if (cinematicForHideClick('phantom', 'hiding') !== 'attic-in') throw new Error('skip-hiding uses the same helper');
+  if (cinematicForPhantomSearchEntry(true) !== null) throw new Error('no second attic-in after hide-click');
+  if (cinematicForPhantomSearchEntry(false) !== 'attic-in') throw new Error('forceSearch still gets attic-in');
+
   if (cinematicForTransition('search', 'chase', 'phantom') !== 'attic-out') throw new Error('fog pull-back');
   if (cinematicForTransition('search', 'chase', 'player') !== null) throw new Error('no extra player chase cine');
   if (cinematicForTransition('search', 'search', 'phantom') !== null) throw new Error('no repeat on same phase');
-  console.log('  ✓ skippable 2–3s kinds and phase mapping');
+  if (cinematicForTransition(null, 'search', 'phantom') !== null) throw new Error('reload into search has no attic-in');
+
+  // T6: sconces dim one by one, then the rise.
+  if (SEARCH_START.sconceCount < 2) throw new Error('need at least two sconces to stagger');
+  if (sconceDimProgress(0, 0) !== 0 || sconceDimProgress(0, 1) !== 0) throw new Error('sconces start bright');
+  const midFirst = SEARCH_START.sconceDimDur * 0.6;
+  if (!(sconceDimProgress(midFirst, 0) > 0.2 && sconceDimProgress(midFirst, 0) < 1)) {
+    throw new Error('first sconce should be mid-dim while the second is still waiting');
+  }
+  if (sconceDimProgress(midFirst, 1) !== 0) throw new Error('second sconce must not dim with the first');
+  const afterFirst = SEARCH_START.sconceDimDur + 0.01;
+  if (sconceDimProgress(afterFirst, 0) !== 1) throw new Error('first sconce should be fully dim before the second finishes');
+  if (!(sconceDimProgress(afterFirst, 1) < sconceDimProgress(afterFirst, 0))) {
+    throw new Error('stagger should leave the second sconce brighter');
+  }
+  const bothDone = SEARCH_START.sconceStagger + SEARCH_START.sconceDimDur;
+  if (sconceDimProgress(bothDone, 0) !== 1 || sconceDimProgress(bothDone, 1) !== 1) {
+    throw new Error('both sconces dim before the rise');
+  }
+  if (!(bothDone <= SEARCH_START.riseAt + 1e-6)) throw new Error('rise must start at or after both sconces have dimmed');
+  if (SEARCH_START.riseAt >= 1) throw new Error('rise needs room to play');
+
+  setClockHush(true);
+  if (!isClockHushed()) throw new Error('clock hush should engage');
+  setClockHush(false);
+  if (isClockHushed()) throw new Error('clock hush should clear');
+
+  console.log('  ✓ skippable 2–3s kinds, player/phantom mapping, hide-click, sconce stagger');
 }
