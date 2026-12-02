@@ -59,8 +59,8 @@ export function bindAudioDirector(): void {
     engine.setHidden(document.hidden);
     if (!document.hidden && mode !== 'ended') music.setBed(mode === 'game' ? 'game' : 'menu');
   });
-  // Lobby, settings, waiting, HUD, and in-game HTML buttons. Homepage also
-  // stings; the per-name gap in playSfx de-dupes a double fire.
+  // Lobby, settings, waiting, HUD, homepage and in-game HTML buttons.
+  // 'ui' and 'click' share one SFX gap, so a second hook cannot stack the tone.
   document.addEventListener('click', (e) => {
     const el = e.target as HTMLElement | null;
     if (!el || typeof el.closest !== 'function') return;

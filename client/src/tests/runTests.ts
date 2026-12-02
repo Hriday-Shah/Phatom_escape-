@@ -16,6 +16,8 @@ import { runChaseCueTest } from './chaseCueTest';
 import { testWaitingArt } from './waitingArtTest';
 import { testAudioFear } from './audioFearTest';
 import { testSfxHooks } from './sfxHookTest';
+import { testSfxGaps } from './sfxGapTest';
+import { runClickSfxPlay } from './clickSfxPlay';
 import { runLobbyTest } from './lobbyTest';
 import { runFacingFilterTest } from './facingFilterTest';
 import { runNetTest } from './netTest';
@@ -55,6 +57,7 @@ try {
   testWaitingArt();
   testAudioFear();
   testSfxHooks();
+  testSfxGaps();
   runLobbyTest();
   runFacingFilterTest();
   await runNetTest();
@@ -73,6 +76,7 @@ try {
   runEndingsTest();
   await runEndScreenPlay();
   await runLobbyLayoutPlay();
+  await runClickSfxPlay();
   runCombatTest();
   runPickupTest();
   console.log('\n✅ All tests passed!');
