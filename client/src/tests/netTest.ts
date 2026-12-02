@@ -94,6 +94,7 @@ export async function runNetTest(): Promise<void> {
   assert.deepEqual(nudge.pending, [{ x: 18, y: 0 }]);
   const rewind = reconcilePose([{ x: 10, y: 0 }], { x: 400, y: 0 }, { x: 30, y: 0 });
   assert.equal(rewind.dx, 0, 'a reconnect snapshot far from the last send is not a nudge');
+  // A drifted accepted pose is a dedicated `posCorrect` (NetSync.adoptCorrection), not this path.
   assert.deepEqual(rewind.pending, [{ x: 10, y: 0 }]);
   const spawn = reconcilePose([], { x: 12, y: 0 }, { x: 10, y: 0 });
   assert.equal(spawn.dx, 2);

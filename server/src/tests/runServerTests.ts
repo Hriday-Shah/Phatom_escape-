@@ -1,6 +1,6 @@
 /** Server room-logic unit tests (npm test -w server). */
 import assert from 'node:assert/strict';
-import { HouseLogic, MAX_ELAPSED_MS, RECONNECT_SECONDS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
+import { HouseLogic, CORRECT_PX, MAX_ELAPSED_MS, RECONNECT_SECONDS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
 import { formatPhaseClock, phaseRemainingMs, pickPhantoms, rippleFor } from '../../../client/src/logic/roundPhase';
 import { DEFAULT_SETTINGS, MAX_PLAYERS, maxPhantoms, PLAYER_COLOURS, SETTING_LIMITS } from '../../../client/src/lobby/lobby';
 import { PLAYER_SPEED } from '../../../client/src/config/physicsConfig';
@@ -2499,6 +2499,63 @@ test('Catch: in range in chase succeeds and drops the item; out of range, other 
   CATCH_RANGE < 96 || assert.fail('Catch range must be shorter than sight');
   CATCH_SERVER_RANGE < 96 || assert.fail('forgiving Catch range must still be shorter than sight');
 });
+
+test('Catch at 8 px: a Phantom standing on a player is in range', () => {
+  const { h, phantom, players, toChase } = chaseRoom();
+  const run = openRun(200);
+  toChase();
+  stand(h, phantom, run.x, run.y, 120_100);
+  stand(h, players[0]!, run.x, run.y + 7.8, 120_100);
+  assert.equal(h.catchTargetFor(h.playerId(phantom)!, 120_100), h.playerId(players[0]!), 'hint is on at 7.8 px');
+  const r = h.catchPlayer(phantom, {}, 120_200);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.caught, h.playerId(players[0]!));
+});
+
+test('a dropped path around furniture drifts; the server queues a correction and Catch is too-far until the phone snaps back', () => {
+  const { h, phantom, players, toChase } = chaseRoom();
+  toChase();
+  // Foyer / kitchen wall: both ends are open, the straight chord is blocked, and the
+  // walk around is longer than a 250 ms speed budget (a 12 Hz send while the stick is
+  // held). 1 s of budget can sometimes short-walk this, but mid-catch the phone keeps
+  // sending ~12 Hz, so the server never gets that much in one step.
+  const start = { x: 700, y: 250 };
+  const goal = { x: 900, y: 250 };
+  assert.equal(pointBlocked(start.x, start.y, movementBlockers()), false, 'start is open');
+  assert.equal(pointBlocked(goal.x, goal.y, movementBlockers()), false, 'goal is open');
+  assert.equal(pointBlocked((start.x + goal.x) / 2, start.y, movementBlockers()), true, 'the chord is blocked');
+
+  let phone = { ...start };
+  for (let i = 0; i < 80 && Math.hypot(goal.x - phone.x, goal.y - phone.y) > 8; i++) {
+    const stepped = integrateSlide(phone, goal.x - phone.x, goal.y - phone.y, 1000 / 12);
+    phone = { x: Math.round(stepped.x * 10) / 10, y: Math.round(stepped.y * 10) / 10 };
+  }
+  assert.ok(Math.abs(phone.x - goal.x) < 16, `phone reached the far side, x=${phone.x} y=${phone.y}`);
+  assert.equal(pointBlocked(phone.x, phone.y, movementBlockers()), false);
+
+  stand(h, phantom, start.x, start.y, 120_000);
+  const got = h.move(phantom, { x: phone.x, y: phone.y, d: 2, m: 1, f: 0 }, 120_250)!;
+  const drift = Math.hypot(got.x - phone.x, got.y - phone.y);
+  assert.ok(drift > CORRECT_PX, `server stayed off the phone: server ${got.x},${got.y} phone ${phone.x},${phone.y} drift=${drift}`);
+  const corr = h.takeCorrection(phantom);
+  assert.ok(corr, 'a correction is queued');
+  assert.ok(Math.hypot(corr!.x - got.x, corr!.y - got.y) < 0.05, 'the correction is the accepted pose');
+  assert.ok(h.lastIntentForTest(phantom)!.x === phone.x && h.lastIntentForTest(phantom)!.y === phone.y, 'the phone report is stored');
+
+  // A player standing on the phone: the clients would show ~0 px, the server says too-far.
+  stand(h, players[0]!, phone.x, phone.y + 4, 120_250);
+  assert.equal(h.catchPlayer(phantom, {}, 120_300).error, 'too-far', 'Catch uses the drifted server pose');
+  assert.equal(h.catchTargetFor(h.playerId(phantom)!, 120_300), null);
+
+  // After the phone snaps to the correction, views agree (the Phantom is back on the west side).
+  stand(h, phantom, corr!.x, corr!.y, 120_400);
+  const westPlayer = { x: corr!.x, y: corr!.y + 8 };
+  assert.equal(pointBlocked(westPlayer.x, westPlayer.y, movementBlockers()), false);
+  stand(h, players[1]!, westPlayer.x, westPlayer.y, 120_400);
+  const r2 = h.catchPlayer(phantom, { id: h.playerId(players[1]!) }, 120_500);
+  assert.equal(r2.ok, true, r2.error);
+});
+
 
 test('item 23: drop and reconnect keep pose, held item, and caught / spectator state', () => {
   const { h, phantom, players, toChase } = chaseRoom();
