@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node --import tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
-    "test": "tsx src/tests/runServerTests.ts",
+    "test": "tsx src/tests/runServerTests.ts && tsx src/tests/reconnectBot.ts",
     "typecheck": "tsc -p tsconfig.json",
     "build": "tsc -p tsconfig.json"
   },
