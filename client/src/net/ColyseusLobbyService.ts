@@ -64,6 +64,8 @@ export interface GameLink {
   sendItemPickup(id: string): void;
   sendItemDrop(x: number, y: number, spotId?: string | null): void;
   sendHideItem(kind: string, spotId: string, variant?: string): void;
+  /** Hiding stage: take a placed item back into the hide menu. */
+  sendUnhideItem(spotId: string): void;
   sendEndHiding(): void;
   /** Dev-only: end hiding now (auto-place + random code if needed). */
   sendSkipHiding(): void;
@@ -181,6 +183,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   private noiseEv = new Emitter<[HeardNoise]>();
   private heldEv = new Emitter<[{ x: number; y: number; f: number }]>();
   private catchEv = new Emitter<[boolean]>();
+  private lastCatchReady = false;
   private shotEv = new Emitter<[ShotPayload]>();
   private caughtEv = new Emitter<[string]>();
   private hideRejectedEv = new Emitter<[string]>();
@@ -267,7 +270,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
       }
       if (typeof (m as NoisePayload).id === 'string' && typeof (m as NoisePayload).level === 'string') this.noiseEv.emit(m);
     });
-    room.onMessage('catchReady', (m: { on?: unknown }) => this.catchEv.emit(m?.on === true));
+    room.onMessage('catchReady', (m: { on?: unknown }) => { this.lastCatchReady = m?.on === true; this.catchEv.emit(this.lastCatchReady); });
     room.onMessage('shot', (m: ShotPayload) => {
       if (m && Number.isFinite(m.x) && Number.isFinite(m.y)) this.shotEv.emit(m);
     });
@@ -522,6 +525,9 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   sendHideItem(kind: string, spotId: string, variant?: string): void {
     if (!this.left) this.room.send('hideItem', { kind, spotId, ...(variant ? { variant } : {}) });
   }
+  sendUnhideItem(spotId: string): void {
+    if (!this.left) this.room.send('unhideItem', { spotId });
+  }
   sendEndHiding(): void { if (!this.left) this.room.send('endHiding', {}); }
   sendSkipHiding(): void { if (!this.left) this.room.send('skipHiding', {}); }
   sendSetPaperCode(code: string[]): void { if (!this.left) this.room.send('setPaperCode', { code }); }
@@ -533,7 +539,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   sendCatch(): void { this.send('catch', {}); }
   sendThrow(dx: number, dy: number): void { this.send('throw', { dx, dy }); }
   sendShoot(dx: number, dy: number): void { this.send('shoot', { dx, dy }); }
-  onCatchReady(cb: (on: boolean) => void): () => void { return this.catchEv.on(cb); }
+  onCatchReady(cb: (on: boolean) => void): () => void { cb(this.lastCatchReady); return this.catchEv.on(cb); }
   onShot(cb: (s: ShotPayload) => void): () => void { return this.shotEv.on(cb); }
   onCaught(cb: (id: string) => void): () => void { return this.caughtEv.on(cb); }
   sendItemDrop(x: number, y: number, spotId?: string | null): void { if (!this.left) this.room.send('itemDrop', { x, y, spotId: spotId ?? null }); }

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { resolveOpenSpotTap } from '../logic/spotPickup';
 import { HidingSpot, houseLayout } from '../data/houseLayout';
 import { DRAWER_UNITS, DrawerUnit, baseTextureKey, sectionOpenTextureKey } from '../data/drawerSlices';
 import { HIDING_SPOT_TEXTURES } from '../utils/artHelpers';
@@ -290,6 +291,12 @@ export class HidingSpotManager {
     const isTouch = this.scene.sys.game.device.input.touch;
     const hint = isTouch ? '' : '[E] ';
     if (!this.autoPickup && spot.isOpen) return `${hint}Close ${spot.data.name}`;
+    if (this.autoPickup && spot.isOpen) {
+      const label = this.contentsLabel?.(spot.data.id);
+      if (label) return `${hint}Pick up ${label}`;
+      if (this.pendingContents.has(spot.data.id)) return `${hint}${spot.data.name}`;
+      return `${hint}Close ${spot.data.name}`;
+    }
     return `${hint}${spot.data.name}`;
   }
 
@@ -314,12 +321,34 @@ export class HidingSpotManager {
 
   /** When false (Phantom hiding), Interact opens/closes only — it does not take the item. */
   public autoPickup = true;
+  /** Spots just opened whose contents have not arrived from the server yet. */
+  private pendingContents = new Set<string>();
 
   public interact(): void {
     if (!this.inputEnabled) return;
     if (!this.highlightedSpot) return;
-    if (this.autoPickup && this.highlightedSpot.isOpen && this.tryPickup?.(this.highlightedSpot.data.id)) return;
+    if (this.autoPickup && this.highlightedSpot.isOpen) {
+      const id = this.highlightedSpot.data.id;
+      const pickedUp = !!this.tryPickup?.(id);
+      const hasItem = !!this.contentsLabel?.(id) || !!this.contentsArtKey?.(id);
+      const next = resolveOpenSpotTap({ pickedUp, hasItem, pending: this.pendingContents.has(id) });
+      if (next === 'done' || next === 'wait') return;
+    }
     this.toggleSpot(this.highlightedSpot);
+  }
+
+  /** After the item list updates: take the item in the open highlighted drawer if we can. */
+  public autoPickupOpen(): boolean {
+    if (!this.autoPickup || !this.inputEnabled || !this.highlightedSpot?.isOpen) return false;
+    const id = this.highlightedSpot.data.id;
+    this.pendingContents.delete(id);
+    if (this.tryPickup?.(id)) {
+      const label = this.contentsLabel?.(id);
+      this.showMessage(label ? `Picked up ${label}` : 'Picked up', 2000);
+      return true;
+    }
+    this.showPrompt(this.highlightedSpot);
+    return false;
   }
 
   public takeHighlighted(): boolean {
@@ -358,19 +387,24 @@ export class HidingSpotManager {
   private toggleSpot(spot: SpotState): void {
     if (isOpenSurfaceSpot(spot.data.id)) return; // nothing to open: what is on it is in view
     spot.isOpen = !spot.isOpen;
+    if (!spot.isOpen) this.pendingContents.delete(spot.data.id);
     this.drawSpot(spot);
     this.localToggle?.(spot.data.id, spot.isOpen);
     this.onToggle?.(spot.data.id, spot.isOpen);
 
     if (spot.isOpen) {
+      if (this.autoPickup) this.pendingContents.add(spot.data.id);
       const label = this.contentsLabel?.(spot.data.id);
       const hasArt = !!this.contentsArtKey?.(spot.data.id);
       if (this.autoPickup && label && this.tryPickup?.(spot.data.id)) {
+        this.pendingContents.delete(spot.data.id);
         this.showMessage(`Picked up ${label}`, 2000);
-      } else if (hasArt) {
+      } else if (hasArt || label) {
+        this.pendingContents.delete(spot.data.id);
         this.showPrompt(spot);
-      } else if (label) {
-        this.showMessage(label);
+      } else if (this.autoPickup) {
+        // Wait for the server's item list before concluding the drawer is empty.
+        this.showPrompt(spot);
       } else {
         this.showMessage('Empty', 2000);
       }

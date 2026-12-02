@@ -11,7 +11,7 @@ export function canPassBedroomDoor(
   return role === 'phantom';
 }
 
-export const BEDROOM_DOOR_MESSAGE = 'Requires a key';
+export const BEDROOM_DOOR_MESSAGE = 'This door is locked. You need the room key.';
 export const BEDROOM_OPEN_LABEL = 'Open door';
 export const BEDROOM_DOOR_REACH = 50;
 

@@ -21,6 +21,7 @@ export class ArtHelpers {
     // Art is 16x16, world size is 32x32 (width/2, height/2 in art space, then scale 2x)
     return scene.add.tileSprite(x, y, width, height, artKey)
       .setOrigin(0, 0)
+      .setTint(0x7e8f9c)
       .setDepth(-2);
   }
 

@@ -286,6 +286,13 @@ export class NetSync {
     return [...this.remotes.values()].map((r) => ({ id: r.id, x: r.x, y: r.y, away: r.isAway }));
   }
 
+  /** Drawn bodies of other players (for a local Catch in-range hint). */
+  remoteBodies(): { id: string; x: number; y: number; f: number }[] {
+    return [...this.remotes.values()]
+      .filter((r) => !r.isAway)
+      .map((r) => ({ id: r.id, x: r.x, y: r.y, f: r.getFloor() }));
+  }
+
   private destroyed = false;
 
   destroy(): void {

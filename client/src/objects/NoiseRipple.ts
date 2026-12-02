@@ -1,9 +1,9 @@
 /**
- * Ripples on a Phantom phone. Procedural circle, no art file.
+ * Ripples on a Phantom phone. Procedural circles, no art file.
  * Drawer noise follows the host's quiet / normal / loud setting.
- * Footsteps: a walk is the smaller ring, a sprint is about twice as wide and brighter.
- * Both stay readable on the close chase camera and on the zoomed-out search view.
- * Players never receive either event.
+ * Footsteps: several soft concentric rings that expand and fade. A sprint is
+ * about twice as wide as a walk (and a throw is larger still). Players never
+ * receive either event.
  */
 import Phaser from 'phaser';
 import { footstepDrawRadius, footstepDrawStroke, footstepRipple } from '../logic/footsteps';
@@ -33,10 +33,11 @@ function playRipple(scene: Phaser.Scene, x: number, y: number, spec: RippleSpec)
 
 /** Above the darkness (depth 50) and the search blind (depth 80). */
 const FOOTSTEP_DEPTH = 200;
+/** Staggered rings that bloom outward, then fade. */
+const RINGS = [0, 0.18, 0.36];
 
 function playFootstep(scene: Phaser.Scene, x: number, y: number, kind: FootstepPayload['kind']): void {
   const spec = footstepRipple(kind);
-  // Anchor on the sound. A circle drawn far from a graphics object at (0, 0) is easy to lose.
   const g = scene.add.graphics().setPosition(x, y).setDepth(FOOTSTEP_DEPTH);
   const start = performance.now();
   const tick = (): void => {
@@ -47,15 +48,21 @@ function playFootstep(scene: Phaser.Scene, x: number, y: number, kind: FootstepP
       return;
     }
     const zoom = scene.cameras.main.zoom;
-    const radius = footstepDrawRadius(kind, zoom) * (0.45 + 0.55 * t);
+    const maxR = footstepDrawRadius(kind, zoom);
     const stroke = footstepDrawStroke(kind, zoom);
-    const fade = spec.alpha * (1 - t);
     g.clear();
-    // Dark band first so the ring reads on the lit floor, then a bright band for the dark overlay.
-    g.lineStyle(stroke * 2.2, 0x1a1008, Math.min(1, fade));
-    g.strokeCircle(0, 0, radius);
-    g.lineStyle(stroke, 0xfff6c8, fade);
-    g.strokeCircle(0, 0, radius);
+    for (const lag of RINGS) {
+      const u = t - lag;
+      if (u <= 0 || u >= 1) continue;
+      const ease = 1 - (1 - u) * (1 - u);
+      const radius = maxR * (0.12 + 0.88 * ease);
+      const fade = spec.alpha * (1 - u) * (1 - u);
+      // Soft dark halo so the ring reads on a lit floor, then a cool teal band.
+      g.lineStyle(stroke * 2.4, 0x0c1218, Math.min(0.45, fade * 0.7));
+      g.strokeCircle(0, 0, radius);
+      g.lineStyle(stroke, 0xb7d4d8, fade);
+      g.strokeCircle(0, 0, radius);
+    }
   };
   tick();
   scene.events.on(Phaser.Scenes.Events.POST_UPDATE, tick);

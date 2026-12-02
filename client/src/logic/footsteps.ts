@@ -27,10 +27,10 @@ export const FOOTSTEP_JITTER_PX = 6;
 export const WALK_RIPPLE_RADIUS = 72;
 export const SPRINT_RIPPLE_RADIUS = WALK_RIPPLE_RADIUS * 2;
 export const THROW_RIPPLE_RADIUS = WALK_RIPPLE_RADIUS * 3;
-export const WALK_RIPPLE_ALPHA = 0.82;
-export const SPRINT_RIPPLE_ALPHA = 0.96;
-export const WALK_RIPPLE_MS = 1100;
-export const SPRINT_RIPPLE_MS = 1400;
+export const WALK_RIPPLE_ALPHA = 0.7;
+export const SPRINT_RIPPLE_ALPHA = 0.85;
+export const WALK_RIPPLE_MS = 1400;
+export const SPRINT_RIPPLE_MS = 1800;
 /**
  * Smallest on-screen size, in device pixels. The Phantom's search camera fits the
  * whole house, so a fixed world radius would draw as a speck. Sprint stays twice a walk.
@@ -38,8 +38,8 @@ export const SPRINT_RIPPLE_MS = 1400;
 export const WALK_RIPPLE_MIN_SCREEN = 44;
 export const SPRINT_RIPPLE_MIN_SCREEN = WALK_RIPPLE_MIN_SCREEN * 2;
 /** Stroke thickness in device pixels. Divided by camera zoom when drawing. */
-export const WALK_RIPPLE_STROKE = 5;
-export const SPRINT_RIPPLE_STROKE = 8;
+export const WALK_RIPPLE_STROKE = 3;
+export const SPRINT_RIPPLE_STROKE = 4;
 
 export type FootstepKind = 'walk' | 'sprint' | 'throw';
 

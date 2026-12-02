@@ -11,7 +11,9 @@
   justify-content: center;
   padding: max(env(safe-area-inset-top, 0px), 8px) max(env(safe-area-inset-right, 0px), 8px)
            max(env(safe-area-inset-bottom, 0px), 8px) max(env(safe-area-inset-left, 0px), 8px);
-  background: var(--pe-shell, #1a1612);
+  background:
+    radial-gradient(120% 80% at 50% 0%, #24343c 0%, transparent 55%),
+    var(--pe-shell, #16141c);
   color: var(--pe-text, #f4f1ea);
   font: var(--pe-text-size, 18px) / 1.35 var(--pe-font, system-ui, sans-serif);
   touch-action: manipulation;
@@ -32,6 +34,7 @@
 }
 #pe-waiting-title { margin: 0; }
 #pe-waiting-copy { margin: 0; color: var(--pe-muted, #b0a89c); }
+#pe-waiting-clock:not([hidden]) { display: block; }
 #pe-waiting-clock {
   margin: 0;
   font-size: 28px;

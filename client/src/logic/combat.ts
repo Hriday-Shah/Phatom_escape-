@@ -8,6 +8,15 @@ import type { Rect } from '../data/colliders';
 
 /** Catch reach. Shorter than the Phantom's 96px dark vision (Hriday, 28 Nov). */
 export const CATCH_RANGE = 56;
+/**
+ * Extra reach the server (and the in-range hint) allows so a grab still counts when the
+ * Phantom's last accepted pose lags behind what she sees — 12 Hz sends, sprint is 320 px/s.
+ * CATCH_RANGE + this must stay shorter than her dark vision.
+ */
+export const CATCH_TOLERANCE = 32;
+export const CATCH_SERVER_RANGE = CATCH_RANGE + CATCH_TOLERANCE;
+/** Within this distance a thin wall-corner clip is ignored; two bodies cannot occupy a wall. */
+export const CATCH_POINT_BLANK = 32;
 /** How far a thrown item can fly before it lands. */
 export const THROW_RANGE = 200;
 /** A thrown item's landing noise reaches Phantoms on the same floor within this distance. */
@@ -22,6 +31,7 @@ const RAY_STEP = 4;
 export interface Body { id: string; x: number; y: number; f: number }
 
 if (CATCH_RANGE >= PHANTOM_DARK_VISION_RADIUS) throw new Error('Catch range must be shorter than the Phantom sight');
+if (CATCH_SERVER_RANGE >= PHANTOM_DARK_VISION_RADIUS) throw new Error('Catch server range must stay shorter than the Phantom sight');
 
 /** Unit vector, or null for a zero / non-finite aim. */
 export function unitAim(dx: unknown, dy: unknown): { x: number; y: number } | null {
@@ -47,16 +57,17 @@ export function castRay(
   return { x: Math.round(last.x * 10) / 10, y: Math.round(last.y * 10) / 10, dist: last.dist };
 }
 
-/** Closest uncaught player Catch can reach: same floor, inside CATCH_RANGE, nothing blocking. */
+/** Closest uncaught player Catch can reach: same floor, inside `range`, nothing blocking. */
 export function catchTarget(
   phantom: Body, players: readonly Body[], los: (f: number, ax: number, ay: number, bx: number, by: number) => boolean,
+  range = CATCH_RANGE,
 ): string | null {
   let best: string | null = null, bestD = Infinity;
   for (const p of players) {
     if (p.f !== phantom.f) continue;
     const d = Math.hypot(p.x - phantom.x, p.y - phantom.y);
-    if (d > CATCH_RANGE || d >= bestD) continue;
-    if (!los(phantom.f, phantom.x, phantom.y, p.x, p.y)) continue;
+    if (d > range || d >= bestD) continue;
+    if (d > CATCH_POINT_BLANK && !los(phantom.f, phantom.x, phantom.y, p.x, p.y)) continue;
     best = p.id; bestD = d;
   }
   return best;

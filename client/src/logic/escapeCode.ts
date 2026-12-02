@@ -31,16 +31,18 @@ export function codesEqual(a: EscapeCode, b: EscapeCode): boolean {
   return a.length === 4 && a.every((c, i) => c === b[i]);
 }
 
-/** Tap a slot: advance that car to the next colour, swapping if needed so the code stays a permutation. */
+/** True when the four slots are a unique permutation of the car colours. */
+export function codeIsUnique(code: readonly string[]): boolean {
+  return code.length === 4 && new Set(code).size === 4 && code.every((c) => (TOY_CAR_COLOURS as readonly string[]).includes(c));
+}
+
+/** Tap a slot: advance only that car to the next colour. Duplicates are allowed in the draft until Confirm. */
 export function cycleCodeSlot(code: readonly ToyCarColour[], index: number): EscapeCode {
   const out = [...code] as EscapeCode;
   if (index < 0 || index > 3) return out;
   const cur = out[index];
   if (!cur) return out;
-  const next = TOY_CAR_COLOURS[(TOY_CAR_COLOURS.indexOf(cur) + 1) % TOY_CAR_COLOURS.length]!;
-  const swap = out.indexOf(next);
-  out[index] = next;
-  if (swap >= 0 && swap !== index) out[swap] = cur;
+  out[index] = TOY_CAR_COLOURS[(TOY_CAR_COLOURS.indexOf(cur) + 1) % TOY_CAR_COLOURS.length]!;
   return out;
 }
 

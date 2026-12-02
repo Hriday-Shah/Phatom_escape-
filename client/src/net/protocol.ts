@@ -49,7 +49,7 @@ export const SILENCE_DROP_MS = 10000;
 /** How long Create / Join wait for a sleeping free-tier server to wake (Render free: about a minute). */
 export const WAKE_MAX_MS = 75000;
 /** Shown while waiting for it. */
-export const WAKING_TEXT = 'Waking up the game server… free hosting can take up to a minute.';
+export const WAKING_TEXT = 'Waking up the game server… it can take up to a minute.';
 
 import type { RoundPhase, RoundRole } from '../logic/roundPhase';
 import type { PuzzleSnapshot } from '../logic/escapePuzzle';

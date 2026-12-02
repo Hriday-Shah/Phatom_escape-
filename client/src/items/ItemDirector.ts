@@ -291,15 +291,19 @@ export class ItemDirector {
 
   private listenNet(net: GameLink): void {
     net.onRound?.((r) => {
+      this.selfId = this.net?.selfId ?? this.selfId;
       this.round = ItemRound.fromPublic(r, this.round?.code);
       this.syncHeld();
       this.syncSprites();
+      this.host.hidingSpotManager.autoPickupOpen();
     });
     net.onItems?.((items) => {
       if (!this.round) return;
+      this.selfId = this.net?.selfId ?? this.selfId;
       this.round.items = items.map((i) => ({ ...i, kind: i.kind as WorldItem['kind'], f: i.f ?? 0 }));
       this.syncHeld();
       this.syncSprites();
+      this.host.hidingSpotManager.autoPickupOpen();
     });
     net.onCodeReveal?.((code) => {
       this.round?.setRevealedCode(code, this.selfId);

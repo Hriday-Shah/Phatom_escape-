@@ -19,6 +19,8 @@ import { spotFloor } from './floorMovement';
 export const TV_UNIT = { x: 760, y: 110, width: 40, height: 110, id: 'tv_unit' };
 export const NEAR_TV = 80;
 export const NEAR_ITEM = 90;
+/** Extra reach the server allows so lag does not reject a pick-up the phone can see. */
+export const ITEM_SERVER_REACH = NEAR_ITEM + 24;
 
 /** Believable minimum play time (ms) before a win is accepted (R14-4). */
 export const MIN_WIN_MS: Record<MinigameId, number> = {
@@ -223,6 +225,7 @@ export class ItemRound {
   pickup(
     playerId: string, itemId: string, pose: { x: number; y: number; f?: number },
     openSpots: Set<string> | string[],
+    reach = NEAR_ITEM,
   ): { ok: boolean; error?: string } {
     if (this.heldBy(playerId)) return { ok: false, error: 'hands-full' };
     const item = this.items.find((i) => i.id === itemId);
@@ -230,8 +233,8 @@ export class ItemRound {
     const open = openSpots instanceof Set ? openSpots : new Set(openSpots);
     if (item.spotId) {
       if (!open.has(item.spotId)) return { ok: false, error: 'closed' };
-      if (!canUseSpot({ x: pose.x, y: pose.y, f: (pose.f ?? 0) as FloorId }, item.spotId, NEAR_ITEM)) return { ok: false, error: 'too-far' };
-    } else if (!itemReachableFrom(pose, item, NEAR_ITEM)) {
+      if (!canUseSpot({ x: pose.x, y: pose.y, f: (pose.f ?? 0) as FloorId }, item.spotId, reach)) return { ok: false, error: 'too-far' };
+    } else if (!itemReachableFrom(pose, item, reach)) {
       return { ok: false, error: 'too-far' };
     }
     item.heldBy = playerId;

@@ -12,7 +12,7 @@ import {
 } from '../ui/phantomHideItems';
 import { BEDROOM_KEY_ERROR, BEDROOM_LIMIT_ERROR } from '../logic/bedroomHide';
 import type { WorldItem } from '../logic/items';
-import { cycleCodeSlot } from '../logic/escapeCode';
+import { codeIsUnique, cycleCodeSlot } from '../logic/escapeCode';
 import { phantomButtonState, shellHud } from '../logic/phantomControls';
 
 const t = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg); };
@@ -41,8 +41,9 @@ t(hidePlacementErrorMessage(BEDROOM_LIMIT_ERROR) === BEDROOM_LIMIT_ERROR, 'bedro
 t(hidePlacementErrorMessage(BEDROOM_KEY_ERROR) === BEDROOM_KEY_ERROR, 'bedroom key passthrough');
 
 const cycled = cycleCodeSlot(['red', 'blue', 'violet', 'yellow'], 0);
-t(cycled[0] === 'blue' && cycled[1] === 'red', 'tap slot 0 swaps in the next colour');
-t(new Set(cycled).size === 4, 'cycled code stays a permutation');
+t(cycled[0] === 'blue' && cycled[1] === 'blue', 'tap slot 0 changes only that colour');
+t(!codeIsUnique(cycled), 'a draft may repeat a colour until Confirm');
+t(codeIsUnique(['yellow', 'red', 'blue', 'violet']), 'a permutation is unique');
 
 
 const hiding = shellHud('phantom', 'hiding');
@@ -56,7 +57,8 @@ t(hiding.visible.interact && hiding.visible.drop && hiding.visible.sneak, 'Place
 t(hiding.enabled.interact && hiding.enabled.drop && hiding.enabled.sneak === false, 'Catch is off during hiding');
 t(shellHud('phantom', 'search').flashlight === false && shellHud('phantom', 'search').enabled.sneak === false, 'Catch still off in search');
 t(shellHud('phantom', 'chase', { catch: true }).enabled.sneak && !shellHud('phantom', 'chase').enabled.interact && !shellHud('phantom', 'chase').enabled.drop, 'Catch only in chase');
-t(!shellHud('phantom', 'chase').enabled.sneak, 'Catch stays off in chase until the server reports a target in range');
+t(shellHud('phantom', 'chase').enabled.sneak, 'Catch can be tapped throughout chase');
+t(!shellHud('phantom', 'hiding').enabled.sneak && !shellHud('phantom', 'search').enabled.sneak, 'Catch stays off until chase');
 t(!shellHud('phantom', 'search', { catch: true }).enabled.sneak, 'a stale in-range hint never enables Catch outside chase');
 t(!shellHud('player', 'chase').enabled.shoot && shellHud('player', 'chase', { shoot: true }).enabled.shoot, 'Shoot only with a ready, loaded gun');
 t(shellHud('phantom', null).flashlight === false, 'no Light button before a phase');

@@ -32,8 +32,8 @@ export type DrawerNoise = 'off' | 'quiet' | 'normal' | 'loud';
 export interface LobbySettings {
   /** Hiding phase: the Phantom hides items, minutes. */
   hidingMinutes: number;
-  /** Search phase: the Phantom is blindfolded and players search, minutes. */
-  searchMinutes: number;
+  /** Search phase: the Phantom waits outside and players search, seconds. */
+  searchSeconds: number;
   /** Escape / chase phase, minutes. */
   chaseMinutes: number;
   /** How long a stun-gun hit stuns the Phantom, seconds. */
@@ -63,7 +63,7 @@ export interface NumericSettingDef { key: NumericSettingKey; label: string; unit
  */
 export const NUMERIC_SETTINGS: readonly NumericSettingDef[] = [
   { key: 'hidingMinutes', label: 'Hiding time', unit: 'min', min: 1, max: 10, step: 1, default: 5 },
-  { key: 'searchMinutes', label: 'Search time', unit: 'min', min: 1, max: 10, step: 1, default: 5 },
+  { key: 'searchSeconds', label: 'Search time', unit: 's', min: 15, max: 300, step: 15, default: 30 },
   { key: 'chaseMinutes', label: 'Escape / chase time', unit: 'min', min: 5, max: 40, step: 1, default: 20 },
   { key: 'stunSeconds', label: 'Stun duration', unit: 's', min: 10, max: 60, step: 5, default: 30 },
   { key: 'reloadMinutes', label: 'Stun gun reload', unit: 'min', min: 1, max: 10, step: 1, default: 5 },
@@ -149,12 +149,18 @@ export function makeRoomCode(rand: () => number = Math.random): string {
  * Apply a settings patch: numbers are snapped to their step and clamped into their range;
  * null when a value is not a finite number, the noise is unknown, or the key is unknown.
  */
-export function validSettings(cur: LobbySettings, patch: Partial<LobbySettings>): LobbySettings | null {
+export function validSettings(cur: LobbySettings, patch: Partial<LobbySettings> & { searchMinutes?: number }): LobbySettings | null {
   const next: LobbySettings = { ...cur };
-  for (const [k, v] of Object.entries(patch) as [keyof LobbySettings, unknown][]) {
+  for (const [k, v] of Object.entries(patch) as [keyof LobbySettings | 'searchMinutes', unknown][]) {
     if (k === 'drawerNoise') {
       if (!DRAWER_NOISE.options.includes(v as DrawerNoise)) return null;
       next.drawerNoise = v as DrawerNoise;
+      continue;
+    }
+    // Legacy alias: older clients and tests still send search time in minutes.
+    if (k === 'searchMinutes') {
+      if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+      next.searchSeconds = clampSetting(SETTING_LIMITS.searchSeconds, v * 60);
       continue;
     }
     const def = SETTING_LIMITS[k as NumericSettingKey];

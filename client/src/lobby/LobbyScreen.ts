@@ -28,7 +28,7 @@ const numberText = (d: NumericSettingDef, v: number) => (d.unit ? `${v} ${d.unit
 /** Setting -> its <select> id in index.html (restyle hooks). */
 export const SETTING_ELEMENT_IDS: Record<keyof LobbySettings, string> = {
   hidingMinutes: 'pe-set-hiding',
-  searchMinutes: 'pe-set-search',
+  searchSeconds: 'pe-set-search',
   chaseMinutes: 'pe-set-chase',
   stunSeconds: 'pe-set-stun',
   reloadMinutes: 'pe-set-reload',

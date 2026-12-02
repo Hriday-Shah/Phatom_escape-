@@ -198,10 +198,12 @@ export class UIScene extends Phaser.Scene {
     const hud = shellHud(role, phase, this.ready);
     this.setFlashlight(this.lightOn, hud.flashlight);
     if (!this.uiControls) return;
+    this.uiControls.setRoleIcons(this.phantom);
     for (const id of ['interact', 'drop', 'sneak', 'shoot', 'sprint'] as const) {
       this.uiControls.setButtonVisible(id, hud.visible[id]);
       this.uiControls.setEnabled(id, hud.enabled[id]);
     }
+    if (this.phantom) this.uiControls.setCatchLit(!!this.ready.catch);
     (this.scene.get('ShellScene') as any)?.setPhantomLabels?.(hud.labels === 'phantom');
   }
 
@@ -212,8 +214,10 @@ export class UIScene extends Phaser.Scene {
     if (!this.pendingHud || !this.uiControls) return;
     // Touch only Catch / Shoot so the sneak and sprint timer faces are left alone.
     const hud = shellHud(this.pendingHud.role, this.pendingHud.phase, this.ready);
-    if (this.phantom) this.uiControls.setEnabled('sneak', hud.enabled.sneak);
-    else this.uiControls.setEnabled('shoot', hud.enabled.shoot);
+    if (this.phantom) {
+      this.uiControls.setEnabled('sneak', hud.enabled.sneak);
+      this.uiControls.setCatchLit(!!ready.catch);
+    } else this.uiControls.setEnabled('shoot', hud.enabled.shoot);
   }
 
   public setSlotBadge(text: string | null): void { this.uiControls?.setSlotBadge(text); }

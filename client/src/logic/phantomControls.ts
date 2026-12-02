@@ -41,8 +41,8 @@ export function shellHud(
       flashlight: false,
       labels: 'phantom',
       visible: { interact: true, drop: true, sneak: true, shoot: false, sprint: false },
-      // Catch lights up only while the server reports an uncaught player in range (Stage 5).
-      enabled: { interact: st.place, drop: st.drop, sneak: st.catch && !!ready.catch, shoot: false, sprint: false },
+      // Catch can be tapped throughout chase; the gold face (ready.catch) means someone is in range.
+      enabled: { interact: st.place, drop: st.drop, sneak: st.catch, shoot: false, sprint: false },
     };
   }
   const waiting = role === 'player' && p === 'hiding';
