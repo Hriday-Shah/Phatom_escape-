@@ -27,16 +27,33 @@
   inset: 0;
   z-index: 30;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   background: #0a080c;
   pointer-events: auto;
+  overflow: hidden;
 }
 #pe-escape[hidden] { display: none !important; }
+#pe-escape-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
 #pe-escape-panel {
+  position: relative;
+  z-index: 1;
   max-width: min(92vw, 440px);
+  max-height: calc(100% - 24px);
+  overflow: auto;
   margin: 16px;
   padding: 28px 32px;
+  box-sizing: border-box;
   background: linear-gradient(180deg, #2c241c 0%, #1a1612 100%);
   color: var(--pe-text, #f4f1ea);
   border: 2px solid #c9a227;
@@ -366,11 +383,12 @@
 #pe-spectator-title { margin: 0; font-size: 16px; font-weight: 700; }
 #pe-spectator-copy { margin: 4px 0 0; color: var(--pe-muted, #a9b4c8); font-size: 14px; }
 
-/* Animated end card: fog, flicker title, panel rise. Respect reduced motion. */
+/* Animated end card: fog, flicker, slow phantom rise / cheerful pop. Respect reduced motion. */
 #pe-escape.pe-escape-anim::before {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: 0;
   pointer-events: none;
   background:
     radial-gradient(60% 40% at 50% 80%, rgba(200, 210, 220, 0.18), transparent 70%),
@@ -379,14 +397,29 @@
 }
 #pe-escape[data-result='escaped'].pe-escape-anim { background: #0c120e; }
 #pe-escape[data-result='phantom'].pe-escape-anim { background: #12080a; }
-#pe-escape.pe-escape-anim #pe-escape-panel {
-  animation: pe-escape-rise 0.7s ease-out both;
+/* Phantom: the eerie message rises slowly after the doors have started to shut. */
+#pe-escape.pe-escape-anim[data-result='phantom']:not(.is-final) #pe-escape-panel {
+  animation: pe-escape-rise-slow 1.6s ease-in-out 0.9s both;
 }
-#pe-escape.pe-escape-anim #pe-escape-title {
-  animation: pe-escape-flicker 1.8s ease-in-out 0.3s both;
+#pe-escape.pe-escape-anim[data-result='escaped']:not(.is-final) #pe-escape-panel {
+  animation: pe-escape-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) 0.7s both;
 }
-@keyframes pe-escape-rise {
-  from { transform: translateY(18px) scale(0.96); opacity: 0; }
+#pe-escape.pe-escape-anim[data-result='phantom']:not(.is-final) #pe-escape-title {
+  animation: pe-escape-flicker 1.8s ease-in-out 1.2s both;
+}
+#pe-escape[data-result='escaped'] #pe-escape-title { color: #f8e890; }
+#pe-escape.is-final #pe-escape-panel,
+#pe-escape.is-final #pe-escape-title {
+  animation: none;
+  transform: none;
+  opacity: 1;
+}
+@keyframes pe-escape-rise-slow {
+  from { transform: translateY(36px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes pe-escape-pop {
+  from { transform: scale(0.84); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
 @keyframes pe-escape-flicker {
@@ -397,8 +430,39 @@
   0%, 100% { transform: translateX(0); opacity: 0.85; }
   50% { transform: translateX(4%); opacity: 1; }
 }
+/* Portrait: dock the card at the bottom so the doors and avatars stay in view. */
+@media (orientation: portrait) and (min-height: 560px) {
+  #pe-escape { align-items: center; justify-content: flex-end; }
+  #pe-escape-panel { margin: 12px 16px 20px; }
+}
+/* Landscape: dock the card at the top so the yard and rushing avatars stay in view. */
+@media (orientation: landscape) {
+  #pe-escape { align-items: center; justify-content: flex-start; padding-top: 8px; }
+  #pe-escape-panel { margin: 8px 16px 8px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #pe-escape-panel {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "title actions" "summary actions";
+    align-items: center;
+    text-align: left;
+    gap: 2px 16px;
+    padding: 8px 14px;
+    margin: 6px 12px;
+    width: min(92vw, 700px);
+    max-width: calc(100% - 24px);
+    max-height: none;
+  }
+  #pe-escape-title { grid-area: title; font-size: 18px; }
+  #pe-escape-summary { grid-area: summary; margin: 0; font-size: 13px; }
+  #pe-escape-actions { grid-area: actions; margin: 0; }
+  #pe-escape-actions button { min-height: 44px; min-width: 120px; }
+}
 @media (prefers-reduced-motion: reduce) {
   #pe-escape.pe-escape-anim::before,
   #pe-escape.pe-escape-anim #pe-escape-panel,
   #pe-escape.pe-escape-anim #pe-escape-title { animation: none; }
+  #pe-escape.pe-escape-anim #pe-escape-panel,
+  #pe-escape.pe-escape-anim #pe-escape-title { opacity: 1; transform: none; }
 }
