@@ -1,6 +1,7 @@
 /**
- * 12×12 HUD icons drawn in code (no art file): Sprint, and Catch for the Phantom.
- * Cream to match the approved sneak / interact icons; teal when Sprint is active.
+ * 12×12 HUD icons drawn in code (no art file): Sprint, Catch for the Phantom, and Light.
+ * Cream to match the approved sneak / interact icons; teal when Sprint is active;
+ * gold when Light is on (or Catch has a target).
  */
 import Phaser from 'phaser';
 
@@ -43,9 +44,25 @@ function claw(p: Plot, col: string): void {
   p(5, 8, col);
 }
 
+/** Side-on flashlight: body, lens, and a short beam. */
+function torch(p: Plot, col: string): void {
+  // body
+  for (let x = 1; x <= 5; x++) { p(x, 4, col); p(x, 7, col); }
+  for (let y = 5; y <= 6; y++) { p(1, y, col); p(5, y, col); }
+  // lens
+  p(6, 3, col); p(6, 8, col);
+  for (let y = 3; y <= 8; y++) p(7, y, col);
+  // beam
+  p(8, 4, col); p(9, 4, col); p(10, 5, col);
+  p(8, 7, col); p(9, 7, col); p(10, 6, col);
+  p(8, 5, col); p(8, 6, col);
+}
+
 export function ensureHudIcons(scene: Phaser.Scene): void {
   addIcon(scene, 'icon_sprint', (p) => chevrons(p, CREAM));
   addIcon(scene, 'icon_sprint_on', (p) => chevrons(p, TEAL));
   addIcon(scene, 'icon_catch', (p) => claw(p, CREAM));
   addIcon(scene, 'icon_catch_ready', (p) => claw(p, GOLD));
+  addIcon(scene, 'icon_light', (p) => torch(p, CREAM));
+  addIcon(scene, 'icon_light_on', (p) => torch(p, GOLD));
 }

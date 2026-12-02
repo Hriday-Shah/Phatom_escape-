@@ -15,6 +15,7 @@ export class ShellScene extends Phaser.Scene {
   private labels = new Map<string, Phaser.GameObjects.Image>();
   private shootReady = false;
   private phantomLabels = false;
+  private lightVisible = true;
   private textLabels: Phaser.GameObjects.Text[] = [];
 
   constructor() {
@@ -43,6 +44,13 @@ export class ShellScene extends Phaser.Scene {
   public setPhantomLabels(on: boolean): void {
     if (this.phantomLabels === on) return;
     this.phantomLabels = on;
+    this.layout();
+  }
+
+  /** Hide the Light socket and label (Phantom phones, or players still waiting to hide). */
+  public setLightVisible(on: boolean): void {
+    if (this.lightVisible === on) return;
+    this.lightVisible = on;
     this.layout();
   }
 
@@ -88,8 +96,18 @@ export class ShellScene extends Phaser.Scene {
     };
     const phantomText: Record<string, string> = { interact: 'PLACE', drop: 'DROP', sneak: 'CATCH' };
     for (const [id, b] of Object.entries(L.buttons)) {
-      if (this.phantomLabels && (id === 'shoot' || id === 'sprint')) continue;
+      if (this.phantomLabels && (id === 'shoot' || id === 'sprint' || id === 'light')) continue;
+      if (id === 'light' && !this.lightVisible) continue;
       this.img('btn_socket', b.socket, s);
+      if (id === 'light') {
+        const txt = this.add.text(b.labelX, b.labelY, 'LIGHT', {
+          fontFamily: 'system-ui, sans-serif', fontSize: `${Math.max(8, Math.round(6 * s))}px`, color: '#f4f1ea',
+          stroke: '#000000', strokeThickness: 2,
+        }).setOrigin(0.5, 0).setDepth(2);
+        this.parts.push(txt);
+        this.textLabels.push(txt);
+        continue;
+      }
       if (id === 'sprint') {
         // No approved sprint label art: the same plate style as the Phantom's text labels.
         const txt = this.add.text(b.labelX, b.labelY, 'SPRINT', {

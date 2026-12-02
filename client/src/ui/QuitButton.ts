@@ -16,8 +16,8 @@ export function placeQuitButton(layout: ShellLayout): void {
   if (!b) return;
   const q = quitButtonBox(layout);
   Object.assign(b.style, { left: `${q.x}px`, top: `${q.y}px`, width: `${q.w}px`, height: `${q.h}px` });
-  // Flashlight and the Phantom's hiding tools sit in the shell chrome, next to the
-  // joystick / action buttons, never on the playfield.
+  // The Phantom's hiding tools sit in the shell chrome, next to the joystick /
+  // action buttons, never on the playfield. Light is a cluster socket (flashlightBox).
   const gap = Math.max(6, layout.s * 2);
   const root = document.documentElement.style;
   root.setProperty('--pe-hud-left', `${q.x + q.w + gap}px`);

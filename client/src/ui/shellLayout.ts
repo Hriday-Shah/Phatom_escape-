@@ -6,7 +6,7 @@
  */
 export interface Box { x: number; y: number; w: number; h: number; }
 export interface Insets { top: number; right: number; bottom: number; left: number; }
-export type ButtonId = 'shoot' | 'interact' | 'drop' | 'sneak' | 'sprint';
+export type ButtonId = 'shoot' | 'interact' | 'drop' | 'sneak' | 'sprint' | 'light';
 
 export interface ShellLayout {
   /** CSS px per art px: k / dpr (may be fractional at fractional DPRs, e.g. 6 / 2.625). */
@@ -97,7 +97,7 @@ function layoutAt(width: number, height: number, insets: Insets, dpr: number, k:
   const W = R(width * dpr), H = R(height * dpr);
   const L = R(insets.left * dpr), T = R(insets.top * dpr), Rt = W - R(insets.right * dpr), B = H - R(insets.bottom * dpr);
   const clusterW = (A.colPitch + A.socket) * s; // 58*s
-  // Three rows: sprint centred above the original 2×2 (drop, shoot, sneak, use).
+  // Three rows, two columns: sprint + light on top, then the original 2×2.
   const clusterH = 3 * A.rowPitch * s; // 108*s
   const well = A.well * s;
 
@@ -150,14 +150,14 @@ function layoutAt(width: number, height: number, insets: Insets, dpr: number, k:
     };
   };
   const c = (b: Box): Box => ({ x: b.x / dpr, y: b.y / dpr, w: b.w / dpr, h: b.h / dpr });
-  // Sprint sits in the middle of the top row. The original four keep their places
-  // in the two rows below (drop top-left, shoot top-right, sneak bottom-left, use bottom-right).
-  const btns = { sprint: at(0.5, 0), drop: at(0, 1), shoot: at(1, 1), sneak: at(0, 2), interact: at(1, 2) };
+  // Sprint top-left, Light top-right; the original four keep their places below
+  // (drop, shoot, sneak, use). The cluster size is unchanged (2×3).
+  const btns = { sprint: at(0, 0), light: at(1, 0), drop: at(0, 1), shoot: at(1, 1), sneak: at(0, 2), interact: at(1, 2) };
   return {
     s: k / dpr, k, dpr, compact, portrait,
     body: { x: 0, y: 0, w: width, h: height },
     bezel: c(bezel), screen: c(screen), well: c(wellBox), knobTravel: (A.knobTravel * s) / dpr,
-    // Order: Sprint centred above; Shoot top-right, Use bottom-right, Drop top-left, Sneak bottom-left.
+    // Order: Sprint / Light on the top row; then Drop, Shoot, Sneak, Use.
     buttons: Object.fromEntries(Object.entries(btns).map(([id, b]) => [id, {
       socket: c(b.socket), button: c(b.button), labelX: b.labelX / dpr, labelY: b.labelY / dpr,
     }])) as ShellLayout['buttons'],
@@ -320,7 +320,7 @@ export function hidingToolsLayout(box: Box): 'row' | 'grid' {
   return box.w > box.h * 1.5 ? 'row' : 'grid';
 }
 
-/** Player flashlight toggle: one 48 CSS px control in the same chrome, off the playfield. */
+/** Player flashlight toggle: the top-right socket in the action cluster (same size as the others). */
 export function flashlightBox(l: ShellLayout): Box {
-  return placeChromeGrid(l, 1, 1);
+  return l.buttons.light.socket;
 }

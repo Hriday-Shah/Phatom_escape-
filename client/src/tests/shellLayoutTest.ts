@@ -12,7 +12,7 @@ import { snappedCameraZoom } from '../logic/cameraZoom';
 
 const VIEWPORTS: [number, number][] = [
   [844, 390], [667, 375], [390, 844], [375, 667], [360, 780], [430, 932], [932, 430], [780, 360],
-  [1366, 768], [1920, 1080], [1280, 720], [820, 1180], [1180, 820], [1024, 1366], [568, 320], [320, 568],
+  [1366, 768], [1920, 1080], [1280, 720], [820, 1180], [1180, 820], [1024, 1366], [768, 1024], [568, 320], [320, 568],
   [2560, 1080], [800, 800], [1000, 400], [400, 1000], [800, 600], [640, 360], [360, 640],
 ];
 const INSETS = [
@@ -83,7 +83,7 @@ export function runShellLayoutTest(): void {
     if (overlap(map, L.well)) errors.push(`${tag}: minimap overlaps the joystick`);
     const mx = Math.max(map.x, Math.min(cx, map.x + map.w)), my = Math.max(map.y, Math.min(cy, map.y + map.h));
     if (Math.hypot(mx - cx, my - cy) < zr - 0.5) errors.push(`${tag}: minimap inside the joystick touch zone`);
-    // Hiding tools + flashlight live in the shell chrome, off the playfield, >= 48 CSS px,
+    // Hiding tools live in the shell chrome, off the playfield, >= 48 CSS px,
     // clear of the joystick and the action sockets (portrait and landscape).
     const tools = hidingToolsBox(L);
     const row = hidingToolsLayout(tools) === 'row';
@@ -97,14 +97,46 @@ export function runShellLayoutTest(): void {
     const tx = Math.max(tools.x, Math.min(cx, tools.x + tools.w)), ty = Math.max(tools.y, Math.min(cy, tools.y + tools.h));
     if (Math.hypot(tx - cx, ty - cy) < zr - 0.5) errors.push(`${tag}: hiding tools inside the joystick touch zone`);
     for (const [id, b] of Object.entries(L.buttons)) if (overlap(tools, b.socket)) errors.push(`${tag}: hiding tools overlap ${id}`);
+    // Light is a cluster button (top-right), same size as the others, off the playfield.
     const light = flashlightBox(L);
-    if (light.w < 48 - 1e-6 || light.h < 48 - 1e-6) errors.push(`${tag}: flashlight ${light.w.toFixed(1)}x${light.h.toFixed(1)} < 48`);
+    const lightBtn = L.buttons.light.button;
+    if (lightBtn.w < 48 - 1e-6 || lightBtn.h < 48 - 1e-6) errors.push(`${tag}: flashlight button ${lightBtn.w.toFixed(1)}x${lightBtn.h.toFixed(1)} < 48`);
+    if (light.w < 48 - 1e-6 || light.h < 48 - 1e-6) errors.push(`${tag}: flashlight socket ${light.w.toFixed(1)}x${light.h.toFixed(1)} < 48`);
     if (overlap(light, L.screen)) errors.push(`${tag}: flashlight overlaps the playfield ${JSON.stringify(light)}`);
-    if (!whole(light)) errors.push(`${tag}: flashlight not on whole device px ${JSON.stringify(light)}`);
+    if (!whole(light) || !whole(lightBtn)) errors.push(`${tag}: flashlight not on whole device px ${JSON.stringify(light)}`);
     if (overlap(light, L.well)) errors.push(`${tag}: flashlight overlaps the joystick`);
+    if (overlap(light, tools)) errors.push(`${tag}: flashlight overlaps hiding tools`);
+    if (overlap(light, q) || overlap(light, map)) errors.push(`${tag}: flashlight overlaps the HUD (quit/minimap)`);
     const lx = Math.max(light.x, Math.min(cx, light.x + light.w)), ly = Math.max(light.y, Math.min(cy, light.y + light.h));
     if (Math.hypot(lx - cx, ly - cy) < zr - 0.5) errors.push(`${tag}: flashlight inside the joystick touch zone`);
-    for (const [id, b] of Object.entries(L.buttons)) if (overlap(light, b.socket)) errors.push(`${tag}: flashlight overlaps ${id}`);
+    for (const [id, b] of Object.entries(L.buttons)) {
+      if (id === 'light') continue;
+      if (overlap(light, b.socket)) errors.push(`${tag}: flashlight overlaps ${id}`);
+    }
+    // Light sits in the top-right of the 2×3 cluster, next to Sprint.
+    if (Math.abs(light.x - L.buttons.shoot.socket.x) > 0.01 || Math.abs(light.w - L.buttons.shoot.socket.w) > 0.01) {
+      errors.push(`${tag}: flashlight is not the top-right cluster socket`);
+    }
+  }
+  // Light in the action cluster: no overlaps, in-bounds, tappable at the four QA viewports.
+  for (const [w, h, dpr] of [[390, 844, 2], [844, 390, 2], [768, 1024, 2], [1366, 768, 1]] as const) {
+    const L = computeShellLayout(w, h, { top: 0, right: 0, bottom: 0, left: 0 }, dpr);
+    const tag = `light-cluster ${w}x${h}@${dpr}`;
+    const light = flashlightBox(L);
+    const tools = hidingToolsBox(L);
+    const q = quitButtonBox(L);
+    const map = minimapBox(L);
+    const cx = L.well.x + L.well.w / 2, cy = L.well.y + L.well.h / 2, zr = (L.well.w / 2) * 1.5;
+    if (L.buttons.light.button.w < 48 - 1e-6) errors.push(`${tag}: button ${L.buttons.light.button.w} < 48`);
+    if (overlap(light, L.screen) || overlap(light, L.well) || overlap(light, tools) || overlap(light, q) || overlap(light, map)) {
+      errors.push(`${tag}: Light overlaps the playfield, joystick, hiding tools or HUD`);
+    }
+    const p = { x: Math.max(light.x, Math.min(cx, light.x + light.w)), y: Math.max(light.y, Math.min(cy, light.y + light.h)) };
+    if (Math.hypot(p.x - cx, p.y - cy) < zr - 0.5) errors.push(`${tag}: Light inside the joystick touch zone`);
+    for (const [id, b] of Object.entries(L.buttons)) if (id !== 'light' && overlap(light, b.socket)) errors.push(`${tag}: overlaps ${id}`);
+    if (light.x < -1e-6 || light.y < -1e-6 || light.x + light.w > w + 1e-6 || light.y + light.h > h + 1e-6) {
+      errors.push(`${tag}: Light out of bounds ${JSON.stringify(light)}`);
+    }
   }
   // R7-6: small landscape windows keep the camera zoom (screen at least as wide as tall).
   for (const [w, h, dpr, minZoom] of [[800, 600, 1, 2], [568, 320, 2, 2], [844, 390, 3, 3.5], [667, 375, 2, 2.5], [1366, 768, 1, 2.5]] as const) {
