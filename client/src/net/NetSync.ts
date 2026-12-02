@@ -84,6 +84,7 @@ export class NetSync {
       link.onChange((s) => this.onLobby(s.players, s.hostId)),
       link.onPhase((view) => this.onPhase(view)),
       link.onHeld((p) => this.snapHeld(p)),
+      link.onPosCorrect((p) => this.adoptCorrection(p)),
     );
     const already = link.phase();
     if (already) this.onPhase(already.view);
@@ -217,6 +218,27 @@ export class NetSync {
     this.sent = [];
     this.sentOnce = true;
     this.lastSent = { x: p.x, y: p.y, d: this.lastSent.d, m: 0, f: p.f ?? 0, at: performance.now(), l: -1, a: -1 };
+  }
+
+  /**
+   * The server slid or speed-capped this phone's pose. Always apply it (unlike a
+   * far `poses` snapshot, which may be a reconnect and is left alone). A large
+   * disagreement snaps; a few pixels lerp in.
+   */
+  private adoptCorrection(p: { x: number; y: number; f: number }): void {
+    const f = (p.f ?? FLOOR_GROUND) as FloorId;
+    const dx = p.x - this.me.x, dy = p.y - this.me.y;
+    const dist = Math.hypot(dx, dy);
+    this.sent = [{ x: p.x, y: p.y }];
+    this.sentOnce = true;
+    this.lastSent = { x: p.x, y: p.y, d: this.lastSent.d, m: this.lastSent.m, f: p.f ?? 0, at: performance.now(), l: this.lastSent.l, a: this.lastSent.a };
+    if (this.me.getFloor() !== f || dist >= 24) {
+      this.corrX = 0;
+      this.corrY = 0;
+      this.me.place(p.x, p.y, f);
+      return;
+    }
+    if (dist) { this.corrX += dx; this.corrY += dy; }
   }
 
   private applyRoleVisibility(): void {

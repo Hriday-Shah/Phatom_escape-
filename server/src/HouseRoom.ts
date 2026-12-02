@@ -22,6 +22,7 @@
  *                     | noise {id, x, y, level} drawer ripple, or {x, y, floor, kind} footstep
  *                       (Phantom phones only; footsteps carry no player id)
  *                     | held {x, y, f} (this phone may not walk in this phase; stand here)
+                     | posCorrect {x, y, f} (the accepted pose, when it drifted from this phone's report)
  *                     | catchReady {on} (Phantom phones: an uncaught player is inside Catch range)
  *                     | caught {id} | shot {hit, x, y, f, until?} (the shooter and the stunned Phantom)
  *                     | pace {mode, until, sneakReadyAt, sprintReadyAt, serverNow}
@@ -343,6 +344,8 @@ export class HouseRoom extends Room {
     this.sendFootsteps();
     const held = this.logic.takeHold(client.sessionId);
     if (held) client.send('held', { x: held.x, y: held.y, f: held.f });
+    const corr = this.logic.takeCorrection(client.sessionId);
+    if (corr) client.send('posCorrect', { x: corr.x, y: corr.y, f: corr.f });
     this.pushPhase();
   }
 

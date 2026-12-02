@@ -106,6 +106,8 @@ export interface GameLink {
   onNoise(cb: (n: HeardNoise) => void): () => void;
   /** Stand here: this phase does not allow the move the phone just sent. */
   onHeld(cb: (p: { x: number; y: number; f: number }) => void): () => void;
+  /** The accepted pose, when it drifted from this phone's report. Snap or lerp to it. */
+  onPosCorrect(cb: (p: { x: number; y: number; f: number }) => void): () => void;
   /** Server refused a hideItem request (bedroom rules, taken spot, …). */
   onHideRejected(cb: (error: string) => void): () => void;
   /** Ask to start sneak or sprint. The server accepts or rejects. */
@@ -185,6 +187,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   private phaseEv = new Emitter<[PhasePayload, number]>();
   private noiseEv = new Emitter<[HeardNoise]>();
   private heldEv = new Emitter<[{ x: number; y: number; f: number }]>();
+  private correctEv = new Emitter<[{ x: number; y: number; f: number }]>();
   private catchEv = new Emitter<[boolean]>();
   private lastCatchReady = false;
   private shotEv = new Emitter<[ShotPayload]>();
@@ -285,6 +288,9 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     room.onMessage('caught', (m: { id?: unknown }) => { if (typeof m?.id === 'string') this.caughtEv.emit(m.id); });
     room.onMessage('held', (m: { x: number; y: number; f: number }) => {
       if (m && Number.isFinite(m.x) && Number.isFinite(m.y)) this.heldEv.emit(m);
+    });
+    room.onMessage('posCorrect', (m: { x: number; y: number; f: number }) => {
+      if (m && Number.isFinite(m.x) && Number.isFinite(m.y)) this.correctEv.emit(m);
     });
     room.onMessage('pace', (m: PaceView) => {
       if (!m || (m.mode !== 'walk' && m.mode !== 'sneak' && m.mode !== 'sprint')) return;
@@ -483,7 +489,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     this.left = true;
     saveSeat(null);
     // Nothing more reaches the (torn-down) lobby / game after a deliberate leave.
-    for (const e of [this.changes, this.poses, this.mapEv, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv, this.paceEv, this.catchEv, this.catchRejectedEv, this.shotEv, this.caughtEv]) e.clear();
+    for (const e of [this.changes, this.poses, this.mapEv, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv, this.correctEv, this.paceEv, this.catchEv, this.catchRejectedEv, this.shotEv, this.caughtEv]) e.clear();
     if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
     if (this.room.connection.isOpen) void this.room.leave(true); // else already gone (ended / dropped)
   }
@@ -570,6 +576,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   phase(): { view: PhasePayload; at: number } | null { return this.phaseState; }
   onNoise(cb: (n: HeardNoise) => void): () => void { return this.noiseEv.on(cb); }
   onHeld(cb: (p: { x: number; y: number; f: number }) => void): () => void { return this.heldEv.on(cb); }
+  onPosCorrect(cb: (p: { x: number; y: number; f: number }) => void): () => void { return this.correctEv.on(cb); }
   onHideRejected(cb: (error: string) => void): () => void { return this.hideRejectedEv.on(cb); }
 
   private rememberPhase(m: PhasePayload): void {

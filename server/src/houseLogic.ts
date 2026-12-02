@@ -147,6 +147,13 @@ export const WORLD_LIMIT = 6000;
 export const SPEED_SLACK = 1.35;
 export const SPEED_JITTER_PX = 24;
 export const MAX_ELAPSED_MS = 1000;
+/** Send a position correction when the accepted pose is further than this from what the phone sent. */
+export const CORRECT_PX = 8;
+
+function debugOn(): boolean {
+  const v = process.env.PE_DEBUG;
+  return !!v && v !== '0' && v !== 'false';
+}
 
 /** Simple token bucket (per client, per kind of message). */
 export class RateLimiter {
@@ -238,6 +245,10 @@ export class HouseLogic {
   private pendingFootsteps: FootstepEvent[] = [];
   /** Movement corrections (speed sanity) since start, for logs / tests. */
   corrections = 0;
+  /** Last pose a phone reported, before the speed cap and slide (for debug logs). */
+  private lastIntent = new Map<string, { x: number; y: number; f: number }>();
+  /** Sessions whose latest accepted pose drifted from the phone's report. */
+  private pendingCorrect = new Map<string, { x: number; y: number; f: number }>();
   /** Items + chosen mini-game, created when the host starts. */
   items: ItemRound | null = null;
   /** Player id -> role, assigned once at start. */
@@ -792,7 +803,7 @@ export class HouseLogic {
     if (this.round.phase !== 'chase') return { ok: false, error: 'not-allowed' };
     if (this.isStunned(id, now)) return { ok: false, error: 'stunned' };
     const t = this.poses.get(id);
-    if (!t) return { ok: false, error: 'too-far' };
+    if (!t) { this.logCatchTooFar(id, null, null); return { ok: false, error: 'too-far' }; }
     const want = isObj(msg) && typeof msg.id === 'string' ? msg.id : null;
     let target: string | null;
     if (want) {
@@ -801,13 +812,34 @@ export class HouseLogic {
       if (!body) return { ok: false, error: 'no-target' };
       if (body.f !== normaliseFloor(t.pose.f)) return { ok: false, error: 'wrong-floor' };
       target = catchTarget({ id, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, [body], SERVER_LOS, CATCH_SERVER_RANGE);
-      if (!target) return { ok: false, error: 'too-far' };
+      if (!target) { this.logCatchTooFar(id, t.pose, body); return { ok: false, error: 'too-far' }; }
     } else {
       target = this.catchTargetFor(id, now);
-      if (!target) return { ok: false, error: 'too-far' };
+      if (!target) { this.logCatchTooFar(id, t.pose, null); return { ok: false, error: 'too-far' }; }
     }
     this.markCaught(target);
     return { ok: true, caught: target };
+  }
+
+  /**
+   * Dev/debug only (PE_DEBUG): the server pose, the phone's last report, the
+   * target, and the two distances, so a "too-far" Catch can be diagnosed. No secrets.
+   */
+  private logCatchTooFar(phantomId: string, server: Pose | null, body: Body | null): void {
+    if (!debugOn()) return;
+    const intent = this.lastIntent.get(phantomId);
+    const others = body ? [body] : this.catchBodies().filter((b) => b.f === normaliseFloor(server?.f));
+    const near = server && others.length
+      ? others.reduce((a, b) => Math.hypot(b.x - server.x, b.y - server.y) < Math.hypot(a.x - server.x, a.y - server.y) ? b : a)
+      : null;
+    const t = near ?? body;
+    const sxy = server ? `${server.x.toFixed(1)},${server.y.toFixed(1)},f${normaliseFloor(server.f)}` : 'none';
+    const cxy = intent ? `${intent.x.toFixed(1)},${intent.y.toFixed(1)},f${intent.f}` : 'none';
+    const txy = t ? `${t.id}@${t.x.toFixed(1)},${t.y.toFixed(1)},f${t.f}` : 'none';
+    const serverDist = server && t ? Math.hypot(t.x - server.x, t.y - server.y).toFixed(1) : '-';
+    const clientDist = intent && t ? Math.hypot(t.x - intent.x, t.y - intent.y).toFixed(1) : '-';
+    const drift = server && intent ? Math.hypot(server.x - intent.x, server.y - intent.y).toFixed(1) : '-';
+    console.log(`[phantom-escape] catch too-far phantom=${phantomId} server=${sxy} client=${cxy} drift=${drift} target=${txy} serverDist=${serverDist} clientDist=${clientDist}`);
   }
 
   private markCaught(playerId: string): void {
@@ -1058,11 +1090,15 @@ export class HouseLogic {
     this.held.delete(session);
     // One pose after a reconnect: the phone kept walking (or reloaded onto the stored
     // point). Accept that free point once. Every later pose is speed-capped and slid.
+    const intentX = p.x;
+    const intentY = p.y;
+    const intentF = normaliseFloor(p.f);
     if (this.placeOnReturn.delete(id)) {
       const floor = normaliseFloor(p.f);
       p.f = floor;
       if (poseOnFloor(p, PLAYER_BODY_RADIUS) && !pointBlocked(p.x, p.y, movementBlockersForFloor(floor), PLAYER_BODY_RADIUS)) {
         this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
+        this.noteAccepted(session, id, intentX, intentY, intentF, p);
         return this.finishMove(id, role, prev.pose, p);
       }
     }
@@ -1072,8 +1108,6 @@ export class HouseLogic {
     const pace = this.settledPace(id, now);
     const speed = paceSpeed(pace.mode);
     const max = (speed * budgetMs / 1000) * SPEED_SLACK + SPEED_JITTER_PX;
-    const intentX = p.x;
-    const intentY = p.y;
     const jump = resolveStairAfterMove(
       { x: prev.pose.x, y: prev.pose.y, f: prev.pose.f as 0 | 1 },
       intentX,
@@ -1097,6 +1131,7 @@ export class HouseLogic {
       }
       this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
       this.noteFootstep(id, prev.pose, p, this.settledPace(id, now).mode, now);
+      this.noteAccepted(session, id, intentX, intentY, intentF, p);
       return this.finishMove(id, role, prev.pose, p);
     }
     const dx = p.x - prev.pose.x, dy = p.y - prev.pose.y;
@@ -1140,7 +1175,31 @@ export class HouseLogic {
     const creditMs = Math.max(0, budgetMs - spentMs);
     this.poses.set(id, { pose: p, at: now, dirty: true, creditMs });
     this.noteFootstep(id, prev.pose, p, pace.mode, now);
+    this.noteAccepted(session, id, intentX, intentY, intentF, p);
     return this.finishMove(id, role, prev.pose, p);
+  }
+
+  /** Remember the phone's report and, if it drifted, queue a correction to snap the phone back. */
+  private noteAccepted(session: string, id: string, intentX: number, intentY: number, intentF: number, accepted: Pose): void {
+    this.lastIntent.set(id, { x: intentX, y: intentY, f: intentF });
+    const drifted = Math.hypot(accepted.x - intentX, accepted.y - intentY) > CORRECT_PX
+      || normaliseFloor(accepted.f) !== intentF;
+    if (drifted) this.pendingCorrect.set(session, { x: accepted.x, y: accepted.y, f: normaliseFloor(accepted.f) });
+    else this.pendingCorrect.delete(session);
+  }
+
+  /** Correction to send this phone, if the last accepted pose drifted from its report. */
+  takeCorrection(session: string): { x: number; y: number; f: number } | null {
+    const c = this.pendingCorrect.get(session);
+    if (!c) return null;
+    this.pendingCorrect.delete(session);
+    return c;
+  }
+
+  /** Last pose this phone reported (pre-clamp). Tests / debug logs. */
+  lastIntentForTest(session: string): { x: number; y: number; f: number } | null {
+    const id = this.bySession.get(session);
+    return id ? this.lastIntent.get(id) ?? null : null;
   }
 
   /**
