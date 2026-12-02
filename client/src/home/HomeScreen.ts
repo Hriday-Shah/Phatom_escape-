@@ -19,6 +19,7 @@ import { REJOIN_FAILED_TEXT } from '../net/resumeSeat';
 import { bindNetOverlay } from '../net/NetOverlay';
 import { JOIN_FAILURE_TEXT, WAKING_TEXT } from '../net/protocol';
 import { OFFLINE_JOIN_TEXT, joinPrompt } from './joinPrompt';
+import { mountHauntBackdrop, type HauntHandle } from './hauntBackdrop';
 export { OFFLINE_JOIN_TEXT, joinPrompt };
 
 export interface StartInfo {
@@ -42,13 +43,14 @@ export interface HomeCallbacks {
   onSoundChange(on: boolean): void;
 }
 
-type View = 'main' | 'howto' | 'story' | 'lobby';
+type View = 'login' | 'main' | 'howto' | 'story' | 'lobby';
 const HISTORY_KEY = 'peView';
 
 export class HomeScreen {
   private root = document.getElementById('pe-home') as HTMLElement;
   private views: Record<View, HTMLElement> = {
-    main: this.el('pe-view-main'), howto: this.el('pe-view-howto'), story: this.el('pe-view-story'), lobby: this.el('pe-lobby'),
+    login: this.el('pe-view-login'), main: this.el('pe-view-main'),
+    howto: this.el('pe-view-howto'), story: this.el('pe-view-story'), lobby: this.el('pe-lobby'),
   };
   private nickname = this.el<HTMLInputElement>('pe-nickname');
   private roomCode = this.el<HTMLInputElement>('pe-room-code');
@@ -63,8 +65,9 @@ export class HomeScreen {
   private server: string | null = null;
   private busy = false;
   private homeMessage = this.el('pe-home-message');
-  private current: View = 'main';
+  private current: View = 'login';
   private ac = new AbortController();
+  private haunt: HauntHandle | null = null;
 
   constructor(private cb: HomeCallbacks) {
     const on = (el: EventTarget, ev: string, f: (e: any) => void) => el.addEventListener(ev, f, { signal: this.ac.signal });
@@ -74,13 +77,15 @@ export class HomeScreen {
     on(this.nickname, 'input', (e: InputEvent) => { if (!e.isComposing) this.fixNickname(); });
     on(this.nickname, 'compositionend', () => this.fixNickname());
     on(this.nickname, 'change', () => { this.nickname.value = cleanNickname(this.nickname.value); saveNickname(this.nickname.value); });
-    on(this.nickname, 'keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') this.nickname.blur(); }); // "done" on mobile
+    on(this.nickname, 'keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') { this.nickname.blur(); this.enterHome(); } });
 
     // Room code: only what's typed is upper-cased / filtered, caret kept, full = refuse (R10-1).
     on(this.roomCode, 'input', (e: InputEvent) => { if (!e.isComposing) this.fixRoomCode(); });
     on(this.roomCode, 'compositionend', () => this.fixRoomCode());
     on(this.roomCode, 'keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') this.join(); });
 
+    on(this.el('pe-enter-home'), 'click', () => this.enterHome());
+    on(this.el('pe-change-name'), 'click', (e: MouseEvent) => this.go('login', e));
     on(this.el('pe-create-room'), 'click', () => this.openLobby('host'));
     on(this.el('pe-offline-choice'), 'click', () => this.playOffline());
     on(this.joinBtn, 'click', () => this.join());
@@ -96,6 +101,7 @@ export class HomeScreen {
     on(window, 'popstate', (e: PopStateEvent) => this.onPop(e.state));
     this.renderSound();
     this.renderJoin();
+    this.haunt = mountHauntBackdrop(this.root);
   }
 
   /** Show the homepage; `room` pre-fills the join code (?room=CODE); `lobby` opens a debug lobby. */
@@ -106,10 +112,13 @@ export class HomeScreen {
     this.el('pe-offline-choice').hidden = true;
     // Back from a game (Quit / Back): land on Create room, not <body>.
     if (opts.afterGame || opts.playAgain) { this.lastOpener = this.el('pe-create-room'); this.homeMessage.textContent = ''; }
-    // The homepage is the base entry; views push on top of it.
-    history.replaceState({ ...(history.state ?? {}), [HISTORY_KEY]: 'main' }, '');
-    this.show('main');
     if (opts.room) { this.roomCode.value = opts.room; this.renderJoin(); }
+    // Login is only the name field. A remembered name (or coming back from a game /
+    // invite / debug lobby) skips straight to Home, where the Phantom stalks the house.
+    const skipLogin = !!(opts.afterGame || opts.playAgain || opts.lobby || loadNickname());
+    const land: View = skipLogin ? 'main' : 'login';
+    history.replaceState({ ...(history.state ?? {}), [HISTORY_KEY]: land }, '');
+    this.show(land);
     if (opts.lobby) this.openLobby(opts.lobby, true);
     else if (opts.playAgain) this.openLobby('host');
     else if (this.server && !opts.afterGame) void this.resume(this.server);
@@ -149,6 +158,9 @@ export class HomeScreen {
     this.lobby = null;
     (document.activeElement as HTMLElement | null)?.blur?.(); // dismiss a mobile keyboard
     this.root.hidden = true;
+    this.haunt?.setScene('still');
+    this.haunt?.destroy();
+    this.haunt = null;
   }
 
   // ---- views & history ----
@@ -163,7 +175,7 @@ export class HomeScreen {
   /** On-screen Back: same as the browser's (our entry is on top), else just show main. */
   private back(e?: MouseEvent): void {
     this.lastByKeyboard = !!e && e.detail === 0;
-    if (history.state?.[HISTORY_KEY] && history.state[HISTORY_KEY] !== 'main') history.back();
+    if (history.state?.[HISTORY_KEY] && history.state[HISTORY_KEY] !== 'main' && history.state[HISTORY_KEY] !== 'login') history.back();
     else this.show('main');
   }
 
@@ -172,17 +184,20 @@ export class HomeScreen {
     // Back out of the lobby leaves the room (its onLeave then shows main; history is already popped).
     if (this.current === 'lobby' && view !== 'lobby' && this.lobby) { this.lobby.leave(); return; }
     if (view === 'lobby' && !this.lobby) { history.back(); return; } // forward into a room already left
-    this.show(view);
+    this.show(view === 'login' || view === 'main' || view === 'howto' || view === 'story' || view === 'lobby' ? view : 'main');
   }
 
   private show(view: View): void {
     this.current = view;
     for (const [k, el] of Object.entries(this.views)) el.hidden = k !== view;
-    if (view !== 'main') this.views[view].scrollTop = 0;
+    if (view !== 'main' && view !== 'login') this.views[view].scrollTop = 0;
+    this.haunt?.setScene(view === 'main' ? 'home' : 'login');
+    this.renderPlayingAs();
     // Keyboard users land on the view's first control and back on the opener on return; after
     // a pointer, focus moves silently to the view (no ring: :focus-visible only, R10).
-    if (view === 'main') {
+    if (view === 'main' || view === 'login') {
       if (this.lastOpener?.isConnected && !this.lastOpener.closest('[hidden]')) this.lastOpener.focus({ preventScroll: true });
+      else if (view === 'login') this.nickname.focus({ preventScroll: true });
     } else if (this.lastByKeyboard) {
       this.views[view].querySelector<HTMLElement>('button:not([disabled]), select, input')?.focus({ preventScroll: true });
     } else {
@@ -312,6 +327,23 @@ export class HomeScreen {
     const r = fixRoomCodeInput(el.value, el.selectionStart ?? el.value.length);
     if (r.value !== el.value) { el.value = r.value; el.setSelectionRange(r.caret, r.caret); }
     this.renderJoin();
+  }
+
+  /** Leave the login card and open Home (the name may be empty: it displays as Player). */
+  private enterHome(): void {
+    this.nickname.value = cleanNickname(this.nickname.value);
+    saveNickname(this.nickname.value);
+    this.renderPlayingAs();
+    if (history.state?.[HISTORY_KEY] === 'login') {
+      history.replaceState({ ...(history.state ?? {}), [HISTORY_KEY]: 'main' }, '');
+    }
+    this.show('main');
+    this.lastOpener = this.el('pe-create-room');
+  }
+
+  private renderPlayingAs(): void {
+    const el = document.getElementById('pe-playing-name');
+    if (el) el.textContent = displayNickname(this.nickname.value);
   }
 
   /** Join is enabled only with a full 6-character code. */

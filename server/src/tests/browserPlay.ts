@@ -107,16 +107,24 @@ async function steer(ph: Phone, to: P, stopWhen?: () => Promise<boolean>, timeou
 console.log('Lobby on four screens');
 const [host, ...rest] = phones as [Phone, ...Phone[]];
 await host.page.goto(`${BASE}?server=${encodeURIComponent(SERVER)}&qa=1`);
+await host.page.waitForSelector('#pe-home:not([hidden])');
+if (await host.page.locator('#pe-view-login:not([hidden])').isVisible().catch(() => false)) {
+  await host.page.fill('#pe-nickname', 'Hriday');
+  await tap(host, '#pe-enter-home');
+}
 await host.page.waitForSelector('#pe-view-main:not([hidden])');
-await host.page.fill('#pe-nickname', 'Hriday');
 await tap(host, '#pe-create-room');
 await host.page.waitForSelector('#pe-lobby:not([hidden])', { timeout: 20000 });
 const code = (await host.page.textContent('#pe-lobby-code'))!.trim();
 check(/^[A-Z0-9]{6}$/.test(code), `room ${code}`);
 for (const [i, ph] of rest.entries()) {
   await ph.page.goto(`${BASE}?server=${encodeURIComponent(SERVER)}&room=${code}&qa=1`);
+  await ph.page.waitForSelector('#pe-home:not([hidden])');
+  if (await ph.page.locator('#pe-view-login:not([hidden])').isVisible().catch(() => false)) {
+    await ph.page.fill('#pe-nickname', `P${i + 2}`);
+    await tap(ph, '#pe-enter-home');
+  }
   await ph.page.waitForSelector('#pe-view-main:not([hidden])');
-  await ph.page.fill('#pe-nickname', `P${i + 2}`);
   await tap(ph, '#pe-join-room');
   await ph.page.waitForSelector('#pe-lobby:not([hidden])', { timeout: 20000 });
   await tap(ph, '#pe-lobby-ready');

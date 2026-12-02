@@ -10,6 +10,7 @@ import { runShellLayoutTest } from './shellLayoutTest';
 import { runTargetingTest } from './targetingTest';
 import { runRealTimerTest } from './realTimerTest';
 import { runHomeSettingsTest } from './homeSettingsTest';
+import { runHauntBackdropTest } from './hauntBackdropTest';
 import { runLobbyTest } from './lobbyTest';
 import { runFacingFilterTest } from './facingFilterTest';
 import { runNetTest } from './netTest';
@@ -40,6 +41,7 @@ try {
   runTargetingTest();
   runRealTimerTest();
   runHomeSettingsTest();
+  runHauntBackdropTest();
   runLobbyTest();
   runFacingFilterTest();
   await runNetTest();
