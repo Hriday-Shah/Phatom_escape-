@@ -104,15 +104,16 @@ export class UIScene extends Phaser.Scene {
       if (this.phantom) return;
       this.scene.get('GameScene').events.emit('sprint');
     });
+    this.events.on('flashlight', () => this.toggleFlashlight());
 
-    // Flashlight on / off (players only; an HTML button right of Quit).
+    // Flashlight: the HTML button sits on the same socket as the round Light control
+    // (a11y + a second hit target). Debounce so a tap cannot toggle twice.
     const light = document.getElementById('pe-flashlight') as HTMLButtonElement | null;
     if (light) {
       const ac = new AbortController();
       light.addEventListener('click', (e) => {
         e.preventDefault();
-        if (this.phantom || !this.lightShow) return;
-        this.scene.get('GameScene').events.emit('flashlight');
+        this.toggleFlashlight();
       }, { signal: ac.signal });
       for (const ev of ['pointerdown', 'touchstart', 'mousedown']) light.addEventListener(ev, (e) => e.stopPropagation(), { signal: ac.signal });
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { ac.abort(); light.hidden = true; });
@@ -123,14 +124,28 @@ export class UIScene extends Phaser.Scene {
     this.setFlashlight(this.lightOn, this.lightShow);
   }
 
+  private lastLightAt = 0;
+
+  private toggleFlashlight(): void {
+    if (this.phantom || !this.lightShow) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.lastLightAt < 80) return;
+    this.lastLightAt = now;
+    this.scene.get('GameScene').events.emit('flashlight');
+  }
+
   /** Flashlight button state; `show` false hides it (Phantom phones have no flashlight). */
   public setFlashlight(on: boolean, show?: boolean): void {
     this.lightOn = on;
     if (show !== undefined) this.lightShow = show;
     if (this.phantom) this.lightShow = false;
+    this.uiControls?.setLightFace?.(this.lightOn, this.lightShow);
+    (this.scene.get('ShellScene') as { setLightVisible?: (on: boolean) => void } | undefined)
+      ?.setLightVisible?.(this.lightShow);
     const b = document.getElementById('pe-flashlight') as HTMLButtonElement | null;
     if (!b) return;
     b.setAttribute('aria-pressed', this.lightOn ? 'true' : 'false');
+    b.setAttribute('aria-label', this.lightOn ? 'Light on' : 'Light off');
     b.textContent = this.lightOn ? 'Light on' : 'Light off';
     b.hidden = !this.lightShow;
   }

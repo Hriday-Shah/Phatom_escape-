@@ -230,25 +230,24 @@
   cursor: pointer;
 }
 
-/* Player flashlight: in the shell chrome next to the controls, off the playfield. */
+/* Player flashlight: transparent hit target on the cluster Light socket (art is Phaser). */
 #pe-flashlight {
   position: fixed;
   z-index: 11;
   min-width: 48px;
   min-height: 48px;
-  height: auto;
   box-sizing: border-box;
-  padding: 0 10px;
-  font: 600 13px / 1 var(--pe-font, system-ui, sans-serif);
-  color: #1a1612;
-  background: #e8d890;
-  border: 2px solid var(--pe-outline, #3a322a);
-  border-radius: 10px;
-  box-shadow: 0 0 14px rgba(255, 230, 150, 0.45);
+  padding: 0;
+  margin: 0;
+  font: 0 / 0 sans-serif;
+  color: transparent;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: hidden;
   touch-action: manipulation;
   cursor: pointer;
 }
-#pe-flashlight[aria-pressed="false"] { background: var(--pe-screen, #241e18); color: var(--pe-muted, #b0a89c); box-shadow: none; }
 #pe-flashlight[hidden] { display: none !important; }
 #pe-spot-take, #pe-open-door {
   left: var(--pe-action-left, 50%);

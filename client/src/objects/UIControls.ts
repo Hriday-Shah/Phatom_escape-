@@ -5,7 +5,8 @@ import { THROW_DRAG_MIN } from '../logic/combat';
 import { ensureHudIcons } from '../ui/hudIcons';
 
 const ICONS: Record<ButtonId, string> = {
-  interact: 'icon_interact', drop: 'icon_drop', sneak: 'icon_sneak', shoot: 'icon_shoot', sprint: 'icon_sprint',
+  interact: 'icon_interact', drop: 'icon_drop', sneak: 'icon_sneak', shoot: 'icon_shoot',
+  sprint: 'icon_sprint', light: 'icon_light',
 };
 
 type ButtonIcon = Phaser.GameObjects.Image;
@@ -27,12 +28,12 @@ export class UIControls {
   private heldIcon: Phaser.GameObjects.GameObject | null = null;
   private layout: ShellLayout | null = null;
   /** Stage 1: Shoot exists but is disabled (no stun gun yet). Sprint starts ready for players. */
-  private enabled: Record<ButtonId, boolean> = { interact: true, drop: true, sneak: true, shoot: false, sprint: true };
+  private enabled: Record<ButtonId, boolean> = { interact: true, drop: true, sneak: true, shoot: false, sprint: true, light: true };
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
     ensureHudIcons(scene);
-    (['sprint', 'drop', 'shoot', 'sneak', 'interact'] as ButtonId[]).forEach((id) => this.createButton(id));
+    (['sprint', 'light', 'drop', 'shoot', 'sneak', 'interact'] as ButtonId[]).forEach((id) => this.createButton(id));
     this.itemSlot = scene.add.container(0, 0).setDepth(1000);
     if (scene.textures.exists('ui_item_slot')) {
       this.itemSlot.add(scene.add.image(0, 0, 'ui_item_slot').setOrigin(0, 0));
@@ -53,10 +54,14 @@ export class UIControls {
     const zone = s.add.zone(0, 0, 1, 1).setOrigin(0, 0).setDepth(1002);
     const entry = { face, icon, glow, zone, enabled };
     this.buttons.set(id, entry);
+    // Light is also an HTML hit target (#pe-flashlight) on the same socket; keep
+    // the zone interactive as a fallback. The HTML click and this emit share a
+    // guard in UIScene so a tap cannot toggle twice.
     zone.setInteractive();
     zone.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
       if (!entry.enabled) return;
       this.setPressed(id, true);
+      if (id === 'light') { s.events.emit('flashlight'); return; }
       // Drop and Shoot aim: press, drag to aim, release (Stage 5 throw / Stage 6 shot).
       // A release without a real drag is a plain Drop / a shot along the facing.
       if (id === 'drop' || id === 'shoot') { this.beginAim(id, ptr); return; }
@@ -182,6 +187,34 @@ export class UIControls {
     if (this.layout) this.placeIcon('sneak', false, this.layout.buttons.sneak.button, this.layout.s);
   }
 
+  private lightOn = true;
+
+  /**
+   * Flashlight face: gold glow when on, a plain cream icon when off, the disabled
+   * socket when unavailable. `show` false hides the control (Phantom / waiting).
+   */
+  public setLightFace(on: boolean, show = true): void {
+    this.lightOn = on;
+    this.setButtonVisible('light', show);
+    if (show) this.setEnabled('light', true);
+    this.paintLight();
+  }
+
+  private paintLight(): void {
+    const b = this.buttons.get('light');
+    if (!b) return;
+    const on = this.lightOn && b.enabled;
+    const wait = !b.enabled;
+    b.face.setTexture(wait ? 'btn_round_disabled' : 'btn_round');
+    b.face.clearTint();
+    b.icon.setTexture(on ? 'icon_light_on' : 'icon_light').setAlpha(wait ? 0.4 : 1);
+    if (on) b.face.setTint(0xffd978);
+    const stroke = on && this.layout ? Math.max(2, this.layout.buttons.light.button.w * 0.08) : 0;
+    b.glow.setFillStyle(0xe8c878, 0);
+    b.glow.setStrokeStyle(stroke, 0xffe7a0, on ? 1 : 0);
+    if (this.layout) this.placeIcon('light', false, this.layout.buttons.light.button, this.layout.s);
+  }
+
   /** Centre of a button in CSS px (tests derive tap positions from this). */
   public getButtonCenter(id: ButtonId): { x: number; y: number } | null {
     const b = this.layout?.buttons[id].button;
@@ -200,10 +233,11 @@ export class UIControls {
       b.zone.input?.hitArea.setTo(0, 0, r.socket.w, r.socket.h);
       this.setPressed(id, false);
     }
-    // Restore pace / Catch faces that setPressed would have flattened.
+    // Restore pace / Catch / Light faces that setPressed would have flattened.
     if (this.pace.sprint) this.paintSprint(this.pace.sprint);
     if (this.pace.sneak) this.setPaceFace('sneak', this.pace.sneak);
     this.paintSneakOrCatch();
+    this.paintLight();
     // Item slot: inside the screen, top-right (ui_item_slot is 120 px = 4x art; 2 CSS per art px).
     const scr = layout.screen;
     const size = Math.min(60, Math.floor(scr.w * 0.2), Math.floor(scr.h * 0.2));
@@ -282,6 +316,7 @@ export class UIControls {
     if (id === 'shoot') b.icon.setTexture(on ? 'icon_shoot' : 'icon_shoot_disabled');
     if (id === 'sprint') this.paintSprint(on ? 'ready' : 'wait');
     if (id === 'sneak') this.paintSneakOrCatch();
+    if (id === 'light') this.paintLight();
   }
 
   public setButtonVisible(id: ButtonId, on: boolean): void {
