@@ -65,7 +65,7 @@ export function bindAudioDirector(): void {
     const el = e.target as HTMLElement | null;
     if (!el || typeof el.closest !== 'function') return;
     if (!el.closest('button, [role="button"], input[type="checkbox"], input[type="button"], select')) return;
-    sting('ui');
+    sting('click');
   }, true);
 }
 

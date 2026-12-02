@@ -12,6 +12,7 @@ import { runRealTimerTest } from './realTimerTest';
 import { runHomeSettingsTest } from './homeSettingsTest';
 import { runHauntBackdropTest } from './hauntBackdropTest';
 import { testCinematics } from './cinematicsTest';
+import { runChaseCueTest } from './chaseCueTest';
 import { testWaitingArt } from './waitingArtTest';
 import { testAudioFear } from './audioFearTest';
 import { testSfxHooks } from './sfxHookTest';
@@ -50,6 +51,7 @@ try {
   runHomeSettingsTest();
   runHauntBackdropTest();
   testCinematics();
+  runChaseCueTest();
   testWaitingArt();
   testAudioFear();
   testSfxHooks();

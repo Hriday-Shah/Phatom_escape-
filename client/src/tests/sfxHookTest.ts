@@ -8,9 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { SFX_NAMES, type SfxName } from '../audio/sfx';
 
 /** Names with no sting/playSfx call site, and why that is acceptable. */
-export const SFX_HOOK_ALLOW: Partial<Record<SfxName, string>> = {
-  click: 'alias of ui — same synthesizer; button hooks call sting("ui")',
-};
+export const SFX_HOOK_ALLOW: Partial<Record<SfxName, string>> = {};
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

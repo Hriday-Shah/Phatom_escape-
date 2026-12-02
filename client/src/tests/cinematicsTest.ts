@@ -8,6 +8,7 @@ import {
   cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition,
   sconceDimProgress,
 } from '../fx/cinematics';
+import { shouldPlayChaseStartCue } from '../logic/chaseCue';
 
 export function testCinematics(): void {
   console.log('Cinematics');
@@ -41,6 +42,11 @@ export function testCinematics(): void {
 
   if (cinematicForTransition('search', 'chase', 'phantom') !== 'attic-out') throw new Error('fog pull-back');
   if (cinematicForTransition('search', 'chase', 'player') !== null) throw new Error('no extra player chase cine');
+  if (!shouldPlayChaseStartCue('search', 'chase')) throw new Error('players get a chase-start cue');
+  if (!shouldPlayChaseStartCue('search', 'chase')) throw new Error('the Phantom also gets the chase-start cue');
+  if (shouldPlayChaseStartCue(null, 'chase')) throw new Error('no chase cue on mid-chase rejoin');
+  if (shouldPlayChaseStartCue('chase', 'chase')) throw new Error('no repeat chase cue');
+  if (shouldPlayChaseStartCue('search', 'search')) throw new Error('no chase cue during search');
   if (cinematicForTransition('search', 'search', 'phantom') !== null) throw new Error('no repeat on same phase');
   if (cinematicForTransition(null, 'search', 'phantom') !== null) throw new Error('reload into search has no attic-in');
 

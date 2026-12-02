@@ -21,6 +21,9 @@ import {
   hideEscapeResult,
   hideHideMenu,
   hidePhantomReveal,
+  showChaseStartCue,
+  hideChaseStartCue,
+  shouldPlayChaseStartCue,
   hidePhantomHidingActions,
   hidePlacementErrorMessage,
   showEscapeResult,
@@ -200,6 +203,7 @@ export class GameScene extends Phaser.Scene {
       hideHideMenu();
       hidePhantomHidingActions();
       hidePhantomReveal();
+      hideChaseStartCue();
       hideEscapeResult();
       showOpenDoorButton(false);
       showTakeItemButton(false);
@@ -463,6 +467,10 @@ export class GameScene extends Phaser.Scene {
       void playCinematic(cine);
       sting('phase');
     }
+    // Players had no cine (and so no sting) at chase start; cue every role.
+    // The Phantom keeps attic-out. sting('phase') is de-duped if the cine just fired it.
+    if (shouldPlayChaseStartCue(prevPhase, view.phase)) showChaseStartCue();
+    else if (view.phase !== 'chase') hideChaseStartCue();
     if (cine === 'attic-in') this.atticInPlayed = true;
     if (view.phase === 'hiding' && cine === 'door-game') sting('door-open');
     if (view.phase === 'search' || view.phase === 'chase' || view.phase === 'hiding') setAudioMode('game');
