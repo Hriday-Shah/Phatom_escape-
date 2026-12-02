@@ -223,8 +223,13 @@
     <p id="pe-spectator-copy">Watch the others. You cannot move or interact.</p>
   </div>
   <div id="pe-escape" hidden>
-    <section id="pe-escape-panel" role="status" aria-live="polite">
+    <section id="pe-escape-panel" role="dialog" aria-labelledby="pe-escape-title" aria-modal="true">
       <h2 id="pe-escape-title"></h2>
+      <p id="pe-escape-summary"></p>
+      <div id="pe-escape-actions">
+        <button id="pe-escape-again" type="button">Play again</button>
+        <button id="pe-escape-home" type="button">Back to Home</button>
+      </div>
     </section>
   </div>
   <div id="pe-hide-tools" hidden>

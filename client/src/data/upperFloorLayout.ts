@@ -120,7 +120,7 @@ export const upperFloorLayout: HouseLayout = {
       type: 'cabinet', contents: [], interactRange: 60,
     },
     {
-      id: 'f2_piano_bench', name: 'Piano Bench', x: 595, y: -152, width: 50, height: 18,
+      id: 'f2_piano_bench', name: 'Piano Bench', x: 595, y: -146, width: 50, height: 18,
       type: 'furniture', contents: [], interactRange: 60,
     },
     // Library
@@ -135,20 +135,20 @@ export const upperFloorLayout: HouseLayout = {
   ],
   furniture: [
     // Decor (walkable)
-    { id: 'f2_rug', name: 'Rug', x: 200, y: -470, width: 90, height: 70, blocking: false, texture: 'ph_rug' },
+    { id: 'f2_rug', name: 'Rug', x: 240, y: -490, width: 90, height: 70, blocking: false, texture: 'ph_rug' },
     { id: 'f2_carpet', name: 'Carpet', x: 540, y: -330, width: 160, height: 140, blocking: false, texture: 'ph_carpet' },
     // Decor that collides
-    { id: 'f2_lamp', name: 'Lamp', x: 196, y: -326, width: 26, height: 28, blocking: true, texture: 'ph_lamp' },
-    { id: 'f2_tyre', name: 'Tyre', x: 196, y: -232, width: 36, height: 36, blocking: true, texture: 'ph_tyre' },
-    { id: 'f2_ladder', name: 'Ladder', x: 196, y: -182, width: 20, height: 72, blocking: true, texture: 'ph_ladder' },
-    { id: 'f2_dryer', name: 'Dryer', x: 400, y: -120, width: 52, height: 48, blocking: true, texture: 'ph_dryer' },
+    { id: 'f2_lamp', name: 'Lamp', x: 429, y: -523, width: 26, height: 28, blocking: true, texture: 'ph_lamp' },
+    { id: 'f2_tyre', name: 'Tyre', x: 190, y: -232, width: 36, height: 36, blocking: true, texture: 'ph_tyre' },
+    { id: 'f2_ladder', name: 'Ladder', x: 190, y: -182, width: 20, height: 72, blocking: true, texture: 'ph_ladder' },
+    { id: 'f2_dryer', name: 'Dryer', x: 403, y: -124, width: 52, height: 54, blocking: true, texture: 'ph_dryer' },
     { id: 'f2_piano', name: 'Piano', x: 565, y: -128, width: 110, height: 58, blocking: true, texture: 'ph_piano' },
-    { id: 'f2_library_table', name: 'Round Table', x: 802, y: -624, width: 40, height: 40, blocking: true, texture: 'ph_round_table' },
-    { id: 'f2_clock', name: 'Grandfather clock', x: 214, y: -620, width: 32, height: 56, blocking: false, texture: 'ph_clock' },
-    { id: 'f2_portrait', name: 'Portrait', x: 400, y: -620, width: 24, height: 32, blocking: false, texture: 'ph_portrait' },
-    { id: 'f2_urn', name: 'Urn', x: 900, y: -500, width: 20, height: 28, blocking: false, texture: 'ph_urn' },
-    { id: 'f2_candelabra', name: 'Candelabra', x: 600, y: -280, width: 28, height: 20, blocking: false, texture: 'ph_candelabra' },
-    { id: 'f2_sconce', name: 'Sconce', x: 214, y: -400, width: 12, height: 16, blocking: false, texture: 'ph_sconce' },
+    { id: 'f2_library_table', name: 'Round Table', x: 865, y: -194, width: 40, height: 40, blocking: true, texture: 'ph_round_table' },
+    { id: 'f2_clock', name: 'Grandfather clock', x: 280, y: -626, width: 28, height: 24, blocking: false, texture: 'ph_clock' },
+    { id: 'f2_portrait', name: 'Portrait', x: 786, y: -620, width: 12, height: 32, blocking: false, texture: 'ph_portrait', rotation: 90 },
+    { id: 'f2_urn', name: 'Urn', x: 955, y: -500, width: 20, height: 20, blocking: false, texture: 'ph_urn' },
+    { id: 'f2_candelabra', name: 'Candelabra', x: 480, y: -624, width: 28, height: 20, blocking: false, texture: 'ph_candelabra' },
+    { id: 'f2_sconce', name: 'Sconce', x: 190, y: -400, width: 12, height: 12, blocking: false, texture: 'ph_sconce' },
     // Stage 4 car table (moved here from the ground-floor entrance).
     { id: 'car_table', name: 'Car Table', x: 905, y: -630, width: 70, height: 28, blocking: true },
   ],

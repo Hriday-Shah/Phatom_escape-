@@ -98,18 +98,19 @@ export class HomeScreen {
   }
 
   /** Show the homepage; `room` pre-fills the join code (?room=CODE); `lobby` opens a debug lobby. */
-  open(opts: { room?: string | null; lobby?: 'host' | 'player' | null; server?: string | null; afterGame?: boolean } = {}): void {
+  open(opts: { room?: string | null; lobby?: 'host' | 'player' | null; server?: string | null; afterGame?: boolean; playAgain?: boolean } = {}): void {
     this.root.hidden = false;
     this.server = opts.lobby ? null : opts.server ?? null; // debug lobbies stay local
     this.renderMode();
     this.el('pe-offline-choice').hidden = true;
     // Back from a game (Quit / Back): land on Create room, not <body>.
-    if (opts.afterGame) { this.lastOpener = this.el('pe-create-room'); this.homeMessage.textContent = ''; }
+    if (opts.afterGame || opts.playAgain) { this.lastOpener = this.el('pe-create-room'); this.homeMessage.textContent = ''; }
     // The homepage is the base entry; views push on top of it.
     history.replaceState({ ...(history.state ?? {}), [HISTORY_KEY]: 'main' }, '');
     this.show('main');
     if (opts.room) { this.roomCode.value = opts.room; this.renderJoin(); }
     if (opts.lobby) this.openLobby(opts.lobby, true);
+    else if (opts.playAgain) this.openLobby('host');
     else if (this.server && !opts.afterGame) void this.resume(this.server);
   }
 

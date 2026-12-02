@@ -10,6 +10,7 @@ import { serverFromUrl } from './net/serverConfig';
 import { confirmLeave, hideQuitButton, showQuitButton } from './ui/QuitButton';
 import { hideOverlay, setHomeHandler } from './net/NetOverlay';
 import { hideWaitingRoom } from './lobby/WaitingRoom';
+import { configureEndScreen } from './ui/phantomHud';
 
 // Production builds must not leave window.Phaser (or __PE_GAME__) for the console.
 if (typeof window !== 'undefined' && !isDevOrQaBuild()) {
@@ -62,6 +63,10 @@ window.addEventListener('load', () => {
   // Initialize safe area manager
   SafeAreaManager.init();
   setHomeHandler(() => void quitGame());
+  configureEndScreen({
+    onAgain: () => void quitGame({ playAgain: true }),
+    onHome: () => void quitGame(),
+  });
 
   if (skipsHome(window.location.search)) {
     startGame({ nickname: displayNickname(loadNickname()) }, false);
@@ -82,7 +87,7 @@ let quitting = false;
  * document listener startGame added is removed), then the homepage again with focus on Create
  * room. A new game can then start without a reload.
  */
-async function quitGame(): Promise<void> {
+async function quitGame(opts?: { playAgain?: boolean }): Promise<void> {
   if (!game || quitting) return;
   quitting = true;
   const g = game;
@@ -106,7 +111,7 @@ async function quitGame(): Promise<void> {
   const url = new URL(window.location.href);
   if (skipsHome(url.search)) { window.location.href = url.pathname; return; } // QA boot URL: plain homepage
   history.replaceState({}, '');
-  openHome({ server: homeServer, afterGame: true });
+  openHome({ server: homeServer, afterGame: true, playAgain: !!opts?.playAgain });
 }
 
 /** Tapped Quit, or browser Back: ask first (Cancel resumes the game). */

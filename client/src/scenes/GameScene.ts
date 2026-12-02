@@ -12,6 +12,7 @@ import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../
 import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, phantomHouseIsLit } from '../config/lightConfig';
 import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
 import { bedroomHideError } from '../logic/bedroomHide';
+import { endScreenCopy } from '../logic/endScreen';
 import {
   getSelectedHideSlot,
   hideEscapeResult,
@@ -48,12 +49,11 @@ import { FloorView } from '../objects/FloorView';
 import { composeWindowRects, FLOOR_UPPER, worldPixelBounds } from '../data/houseFloors';
 import { upperFloorLayout, PUZZLE_STATIONS } from '../data/upperFloorLayout';
 import {
-  batterySlotPoint, carSlotPoint, CAR_SLOTS, doorArtFor, DOOR_ART, emptyPuzzle, escapeLine, puzzleAction, puzzlePrompt,
+  batterySlotPoint, carSlotPoint, CAR_SLOTS, doorArtFor, DOOR_ART, emptyPuzzle, puzzleAction, puzzlePrompt,
   type PuzzleSnapshot,
 } from '../logic/escapePuzzle';
 import { toyCarArtKey } from '../logic/items';
 import { CombatController } from '../objects/CombatController';
-import { endLine } from '../logic/combat';
 import { ALL_HIDING_SPOTS } from '../data/allSpots';
 import type { FloorId } from '../data/houseFloors';
 
@@ -541,21 +541,19 @@ export class GameScene extends Phaser.Scene {
 
   private syncEscapeScreen(): void {
     const view = this.phaseView;
-    const caughtAll = view?.phase === 'ended' ? endLine(view.result, view.reason) : null;
-    if (caughtAll) { showSpectatorBanner(false); showEscapeResult(caughtAll); return; }
     if (view && view.phase !== 'ended' && this.combat?.isOut()) {
       hideEscapeResult();
       showSpectatorBanner(true);
       return;
     }
     showSpectatorBanner(false);
-    if (!view || view.phase !== 'ended' || view.result !== 'escaped') {
+    if (!view || view.phase !== 'ended') {
       hideEscapeResult();
       return;
     }
     const net = this.registry.get('net') as GameLink | null | undefined;
-    const self = !!view.winnerId && view.winnerId === net?.selfId;
-    showEscapeResult(escapeLine(self, view.winnerName || 'A player'));
+    const copy = endScreenCopy(view, net?.players() ?? [], net?.selfId);
+    showEscapeResult(copy.title, copy.summary);
   }
 
 
@@ -706,16 +704,9 @@ export class GameScene extends Phaser.Scene {
     const ui = this.uiScene as { setPhaseLine?: (text: string) => void } | undefined;
     if (!ui?.setPhaseLine || !this.phaseView || !this.roundRole || !this.roundPhaseName) return;
     if (this.roundPhaseName === 'ended') {
-      const caught = endLine(this.phaseView.result, this.phaseView.reason);
-      if (caught) {
-        ui.setPhaseLine(caught);
-      } else if (this.phaseView.result === 'escaped') {
-        const net = this.registry.get('net') as GameLink | null | undefined;
-        const self = !!this.phaseView.winnerId && this.phaseView.winnerId === net?.selfId;
-        ui.setPhaseLine(escapeLine(self, this.phaseView.winnerName || 'A player'));
-      } else {
-        ui.setPhaseLine(PHASE_LABEL.ended);
-      }
+      // The end card is the only result UI; hide the playfield phase line so it
+      // does not show faintly behind the card.
+      ui.setPhaseLine('');
       return;
     }
     const who = this.roundRole === 'phantom' ? 'Phantom' : 'Player';
