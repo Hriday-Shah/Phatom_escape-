@@ -28,18 +28,20 @@
   z-index: 30;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: flex-end;
   background: #0a080c;
   pointer-events: auto;
   overflow: hidden;
 }
 #pe-escape[hidden] { display: none !important; }
+/* The stage is a flex sibling of the card, never a full-screen layer under it. */
 #pe-escape-stage {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1 1 auto;
   width: 100%;
-  height: 100%;
+  min-width: 0;
+  min-height: 0;
   z-index: 0;
   pointer-events: none;
   image-rendering: pixelated;
@@ -48,10 +50,12 @@
 #pe-escape-panel {
   position: relative;
   z-index: 1;
+  flex: 0 0 auto;
+  align-self: center;
   max-width: min(92vw, 440px);
-  max-height: calc(100% - 24px);
+  max-height: min(46vh, calc(100% - 24px));
   overflow: auto;
-  margin: 16px;
+  margin: 12px 16px 20px;
   padding: 28px 32px;
   box-sizing: border-box;
   background: linear-gradient(180deg, #2c241c 0%, #1a1612 100%);
@@ -430,28 +434,31 @@
   0%, 100% { transform: translateX(0); opacity: 0.85; }
   50% { transform: translateX(4%); opacity: 1; }
 }
-/* Portrait: dock the card at the bottom so the doors and avatars stay in view. */
-@media (orientation: portrait) and (min-height: 560px) {
-  #pe-escape { align-items: center; justify-content: flex-end; }
-  #pe-escape-panel { margin: 12px 16px 20px; }
+/* Wide landscape: the card sits in a side column so it cannot cover the doors or the rush-out. */
+@media (orientation: landscape) and (min-height: 501px) {
+  #pe-escape { flex-direction: row; align-items: stretch; justify-content: flex-start; }
+  #pe-escape-panel {
+    width: min(380px, 36vw);
+    max-width: 380px;
+    max-height: calc(100% - 24px);
+    margin: auto 16px;
+  }
 }
-/* Landscape: dock the card at the top so the yard and rushing avatars stay in view. */
-@media (orientation: landscape) {
-  #pe-escape { align-items: center; justify-content: flex-start; padding-top: 8px; }
-  #pe-escape-panel { margin: 8px 16px 8px; }
-}
+/* Short landscape: a compact bar above the stage, not over the mansion. */
 @media (orientation: landscape) and (max-height: 500px) {
+  #pe-escape { flex-direction: column; justify-content: flex-start; }
   #pe-escape-panel {
     display: grid;
     grid-template-columns: 1fr auto;
     grid-template-areas: "title actions" "summary actions";
     align-items: center;
+    align-self: stretch;
     text-align: left;
     gap: 2px 16px;
     padding: 8px 14px;
     margin: 6px 12px;
-    width: min(92vw, 700px);
-    max-width: calc(100% - 24px);
+    width: auto;
+    max-width: none;
     max-height: none;
   }
   #pe-escape-title { grid-area: title; font-size: 18px; }

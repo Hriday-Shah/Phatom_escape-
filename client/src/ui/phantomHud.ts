@@ -82,12 +82,12 @@ export function configureEndScreen(handlers: EndScreenHandlers): void {
   endBound = true;
   el('pe-escape-again')?.addEventListener('click', (e) => {
     e.stopPropagation();
-    finishEscapeResult();
+    hideEscapeResult();
     endHandlers?.onAgain();
   });
   el('pe-escape-home')?.addEventListener('click', (e) => {
     e.stopPropagation();
-    finishEscapeResult();
+    hideEscapeResult();
     endHandlers?.onHome();
   });
   const root = el('pe-escape');
@@ -141,9 +141,11 @@ export function showEscapeResult(
   const reduced =
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduced) root.classList.add('is-final');
+  const gen = ++escapeGen;
   if (canvas) {
     // Fire-and-forget: never await around timers, rejoin, or the end-of-round flow.
     void playEndAnim({ canvas, result: kind, avatars, reduced }).then(() => {
+      if (gen !== escapeGen || root.hidden) return;
       root.classList.add('is-final');
     });
   } else {
@@ -151,9 +153,19 @@ export function showEscapeResult(
   }
 }
 
+let escapeGen = 0;
+
 export function hideEscapeResult(): void {
+  escapeGen += 1;
   const root = el('pe-escape');
   stopEndAnim();
+  const canvas = el<HTMLCanvasElement>('pe-escape-stage');
+  if (canvas) {
+    const ctx = canvas.getContext('2d');
+    ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.width = 1;
+    canvas.height = 1;
+  }
   if (root) {
     root.hidden = true;
     root.classList.remove('pe-escape-anim', 'is-final');
