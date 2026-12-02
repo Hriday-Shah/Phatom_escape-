@@ -12,6 +12,7 @@ import { isOpenSurfaceSpot, spotFloorOf } from '../data/allSpots';
 import {
   CORNER_SECTIONS, Interactable, Rect, buildInteractables, isEligible, selectTarget, sightBlockers,
 } from '../logic/spotTargeting';
+import { sting } from '../audio/director';
 
 /** One solid piece of furniture (one physics body in GameScene), drawn once. */
 interface UnitVisual {
@@ -369,24 +370,27 @@ export class HidingSpotManager {
    * Online: another player opened / closed spot `id` (no 'Empty' message here; if it is the
    * one this player targets, its prompt follows). Unknown ids are ignored.
    */
-  public setOpen(id: string, open: boolean): void {
+  public setOpen(id: string, open: boolean, silent = false): void {
     const spot = this.spots.find((s) => s.data.id === id);
     if (spot && isOpenSurfaceSpot(id)) open = true; // a table top never closes
     if (!spot || spot.isOpen === open) return;
     spot.isOpen = open;
     this.drawSpot(spot);
     if (this.highlightedSpot === spot) this.showPrompt(spot);
+    if (!silent) sting(open ? 'drawer-open' : 'drawer-close');
   }
 
   /** Online: the room's full spot state (listed = open, every other spot closed). */
   public syncOpen(openIds: readonly string[]): void {
     const open = new Set(openIds);
-    for (const sp of this.spots) this.setOpen(sp.data.id, open.has(sp.data.id));
+    // Silent: a full snapshot must not fire a drawer sting for every spot.
+    for (const sp of this.spots) this.setOpen(sp.data.id, open.has(sp.data.id), true);
   }
 
   private toggleSpot(spot: SpotState): void {
     if (isOpenSurfaceSpot(spot.data.id)) return; // nothing to open: what is on it is in view
     spot.isOpen = !spot.isOpen;
+    sting(spot.isOpen ? 'drawer-open' : 'drawer-close');
     if (!spot.isOpen) this.pendingContents.delete(spot.data.id);
     this.drawSpot(spot);
     this.localToggle?.(spot.data.id, spot.isOpen);

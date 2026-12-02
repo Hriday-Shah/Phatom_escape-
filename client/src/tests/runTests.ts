@@ -14,6 +14,7 @@ import { runHauntBackdropTest } from './hauntBackdropTest';
 import { testCinematics } from './cinematicsTest';
 import { testWaitingArt } from './waitingArtTest';
 import { testAudioFear } from './audioFearTest';
+import { testSfxHooks } from './sfxHookTest';
 import { runLobbyTest } from './lobbyTest';
 import { runFacingFilterTest } from './facingFilterTest';
 import { runNetTest } from './netTest';
@@ -48,6 +49,7 @@ try {
   testCinematics();
   testWaitingArt();
   testAudioFear();
+  testSfxHooks();
   runLobbyTest();
   runFacingFilterTest();
   await runNetTest();

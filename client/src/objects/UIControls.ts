@@ -3,6 +3,7 @@ import { gameDpr } from '../config/display';
 import { ButtonId, ShellLayout, snapToDevice } from '../ui/shellLayout';
 import { THROW_DRAG_MIN } from '../logic/combat';
 import { ensureHudIcons } from '../ui/hudIcons';
+import { sting } from '../audio/director';
 
 const ICONS: Record<ButtonId, string> = {
   interact: 'icon_interact', drop: 'icon_drop', sneak: 'icon_sneak', shoot: 'icon_shoot',
@@ -60,6 +61,7 @@ export class UIControls {
     zone.setInteractive();
     zone.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
       if (!entry.enabled) return;
+      sting('ui');
       this.setPressed(id, true);
       if (id === 'light') { s.events.emit('flashlight'); return; }
       // Drop and Shoot aim: press, drag to aim, release (Stage 5 throw / Stage 6 shot).

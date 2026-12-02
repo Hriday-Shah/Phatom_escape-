@@ -35,8 +35,10 @@
 #pe-lobby-settings,
 #pe-lobby-toolbar { position: relative; z-index: 1; }
 
-#pe-waiting { position: relative; overflow: hidden; }
-#pe-waiting .pe-waiting-card,
+/* #pe-waiting is position:fixed; inset:0 in waiting.css so attic/foyer art
+   fills the viewport. Do not set position:relative here — that shrinks the
+   wait to a card-sized box and the art has nothing full-screen to fill. */
+#pe-waiting-panel,
 #pe-waiting h2,
 #pe-waiting p { position: relative; z-index: 1; }
 

@@ -103,6 +103,9 @@ export class GameScene extends Phaser.Scene {
   private phantomCodeSet = false;
   private wasNearLockedBedroom = false;
   private wasNearMainDoor = false;
+  private wasMainDoorOpen: boolean | null = null;
+  private wasBedroomPass: boolean | null = null;
+  private codeChimed = false;
   /** Bearing sectors only. Never another body's x,y. */
   private bearings: [string, number][] = [];
   private lastCinePhase: string | null = null;
@@ -438,8 +441,14 @@ export class GameScene extends Phaser.Scene {
     if (entry) this.player.place(entry.x, entry.y, (entry.f ?? 0) as FloorId);
     const waiting = isWaiting(role, view.phase);
     const phantomSearch = role === 'phantom' && view.phase === 'search';
-    const cine = cinematicForTransition(this.lastCinePhase, view.phase, role);
+    const prevPhase = this.lastCinePhase;
+    const cine = cinematicForTransition(prevPhase, view.phase, role);
     this.lastCinePhase = view.phase;
+    if (view.phase === 'hiding' && prevPhase !== 'hiding' && prevPhase !== null) {
+      this.wasMainDoorOpen = null;
+      this.wasBedroomPass = null;
+      this.codeChimed = false;
+    }
     if (cine) {
       // Fire-and-forget: never await, so server clocks are not held.
       void playCinematic(cine);
@@ -474,6 +483,10 @@ export class GameScene extends Phaser.Scene {
     const code = this.phaseView?.code;
     if (this.phaseView?.codePublic && code) {
       this.items?.revealSharedCode?.(code as unknown as EscapeCode);
+      if (!this.codeChimed) {
+        this.codeChimed = true;
+        sting('code');
+      }
     }
   }
 
@@ -492,6 +505,15 @@ export class GameScene extends Phaser.Scene {
     this.player.setPassMain(doorOpen);
     this.setMainDoorSolid(!doorOpen);
     this.syncPuzzleArt();
+    // Real door use (not the cinematic). Skip the first snapshot so a join does not bang.
+    if (this.wasMainDoorOpen !== null && this.wasMainDoorOpen !== doorOpen) {
+      sting(doorOpen ? 'door-open' : 'door-close');
+    }
+    this.wasMainDoorOpen = doorOpen;
+    if (this.wasBedroomPass !== null && this.wasBedroomPass !== pass) {
+      sting(pass ? 'door-open' : 'door-close');
+    }
+    this.wasBedroomPass = pass;
   }
 
   private setMainDoorSolid(solid: boolean): void {
@@ -538,6 +560,7 @@ export class GameScene extends Phaser.Scene {
     else if (op.action === 'battery') net.sendBattery(op.op, op.slot);
     else if (op.action === 'car') net.sendCar(op.op, op.slot);
     else net.sendWalkOut();
+    if (op.action !== 'walk-out') sting('puzzle');
     return true;
   }
 
@@ -724,7 +747,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     spawnNoiseRipple(this, noise);
-    sting('drawer-open');
+    // Drawer open/close SFX play from HidingSpotManager (local toggle or a remote setOpen).
   }
 
   private refreshPhaseHud(): void {
