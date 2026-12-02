@@ -259,25 +259,46 @@ export function paintEndFrame(
   }
 }
 
+/** House door in the 240×260 buffer (must match paintEndFrame). */
+const END_DOOR = { x: 104, y: 70, w: 32, h: 32 } as const;
+
+function blitDest(w: number, h: number): { x: number; y: number; dw: number; dh: number; scale: number } {
+  const scale = Math.min(w / END_W, h / END_H);
+  const dw = END_W * scale, dh = END_H * scale;
+  return { scale, dw, dh, x: (w - dw) / 2, y: (h - dh) / 2 };
+}
+
 function blitContain(dest: CanvasRenderingContext2D, src: HTMLCanvasElement, w: number, h: number): void {
   dest.fillStyle = '#100c0a';
   dest.fillRect(0, 0, w, h);
-  const scale = Math.min(w / END_W, h / END_H);
-  const dw = END_W * scale, dh = END_H * scale;
-  const leftover = h - dh;
-  // Portrait: pin the scene high so a bottom-docked card leaves the doors visible.
-  // Landscape: pin it low so a top-docked card leaves the yard and avatars visible.
-  const tall = h > w * 1.15;
-  const y = leftover <= 0
-    ? Math.floor((h - dh) / 2)
-    : Math.floor(leftover * (tall ? 0.1 : 0.92));
+  const { x, y, dw, dh } = blitDest(w, h);
   dest.imageSmoothingEnabled = false;
-  dest.drawImage(src, 0, 0, END_W, END_H, Math.floor((w - dw) / 2), y, dw, dh);
-  // Extend the yard into unused space below the blit so a bottom-docked card sits on grass, not a black bar.
+  dest.drawImage(src, 0, 0, END_W, END_H, Math.floor(x), Math.floor(y), dw, dh);
   if (y + dh < h) {
     dest.fillStyle = '#163018';
     dest.fillRect(0, Math.floor(y + dh) - 1, w, h - Math.floor(y + dh) + 1);
   }
+}
+
+/** Door rectangle in page (CSS) pixels given the stage size and page box. */
+export function endDoorPageRectFromBox(
+  cw: number,
+  ch: number,
+  box: { left: number; top: number },
+): { x: number; y: number; w: number; h: number } | null {
+  if (cw < 1 || ch < 1) return null;
+  const { x, y, scale } = blitDest(cw, ch);
+  return {
+    x: box.left + x + END_DOOR.x * scale,
+    y: box.top + y + END_DOOR.y * scale,
+    w: END_DOOR.w * scale,
+    h: END_DOOR.h * scale,
+  };
+}
+
+/** Door rectangle in page (CSS) pixels, for overlap tests against the result card. */
+export function endDoorPageRect(canvas: HTMLCanvasElement): { x: number; y: number; w: number; h: number } | null {
+  return endDoorPageRectFromBox(canvas.clientWidth, canvas.clientHeight, canvas.getBoundingClientRect());
 }
 
 let buf: HTMLCanvasElement | null = null;
@@ -358,6 +379,7 @@ export function playEndAnim(opts: {
   };
   const tick = (now: number): void => {
     if (settled) return;
+    sizeCanvas(canvas);
     const u = cineProgress(now - start, duration);
     drawEndTo(canvas, u, result, avatars, (now - start) / 1000);
     if (u >= 1) finish();
