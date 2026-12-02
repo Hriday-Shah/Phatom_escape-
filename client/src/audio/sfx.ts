@@ -11,11 +11,39 @@ export const SFX_NAMES = [
 ] as const;
 export type SfxName = (typeof SFX_NAMES)[number];
 
+/** Minimum gap in ms between two plays of the same name. Longer for bells. */
+export const SFX_GAP_MS: Record<SfxName, number> = {
+  ui: 90,
+  click: 90,
+  footstep: 80,
+  'flashlight-on': 80,
+  'flashlight-off': 80,
+  'drawer-open': 120,
+  'drawer-close': 120,
+  'door-open': 250,
+  'door-close': 250,
+  'item-take': 120,
+  'item-drop': 120,
+  puzzle: 180,
+  code: 400,
+  catch: 300,
+  stun: 250,
+  countdown: 700,
+  phase: 400,
+  chime: 8000,
+};
+
+const lastPlayedAt = new Map<SfxName, number>();
+
 export function playSfx(name: SfxName, opts: { rate?: number } = {}): void {
   engine.ensure();
   const ctx = engine.ctx;
   const dest = engine.sfx;
   if (!ctx || !dest || !engine.prefs.sfx || engine.hidden) return;
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const gap = SFX_GAP_MS[name];
+  if (now - (lastPlayedAt.get(name) ?? 0) < gap) return;
+  lastPlayedAt.set(name, now);
   const t = ctx.currentTime;
   const rate = opts.rate ?? 1;
   switch (name) {

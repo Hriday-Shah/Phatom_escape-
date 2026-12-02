@@ -10,6 +10,7 @@ import type { RoundRole } from '../logic/roundPhase';
 import type { WorldItem } from '../logic/items';
 import { CATCH_SERVER_RANGE, STUN_RANGE, THROW_RANGE, canShoot, castRay, catchTarget, reloadSecondsLeft, unitAim, type Body } from '../logic/combat';
 import { losBlockers, movementBlockers } from '../logic/worldCollision';
+import { sting } from '../audio/director';
 
 export interface CombatHost {
   scene: Phaser.Scene;
@@ -143,7 +144,10 @@ export class CombatController {
     if (badge !== this.lastBadge) { ui?.setSlotBadge?.(badge || null); this.lastBadge = badge; }
     ui?.setSlotFrame?.(held?.kind === 'stun_gun' && held.loaded ? 'ui_item_slot_gun_loaded' : 'ui_item_slot');
     const stunned = this.isStunned();
-    if (stunned && !this.wasStunned) ui?.showDoorMessage?.('Stunned! You cannot move or Catch.', 2500);
+    if (stunned && !this.wasStunned) {
+      ui?.showDoorMessage?.('Stunned! You cannot move or Catch.', 2500);
+      sting('stun');
+    }
     this.wasStunned = stunned;
     const k = this.keys;
     if (k.c && Phaser.Input.Keyboard.JustDown(k.c) && this.host.role() === 'phantom') this.onCatch();
@@ -219,6 +223,7 @@ export class CombatController {
   private onShot(shot: ShotPayload): void {
     const s = this.host.scene;
     const ui = this.host.ui();
+    if (shot.hit) sting('stun');
     if (shot.hit && s.textures.exists('fx_stun_hit') && shot.f === this.host.pose().f) {
       const fx = s.add.image(shot.x, shot.y, 'fx_stun_hit').setDepth(60).setScale(2);
       s.tweens.add({ targets: fx, alpha: 0, scale: 3, duration: 700, onComplete: () => fx.destroy() });
@@ -227,6 +232,7 @@ export class CombatController {
   }
 
   private onCaught(id: string): void {
+    sting('catch');
     const ui = this.host.ui();
     const self = this.host.selfId();
     if (id === self) return; // the full-screen "You were caught" covers it

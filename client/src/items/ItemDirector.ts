@@ -11,6 +11,7 @@ import { CodeReveal, MinigameOverlay } from '../minigame/MinigameOverlay';
 import type { HidingSpotManager } from '../objects/HidingSpotManager';
 import type { GameLink } from '../net/ColyseusLobbyService';
 import type { EscapeCode } from '../logic/escapeCode';
+import { sting } from '../audio/director';
 
 export interface ItemHost {
   registry: Phaser.Data.DataManager;
@@ -202,14 +203,14 @@ export class ItemDirector {
   tryPickupFloor(): boolean {
     if (!this.round) return false;
     const load = this.loadableInReach();
-    if (load && this.net) { this.net.sendItemPickup(load.id); return true; }
+    if (load && this.net) { this.net.sendItemPickup(load.id); sting('item-take'); return true; }
     const item = this.floorItemInReach();
     if (!item) return false;
     const pose = this.playerPose();
     const open = this.host.hidingSpotManager.openIds();
     if (this.net) this.net.sendItemPickup(item.id);
     const r = this.round.pickup(this.selfId, item.id, pose, open);
-    if (r.ok) { this.syncHeld(); this.syncSprites(); return true; }
+    if (r.ok) { this.syncHeld(); this.syncSprites(); sting('item-take'); return true; }
     return false;
   }
 
@@ -234,6 +235,7 @@ export class ItemDirector {
     else this.round.drop(this.selfId, x, y, into, pose, open);
     this.syncHeld();
     this.syncSprites();
+    sting('item-drop');
     return true;
   }
 
@@ -245,7 +247,7 @@ export class ItemDirector {
     const open = this.host.hidingSpotManager.openIds();
     if (this.net) this.net.sendItemPickup(item.id);
     const r = this.round.pickup(this.selfId, item.id, pose, open);
-    if (r.ok) { this.syncHeld(); this.syncSprites(); return true; }
+    if (r.ok) { this.syncHeld(); this.syncSprites(); sting('item-take'); return true; }
     return false;
   }
 

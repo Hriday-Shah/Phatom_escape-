@@ -59,6 +59,14 @@ export function bindAudioDirector(): void {
     engine.setHidden(document.hidden);
     if (!document.hidden && mode !== 'ended') music.setBed(mode === 'game' ? 'game' : 'menu');
   });
+  // Lobby, settings, waiting, HUD, and in-game HTML buttons. Homepage also
+  // stings; the per-name gap in playSfx de-dupes a double fire.
+  document.addEventListener('click', (e) => {
+    const el = e.target as HTMLElement | null;
+    if (!el || typeof el.closest !== 'function') return;
+    if (!el.closest('button, [role="button"], input[type="checkbox"], input[type="button"], select')) return;
+    sting('ui');
+  }, true);
 }
 
 export { playSfx, playJingle };

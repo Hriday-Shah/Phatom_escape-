@@ -6,6 +6,8 @@ export const WAIT_W = 240;
 export const WAIT_H = 135;
 export const WAIT_FPS = 20;
 
+import { sting } from '../audio/director';
+
 const C = {
   wall: '#3a322c',
   wall2: '#2e2824',
@@ -225,6 +227,8 @@ export function mountWaitingArt(root: HTMLElement, initial: WaitScene): WaitHand
   let scene: WaitScene = initial;
   let lookX = 184, lookY = 32;
   let remaining: number | null = null;
+  let prevRemain: number | null = null;
+  let lastFoyerMinute = 0;
   let dim = 0;
   let raf = 0, last = 0, acc = 0, start = performance.now(), alive = true;
 
@@ -259,6 +263,22 @@ export function mountWaitingArt(root: HTMLElement, initial: WaitScene): WaitHand
     if (acc < 1000 / WAIT_FPS) return;
     acc %= 1000 / WAIT_FPS;
     paint(now);
+    // Grandfather clock: a deep chime on remaining-minute crossings, and once
+    // a wall-clock minute in the foyer lobby (no remaining). The 8s SFX gap
+    // stops a double fire if setRemaining and the tick both notice the same minute.
+    if (visible()) {
+      if (remaining != null && remaining > 0 && prevRemain != null && prevRemain > 0) {
+        if (Math.floor((remaining - 1) / 60_000) < Math.floor((prevRemain - 1) / 60_000)) {
+          sting('chime');
+        }
+      } else if (scene === 'foyer' && remaining == null) {
+        const min = Math.floor((now - start) / 60_000);
+        if (min > lastFoyerMinute) {
+          lastFoyerMinute = min;
+          sting('chime');
+        }
+      }
+    }
   };
   const onMove = (e: PointerEvent) => {
     const r = canvas!.getBoundingClientRect();
@@ -278,7 +298,15 @@ export function mountWaitingArt(root: HTMLElement, initial: WaitScene): WaitHand
   return {
     setScene(s) { scene = s; paint(performance.now()); },
     setLook(x, y) { lookX = x; lookY = y; },
-    setRemaining(ms) { remaining = ms; },
+    setRemaining(ms) {
+      if (ms != null && ms > 0 && prevRemain != null && prevRemain > 0) {
+        if (Math.floor((ms - 1) / 60_000) < Math.floor((prevRemain - 1) / 60_000)) {
+          sting('chime');
+        }
+      }
+      prevRemain = ms;
+      remaining = ms;
+    },
     setDim(d) { dim = d; },
     destroy() {
       alive = false;
