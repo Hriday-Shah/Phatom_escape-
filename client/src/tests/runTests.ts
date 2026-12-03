@@ -19,6 +19,7 @@ import { testSfxHooks } from './sfxHookTest';
 import { testSfxGaps } from './sfxGapTest';
 import { runClickSfxPlay } from './clickSfxPlay';
 import { runHomeMenuPlay } from './homeMenuPlay';
+import { runLoginLobbyTriggerPlay } from './loginLobbyTriggerPlay';
 import { runLobbyTest } from './lobbyTest';
 import { runFacingFilterTest } from './facingFilterTest';
 import { runNetTest } from './netTest';
@@ -81,6 +82,7 @@ try {
   await runWaitingQuitPlay();
   await runClickSfxPlay();
   await runHomeMenuPlay();
+  await runLoginLobbyTriggerPlay();
   runCombatTest();
   runPickupTest();
   console.log('\n✅ All tests passed!');

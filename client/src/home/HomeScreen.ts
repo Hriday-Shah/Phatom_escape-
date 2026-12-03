@@ -47,6 +47,16 @@ export interface HomeCallbacks {
 }
 
 type View = 'main' | 'howto' | 'story' | 'lobby';
+
+/**
+ * How a lobby was reached. Only a player's own Create / Join (or "Play offline instead") tap on
+ * the homepage earns the login-lobby transition; landing on Home (first visit, back from a game),
+ * Play again, a resumed seat and debug entries never play it.
+ */
+export type LobbyEntry = 'create' | 'join' | 'quiet';
+export function playsLoginLobby(entry: LobbyEntry, byUser: boolean, onHome: boolean): boolean {
+  return (entry === 'create' || entry === 'join') && byUser && onHome;
+}
 const HISTORY_KEY = 'peView';
 
 export class HomeScreen {
@@ -71,6 +81,8 @@ export class HomeScreen {
   private current: View = 'main';
   private ac = new AbortController();
   private haunt: HauntHandle | null = null;
+  /** A lobby reveal (transition + door) is running: ignore a second Create / Join meanwhile. */
+  private revealing = false;
 
   constructor(private cb: HomeCallbacks) {
     const on = (el: EventTarget, ev: string, f: (e: any) => void) => el.addEventListener(ev, f, { signal: this.ac.signal });
@@ -88,11 +100,11 @@ export class HomeScreen {
     // Room code: only what's typed is upper-cased / filtered, caret kept, full = refuse (R10-1).
     on(this.roomCode, 'input', (e: InputEvent) => { if (!e.isComposing) this.fixRoomCode(); });
     on(this.roomCode, 'compositionend', () => this.fixRoomCode());
-    on(this.roomCode, 'keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') this.join(); });
+    on(this.roomCode, 'keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') this.join(e.isTrusted); });
 
-    on(this.el('pe-create-room'), 'click', () => this.openLobby('host'));
-    on(this.el('pe-offline-choice'), 'click', () => this.playOffline());
-    on(this.joinBtn, 'click', () => this.join());
+    on(this.el('pe-create-room'), 'click', (e: MouseEvent) => this.openLobby('host', false, e.isTrusted ? 'create' : 'quiet'));
+    on(this.el('pe-offline-choice'), 'click', (e: MouseEvent) => this.playOffline(e.isTrusted));
+    on(this.joinBtn, 'click', (e: MouseEvent) => this.join(e.isTrusted));
     on(this.el('pe-how-to-play'), 'click', (e: MouseEvent) => this.go('howto', e));
     on(this.el('pe-story'), 'click', (e: MouseEvent) => this.go('story', e));
     on(this.el('pe-howto-back'), 'click', (e: MouseEvent) => this.back(e));
@@ -126,7 +138,7 @@ export class HomeScreen {
     history.replaceState({ ...(history.state ?? {}), [HISTORY_KEY]: land }, '');
     this.show(land);
     if (opts.lobby) this.openLobby(opts.lobby, true);
-    else if (opts.playAgain) this.openLobby('host');
+    else if (opts.playAgain) this.openLobby('host', false, 'quiet'); // straight back in: no login-lobby on Home
     else if (this.server && !opts.afterGame) void this.resume(this.server);
   }
 
@@ -164,6 +176,7 @@ export class HomeScreen {
     this.lobby = null;
     (document.activeElement as HTMLElement | null)?.blur?.(); // dismiss a mobile keyboard
     this.root.hidden = true;
+    registerLoginLobby(null); // a closed homepage's backdrop can never be asked to play
     this.haunt?.setScene('still');
     this.haunt?.destroy();
     this.haunt = null;
@@ -212,12 +225,12 @@ export class HomeScreen {
 
   // ---- lobby ----
 
-  private openLobby(role: 'host' | 'player', debugEntry = false): void {
-    if (this.busy) return;
+  private openLobby(role: 'host' | 'player', debugEntry = false, entry: LobbyEntry = 'quiet'): void {
+    if (this.busy || this.revealing) return;
     this.homeMessage.textContent = '';
     const name = displayNickname(this.nickname.value);
     saveNickname(cleanNickname(this.nickname.value));
-    if (this.server && !debugEntry) { void this.openOnline(role, name, this.server); return; }
+    if (this.server && !debugEntry) { void this.openOnline(role, name, this.server, entry); return; }
     // R12-4: offline there is no room to join (a room lives on its host's device): never fake one.
     if (role === 'player' && !debugEntry) { this.joinMessage.textContent = OFFLINE_JOIN_TEXT; return; }
     // Stage 1: local room. The debug entries add placeholder players; a real Create is just you
@@ -225,14 +238,19 @@ export class HomeScreen {
     const svc = role === 'host'
       ? LocalLobbyService.create(name, { placeholders: debugEntry ? 2 : 0 })
       : LocalLobbyService.joinLocal(name, isFullRoomCode(this.roomCode.value) ? this.roomCode.value : 'DEBUG1', { placeholders: debugEntry ? 1 : 0 });
-    void this.revealLobby(svc, null, !debugEntry);
+    void this.revealLobby(svc, null, debugEntry ? 'none' : this.motionFor(entry));
+  }
+
+  /** login-lobby only for the player's own Create / Join from Home; otherwise just the door. */
+  private motionFor(entry: LobbyEntry): 'full' | 'door' {
+    return playsLoginLobby(entry, entry !== 'quiet', this.current === 'main' && !this.root.hidden) ? 'full' : 'door';
   }
 
   /**
    * Online: create / join a real room on the server; friendly messages when it fails. If the
    * server can't be reached, offer "Play offline instead" (never a silent fallback).
    */
-  private async openOnline(role: 'host' | 'player', name: string, server: string): Promise<void> {
+  private async openOnline(role: 'host' | 'player', name: string, server: string, entry: LobbyEntry): Promise<void> {
     const msgEl = role === 'host' ? this.homeMessage : this.joinMessage;
     this.setBusy(true);
     this.homeMessage.textContent = ''; msgEl.textContent = role === 'host' ? 'Creating room…' : 'Joining room…';
@@ -258,7 +276,7 @@ export class HomeScreen {
         : await ColyseusLobbyService.join(server, this.roomCode.value, name);
       msgEl.textContent = '';
       this.setBusy(false);
-      void this.revealLobby(svc, server, true);
+      void this.revealLobby(svc, server, this.motionFor(entry));
     } catch (e) {
       this.setBusy(false);
       if (role === 'player') this.renderJoin();
@@ -269,24 +287,28 @@ export class HomeScreen {
   }
 
   /** "Play offline instead": this visit uses the local (this device only) mode. */
-  private playOffline(): void {
+  private playOffline(byUser = true): void {
     this.server = null; // also stops a wait for a sleeping server
     this.setBusy(false);
     this.el('pe-offline-choice').hidden = true;
     this.homeMessage.textContent = ''; this.renderJoin();
     this.el('pe-online-status').textContent = 'Offline: this device only.';
-    this.openLobby('host');
+    this.openLobby('host', false, byUser ? 'create' : 'quiet');
   }
 
   /**
    * Play the join-room zoom (menu stays up) then open the lobby. The zoom is
-   * skippable and never holds a server timer; `motion` is false for debug entries.
+   * skippable and never holds a server timer. `motion`: 'full' = login-lobby + door (a player's
+   * own Create / Join from Home), 'door' = the door only (Play again), 'none' = debug entries.
    */
-  private async revealLobby(svc: LobbyService, server: string | null, motion: boolean): Promise<void> {
+  private async revealLobby(svc: LobbyService, server: string | null, motion: 'full' | 'door' | 'none'): Promise<void> {
     void unlockAudio();
-    if (motion && this.haunt) {
-      try { await playCinematic('login-lobby'); } catch { /* backdrop gone */ }
-      try { await playCinematic('door-foyer'); } catch { /* overlay gone */ }
+    if (motion !== 'none' && this.haunt) {
+      this.revealing = true;
+      try {
+        if (motion === 'full') { try { await playCinematic('login-lobby'); } catch { /* backdrop gone */ } }
+        try { await playCinematic('door-foyer'); } catch { /* overlay gone */ }
+      } finally { this.revealing = false; }
     }
     if (this.root.hidden) return;
     this.showLobby(svc, server);
@@ -327,9 +349,9 @@ export class HomeScreen {
     this.joinBtn.disabled = b || !isFullRoomCode(this.roomCode.value);
   }
 
-  private join(): void {
+  private join(byUser = true): void {
     if (!isFullRoomCode(this.roomCode.value)) { this.renderJoin(); return; }
-    this.openLobby('player');
+    this.openLobby('player', false, byUser ? 'join' : 'quiet');
   }
 
   // ---- inputs ----
