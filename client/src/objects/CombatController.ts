@@ -9,7 +9,7 @@ import type { PhasePayload } from '../net/protocol';
 import type { RoundRole } from '../logic/roundPhase';
 import type { WorldItem } from '../logic/items';
 import { STUN_RANGE, THROW_RANGE, canShoot, catchButtonLit, catchRejectedMessage, castRay, reloadSecondsLeft, unitAim, type Body } from '../logic/combat';
-import { hasLineOfSight, losBlockers, movementBlockers } from '../logic/worldCollision';
+import { hasCatchLineOfSight, losBlockers, movementBlockers } from '../logic/worldCollision';
 import { sting } from '../audio/director';
 
 export interface CombatHost {
@@ -129,7 +129,7 @@ export class CombatController {
       serverHint: this.catchReady,
       self: { id: 'self', x: p.x, y: p.y, f: p.f },
       others: this.host.others?.() ?? [],
-      los: (f, ax, ay, bx, by) => hasLineOfSight(ax, ay, bx, by, losBlockers(false, f)),
+      los: (f, ax, ay, bx, by) => hasCatchLineOfSight(ax, ay, bx, by, false, f),
     });
   }
 

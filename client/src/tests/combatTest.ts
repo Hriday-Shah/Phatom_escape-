@@ -8,6 +8,7 @@ import { SPRINT_RANGE, footstepRange, footstepRipple, hearsFootstep } from '../l
 import { isFootstepNoise } from '../net/protocol';
 import { artKeyFor } from '../logic/items';
 import { shellHud } from '../logic/phantomControls';
+import { hasCatchLineOfSight, hasLineOfSight, losBlockers } from '../logic/worldCollision';
 
 export function runCombatTest(): void {
   console.log('Combat (Stage 5/6)');
@@ -67,6 +68,17 @@ export function runCombatTest(): void {
   assert.equal(catchButtonLit({ ...litBase, online: false, serverHint: false, others: [], los: open }), false, 'offline with no others');
   assert.equal(catchButtonLit({ ...litBase, online: false, serverHint: false, others: [{ id: 'a', x: CATCH_POINT_BLANK + 8, y: 0, f: 0 }], los: wallLos }), false, 'offline wall-aware beyond point-blank');
   assert.equal(catchButtonLit({ ...litBase, online: false, serverHint: false, others: [{ id: 'a', x: CATCH_POINT_BLANK - 1, y: 0, f: 0 }], los: wallLos }), true, 'offline point-blank still ignores a clipped wall');
+
+  const doorLos = (f: number, ax: number, ay: number, bx: number, by: number) => hasCatchLineOfSight(ax, ay, bx, by, false, f);
+  const inStrip = { id: 'self', x: 350, y: 380, f: 0 };
+  const inHall = { id: 'a', x: 350, y: 420, f: 0 };
+  assert.equal(hasLineOfSight(inStrip.x, inStrip.y, inHall.x, inHall.y, losBlockers()), false, 'raw LOS is blocked by the door strip');
+  assert.equal(hasCatchLineOfSight(inStrip.x, inStrip.y, inHall.x, inHall.y), true);
+  assert.equal(catchTarget(inStrip, [inHall], doorLos, CATCH_SERVER_RANGE), 'a', 'offline catch from inside the strip');
+  assert.equal(catchButtonLit({ canAttempt: true, online: false, serverHint: false, self: inStrip, others: [inHall], los: doorLos }), true);
+  assert.equal(hasCatchLineOfSight(350, 410, 350, 350), false, 'offline: still blocked through the locked door from outside');
+  assert.equal(catchTarget({ id: 'self', x: 350, y: 410, f: 0 }, [{ id: 'a', x: 350, y: 350, f: 0 }], doorLos, CATCH_SERVER_RANGE), null);
+
   assert.equal(catchRejectedMessage('stunned'), 'Stunned! You cannot move or Catch.');
   assert.equal(catchRejectedMessage('not-allowed'), "Can't Catch now.");
   assert.equal(catchRejectedMessage('too-far'), 'Catch missed — no one in reach.');
