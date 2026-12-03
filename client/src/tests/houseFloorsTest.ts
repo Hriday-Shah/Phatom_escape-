@@ -117,5 +117,14 @@ export function runHouseFloorsTest(): void {
     'the down pad is not blocked by the deck edge',
   );
 
-  console.log('  ✓ stair pads, anti-teleport, 36 spots, same-floor reach');
+  const diningTable = houseLayout.furniture.find((f) => f.id === 'dining_table');
+  assert.ok(diningTable, 'dining table is on the ground floor');
+  assert.equal(diningTable!.x, 560);
+  assert.equal(diningTable!.y, 424);
+  assert.equal(diningTable!.width, 120);
+  assert.equal(diningTable!.height, 56);
+  const diningChairs = houseLayout.furniture.filter((f) => f.id.startsWith('dining_chair'));
+  assert.equal(diningChairs.length, 0, 'the dining table has no separate chair pieces');
+
+  console.log('  ✓ stair pads, anti-teleport, 36 spots, same-floor reach, dining table has no chairs');
 }
