@@ -21,7 +21,7 @@ import { bindNetOverlay } from '../net/NetOverlay';
 import { JOIN_FAILURE_TEXT, WAKING_TEXT } from '../net/protocol';
 import { OFFLINE_JOIN_TEXT, joinPrompt } from './joinPrompt';
 import { mountHauntBackdrop, type HauntHandle } from './hauntBackdrop';
-import { playCinematic } from '../fx/cinematics';
+import { playCinematic, registerLoginLobby } from '../fx/cinematics';
 import { bindAudioDirector, setAudioMode, unlockAudio } from '../audio/director';
 export { OFFLINE_JOIN_TEXT, joinPrompt };
 
@@ -106,6 +106,9 @@ export class HomeScreen {
     this.renderSound();
     this.renderJoin();
     this.haunt = mountHauntBackdrop(this.root);
+    // login → lobby plays in the login art layer (z 0), below the menu
+    const haunt = this.haunt;
+    registerLoginLobby(() => haunt.playJoinZoom());
   }
 
   /** Show the homepage; `room` pre-fills the join code (?room=CODE); `lobby` opens a debug lobby. */
@@ -282,7 +285,7 @@ export class HomeScreen {
   private async revealLobby(svc: LobbyService, server: string | null, motion: boolean): Promise<void> {
     void unlockAudio();
     if (motion && this.haunt) {
-      try { await this.haunt.playJoinZoom(); } catch { /* backdrop gone */ }
+      try { await playCinematic('login-lobby'); } catch { /* backdrop gone */ }
       try { await playCinematic('door-foyer'); } catch { /* overlay gone */ }
     }
     if (this.root.hidden) return;

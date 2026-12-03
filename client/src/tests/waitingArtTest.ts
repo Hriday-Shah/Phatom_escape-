@@ -1,22 +1,51 @@
-import { atticPhantomX, clockMotion, portraitGaze, sconceGlow } from '../fx/waitingArt';
+import { ATTIC, FOYER, atticPace, bulbSwing, clockMotion, foyerAvatarSpots, pendulumFrame, portraitFrame, sconceLitFrame } from '../fx/waitingArt';
 
 export function testWaitingArt(): void {
   console.log('Waiting art');
-  const a = clockMotion(0, 30_000);
+  const a = clockMotion(0.1, 30_000);
   const b = clockMotion(0.4, 30_000);
   if (a.pend === b.pend) throw new Error('pendulum should move');
   if (clockMotion(0, 0).min === clockMotion(0, 30_000).min) throw new Error('hands follow remaining');
   if (clockMotion(0.4, null, true).pend !== 0) throw new Error('hush should stop the pendulum');
   if (clockMotion(0.4, null, false).pend === 0) throw new Error('pendulum should swing when not hushed');
-  const g = portraitGaze(184, 32, 200, 40);
-  if (g.dx <= 0 || g.dy <= 0) throw new Error('eyes should look toward the pointer');
-  const g2 = portraitGaze(184, 32, 100, 20);
-  if (g2.dx >= 0) throw new Error('eyes look left');
-  const bright = sconceGlow(0.2, 0, 0);
-  const dim = sconceGlow(0.2, 0, 1);
-  if (dim >= bright) throw new Error('sconces should dim');
-  const p0 = atticPhantomX(0);
-  const p1 = atticPhantomX(2);
-  if (p0.x === p1.x) throw new Error('Phantom should pace');
-  console.log('  ✓ foyer clock, gaze, dimming sconces, attic pace');
+  if (pendulumFrame(-1) !== 0 || pendulumFrame(0) !== 2 || pendulumFrame(1) !== 4) throw new Error('pendulum frames -14..+14');
+  // portrait eyes follow the nearest avatar by thirds
+  if (portraitFrame(40, 480) !== 1 || portraitFrame(240, 480) !== 0 || portraitFrame(450, 480) !== 2) throw new Error('portrait thirds');
+  for (let t = 0; t < 3000; t += 31) { const f = sconceLitFrame(t, 1); if (f < 0 || f > 2) throw new Error('lit flicker a/b/c only'); }
+  if (sconceLitFrame(500, 0) === sconceLitFrame(500, 1) && sconceLitFrame(900, 0) === sconceLitFrame(900, 1) && sconceLitFrame(1300, 0) === sconceLitFrame(1300, 1)) throw new Error('sconces desynced');
+
+  // closer-camera foyer (rework 2): two sconces, 8 staggered 2x avatar slots inside the phone crop
+  if (FOYER.wide.sconces.length !== 2 || FOYER.tall.sconces.length !== 2) throw new Error('two sconces');
+  for (const tall of [false, true]) {
+    const F = tall ? FOYER.tall : FOYER.wide;
+    const spots = foyerAvatarSpots(8, tall);
+    if (spots.length !== 8) throw new Error('8 players fit');
+    for (let i = 1; i < spots.length; i++) if (spots[i].y < spots[i - 1].y) throw new Error('drawn back row first');
+    for (const s of spots) {
+      // 64x64 sprite, origin (32,60); keep it inside the phone cover-crop safe area (24 art px)
+      if (tall ? s.x - 32 < 24 || s.x + 32 > F.w - 24 : s.y > F.h - 24 || s.y - 60 < 24) throw new Error(`avatar out of the safe area ${JSON.stringify(s)}`);
+    }
+    if (foyerAvatarSpots(1, tall).length !== 1) throw new Error('one player');
+  }
+  if (foyerAvatarSpots(12, false).length !== 8) throw new Error('capped at 8 slots');
+
+  // attic: 2x Phantom paces between the manifest marks and claws on the 3rd lap
+  for (const tall of [false, true]) {
+    const [lo, hi] = (tall ? ATTIC.tall : ATTIC.wide).pace;
+    let sawClaw = false, sawLeft = false, sawRight = false, sawIdle = false;
+    for (let t = 0; t < 40_000; t += 50) {
+      const p = atticPace(t, tall);
+      if (p.x < lo - 1e-6 || p.x > hi + 1e-6) throw new Error('pace bounds');
+      if (p.frame < 0 || p.frame > 5) throw new Error('frame 0-5');
+      if (p.row === 'claw_drag') { sawClaw = true; if (Math.abs(p.x - hi) > 1e-6) throw new Error('claws at the wall end'); }
+      if (p.row === 'walk_left') sawLeft = true;
+      if (p.row === 'walk_right') sawRight = true;
+      if (p.row === 'idle_front') sawIdle = true;
+    }
+    if (!sawClaw || !sawLeft || !sawRight || !sawIdle) throw new Error('walk, idle and claw all play');
+    if (atticPace(0, tall).row !== 'walk_right') throw new Error('starts walking');
+  }
+  const s0 = bulbSwing(0), s1 = bulbSwing(1200);
+  if (s0.light <= s1.light || s1.light < 0.19) throw new Error('light coverage 0.6 + 0.4 cos(phase)');
+  console.log('  ✓ foyer clock, portrait thirds, 2 sconces, 8 staggered 2x avatars, attic 2x pacing + claw');
 }

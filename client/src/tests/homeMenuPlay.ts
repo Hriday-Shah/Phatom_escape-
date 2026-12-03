@@ -2,7 +2,8 @@
  * Offline Playwright: on a first visit (no remembered name) the Home menu is the landing card
  * and every control is on screen and hit-testable (elementFromPoint plus real clicks) at phone
  * portrait, phone landscape, tablet and desktop. Regression for the menu hidden behind the old
- * login card. Skips if Chromium is missing.
+ * login card, and (anim-v1) for the menu staying on top during the login-lobby transition.
+ * Skips if Chromium is missing.
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -72,6 +73,13 @@ export async function runHomeMenuPlay(): Promise<void> {
       await page.locator('#pe-how-to-play').click();
       await page.locator('#pe-howto-back').click();
       await page.locator('#pe-create-room').click();
+      // anim-v1: login-lobby plays in the z-0 login art BELOW the menu; mid-transition the menu is
+      // still on top and every control hit-tests (and the z-80 cinematic overlay is not up).
+      await page.waitForTimeout(1000);
+      const midCine = await page.evaluate(() => { const c = document.getElementById('pe-cine'); return !!c && !c.hidden; });
+      assert.equal(midCine, false, `${label}: login-lobby must not use the z-80 cinematic layer`);
+      misses = await hitMisses();
+      assert.deepEqual(misses, [], `${label} (during login-lobby): menu controls hidden or covered: ${misses.join(', ')}`);
       await page.locator('#pe-lobby').waitFor({ state: 'visible', timeout: 10_000 });
       await ctx.close();
     }

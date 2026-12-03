@@ -8,12 +8,20 @@ import { mountWaitingArt, type WaitHandle } from '../fx/waitingArt';
 
 let art: WaitHandle | null = null;
 let remaining: number | null = null;
+let avatars: readonly string[] = [];
+
+/** The non-Phantom players' lobby colours (hex), standing in the waiting foyer at 2x. */
+export function setWaitingAvatars(hexes: readonly string[]): void {
+  avatars = hexes;
+  art?.setAvatars(hexes);
+}
 
 function ensureArt(kind: WaitingKind): WaitHandle {
   const root = el('pe-waiting');
   if (!art) art = mountWaitingArt(root, kind === 'phantom-search' ? 'attic' : 'foyer');
   else art.setScene(kind === 'phantom-search' ? 'attic' : 'foyer');
   art.setRemaining(remaining);
+  art.setAvatars(avatars);
   return art;
 }
 

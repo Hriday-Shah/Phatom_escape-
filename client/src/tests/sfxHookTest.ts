@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { SFX_NAMES, type SfxName } from '../audio/sfx';
 
 /** Names with no sting/playSfx call site, and why that is acceptable. */
-export const SFX_HOOK_ALLOW: Partial<Record<SfxName, string>> = {};
+export const SFX_HOOK_ALLOW: Partial<Record<SfxName, string>> = {
+  claw: 'fired from the attic-in CINE_CUES timeline table in fx/cinematics.ts (1600 ms)',
+};
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

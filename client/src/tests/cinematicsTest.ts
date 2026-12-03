@@ -6,7 +6,7 @@ import {
   CINE_KINDS, CINE_MS, SEARCH_START,
   cineDurationMs, cineEase, cineProgress,
   cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition,
-  sconceDimProgress,
+  sconceDimProgress, doorSwingFrame, doorCreakFrame, searchSconceFrame, CINE_CUES,
 } from '../fx/cinematics';
 import { shouldPlayChaseStartCue } from '../logic/chaseCue';
 
@@ -23,6 +23,22 @@ export function testCinematics(): void {
   if (!kinds.has('door-foyer') || !kinds.has('door-game') || !kinds.has('attic-in') || !kinds.has('attic-out') || !kinds.has('search-start')) {
     throw new Error('missing cine kinds');
   }
+
+  // anim-v1: login-lobby kind (plays in the login layer), 300 ms reduced crossfade, spec frames and cues
+  if (!kinds.has('login-lobby')) throw new Error('login-lobby kind');
+  if (cineDurationMs(true, 'attic-in') !== 300) throw new Error('reduced motion is a 300 ms crossfade');
+  if (doorSwingFrame(100) !== -1 || doorSwingFrame(200) !== 0 || doorSwingFrame(1100) !== 4 || doorSwingFrame(1200) !== 3 || doorSwingFrame(1300) !== 4) {
+    throw new Error('door_swing f0-f4 at 200..1100 with the f4-f3-f4 overshoot');
+  }
+  if (doorCreakFrame(0) !== 0 || doorCreakFrame(900) !== 1 || doorCreakFrame(1250) !== 2 || doorCreakFrame(1600) !== 3 || doorCreakFrame(2000) !== 4) {
+    throw new Error('door_creak f0-f3 then door_open');
+  }
+  if (searchSconceFrame(0, 0) !== null || searchSconceFrame(300, 0) !== 3 || searchSconceFrame(620, 0) !== 5 || searchSconceFrame(620, 1) !== null || searchSconceFrame(1500, 1) !== 5) {
+    throw new Error('search-start sconces 0→3→4→5 at 300 + i×700 ms');
+  }
+  if (CINE_CUES['attic-in'].map((c) => c.join(':')).join(',') !== '1000:footstep,1400:footstep,1600:claw') throw new Error('attic-in cues');
+  if (CINE_CUES['door-foyer'].map((c) => c.join(':')).join(',') !== '200:door-open,1800:footstep') throw new Error('door-foyer cues');
+  for (const k of CINE_KINDS) for (const [at] of CINE_CUES[k]) if (at < 0 || at > CINE_MS) throw new Error('cue inside the shot');
 
   // Round start (T3): door-game for both views.
   if (cinematicForTransition(null, 'hiding', 'phantom') !== 'door-game') throw new Error('round start door (phantom)');
@@ -53,17 +69,17 @@ export function testCinematics(): void {
   // T6: sconces dim one by one, then the rise.
   if (SEARCH_START.sconceCount < 2) throw new Error('need at least two sconces to stagger');
   if (sconceDimProgress(0, 0) !== 0 || sconceDimProgress(0, 1) !== 0) throw new Error('sconces start bright');
-  const midFirst = SEARCH_START.sconceDimDur * 0.6;
+  const midFirst = SEARCH_START.sconceStart + SEARCH_START.sconceDimDur * 0.6;
   if (!(sconceDimProgress(midFirst, 0) > 0.2 && sconceDimProgress(midFirst, 0) < 1)) {
     throw new Error('first sconce should be mid-dim while the second is still waiting');
   }
   if (sconceDimProgress(midFirst, 1) !== 0) throw new Error('second sconce must not dim with the first');
-  const afterFirst = SEARCH_START.sconceDimDur + 0.01;
+  const afterFirst = SEARCH_START.sconceStart + SEARCH_START.sconceDimDur + 0.01;
   if (sconceDimProgress(afterFirst, 0) !== 1) throw new Error('first sconce should be fully dim before the second finishes');
   if (!(sconceDimProgress(afterFirst, 1) < sconceDimProgress(afterFirst, 0))) {
     throw new Error('stagger should leave the second sconce brighter');
   }
-  const bothDone = SEARCH_START.sconceStagger + SEARCH_START.sconceDimDur;
+  const bothDone = SEARCH_START.sconceStart + SEARCH_START.sconceStagger + SEARCH_START.sconceDimDur;
   if (sconceDimProgress(bothDone, 0) !== 1 || sconceDimProgress(bothDone, 1) !== 1) {
     throw new Error('both sconces dim before the rise');
   }

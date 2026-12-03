@@ -10,8 +10,9 @@ import { BEARING_SECTORS } from '../logic/interest';
 import { facingAngle, minimapShowsFullPlan, type MinimapFrame } from '../logic/minimap';
 import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../logic/pace';
 import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, phantomHouseIsLit } from '../config/lightConfig';
-import { hideWaitingRoom, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
-import { cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition, playCinematic } from '../fx/cinematics';
+import { hideWaitingRoom, setWaitingAvatars, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
+import { preloadAnim } from '../fx/animAssets';
+import { cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition, playCinematic, preloadCinematics, type CineOpts } from '../fx/cinematics';
 import { playEndJingle, setAudioMode, setFearLevel, sting } from '../audio/director';
 import { approachFear, playerFearTarget, phantomFearTarget, type Point } from '../audio/fear';
 import { bedroomHideError } from '../logic/bedroomHide';
@@ -125,6 +126,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    // warm the cinematic / ending art in idle time (never awaited)
+    preloadCinematics();
+    void preloadAnim('endings');
     const wb = worldPixelBounds();
     this.physics.world.setBounds(wb.x, wb.y, wb.width, wb.height);
     this.floorView = new FloorView(this);
@@ -464,7 +468,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (cine) {
       // Fire-and-forget: never await, so server clocks are not held.
-      void playCinematic(cine);
+      void playCinematic(cine, this.cineOpts(role));
       sting('phase');
     }
     // Players had no cine (and so no sting) at chase start; cue every role.
@@ -616,7 +620,7 @@ export class GameScene extends Phaser.Scene {
     const roles = new Map((view.roles ?? []).map((r) => [r.id, r.role]));
     const roster = (net?.players() ?? []).map((p) => ({ id: p.id, colour: p.colour, role: roles.get(p.id) }));
     // Fire-and-forget: the end animation must not block timers, rejoin, or this sync.
-    showEscapeResult(copy.title, copy.summary, view.result, roster, net?.selfId);
+    showEscapeResult(copy.title, copy.summary, view.result, roster, net?.selfId, view.winnerId);
     if (this.lastEndJingle !== view.result) {
       this.lastEndJingle = view.result ?? 'ended';
       playEndJingle(view.result);
@@ -691,12 +695,22 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /** Art-only cinematic options: the viewer's role and the non-Phantom lobby colours (no game state). */
+  private cineOpts(role: 'player' | 'phantom'): CineOpts {
+    const net = this.registry.get('net') as GameLink | null | undefined;
+    const phantoms = new Set((this.phaseView?.roles ?? []).filter((r) => r.role === 'phantom').map((r) => r.id));
+    const avatars = (net?.players() ?? [])
+      .filter((p) => !phantoms.has(p.id))
+      .map((p) => PLAYER_COLOURS.find((c) => c.id === p.colour)?.hex ?? PLAYER_COLOURS[0].hex);
+    return { role, avatars };
+  }
+
   /** Fire-and-forget attic-in on End hiding or Skip hiding. Same helper for both paths. */
   private playAtticInFromHideClick(): void {
     const kind = cinematicForHideClick(this.roundRole ?? 'player', this.roundPhaseName ?? '');
     if (!kind) return;
     this.atticInPlayed = true;
-    void playCinematic(kind);
+    void playCinematic(kind, this.cineOpts(this.roundRole ?? 'player'));
     sting('phase');
   }
 
@@ -737,6 +751,7 @@ export class GameScene extends Phaser.Scene {
       const remain = this.phaseView
         ? phaseRemainingMs(this.phaseView.endsAt, this.phaseView.serverNow, this.phaseAt, performance.now())
         : null;
+      setWaitingAvatars(this.cineOpts('player').avatars ?? []);
       showWaitingRoom(this.waitingClockText(), who, untimed, kind, untimed ? null : remain);
       (this.uiScene as { hideHidingSpotPrompt?: () => void })?.hideHidingSpotPrompt?.();
     } else {
