@@ -49,13 +49,16 @@ export interface HomeCallbacks {
 type View = 'main' | 'howto' | 'story' | 'lobby';
 
 /**
- * How a lobby was reached. Only a player's own Create / Join (or "Play offline instead") tap on
- * the homepage earns the login-lobby transition; landing on Home (first visit, back from a game),
- * Play again, a resumed seat and debug entries never play it.
+ * How a lobby was reached. Entering a lobby is the zoom into the castle (login-lobby) only; the
+ * door opens later, when the host starts the game (door-game, GameScene). A player's own Create /
+ * Join / "Play offline instead" tap on Home, and Play again, earn the zoom. Landing on Home (first
+ * visit, back from a game), a resumed seat and debug entries never play it.
  */
-export type LobbyEntry = 'create' | 'join' | 'quiet';
+export type LobbyEntry = 'create' | 'join' | 'again' | 'quiet';
 export function playsLoginLobby(entry: LobbyEntry, byUser: boolean, onHome: boolean): boolean {
-  return (entry === 'create' || entry === 'join') && byUser && onHome;
+  if (!onHome) return false;
+  if (entry === 'again') return true;
+  return (entry === 'create' || entry === 'join') && byUser;
 }
 const HISTORY_KEY = 'peView';
 
@@ -138,7 +141,7 @@ export class HomeScreen {
     history.replaceState({ ...(history.state ?? {}), [HISTORY_KEY]: land }, '');
     this.show(land);
     if (opts.lobby) this.openLobby(opts.lobby, true);
-    else if (opts.playAgain) this.openLobby('host', false, 'quiet'); // straight back in: no login-lobby on Home
+    else if (opts.playAgain) this.openLobby('host', false, 'again'); // zoom into the castle -> lobby (door on game start)
     else if (this.server && !opts.afterGame) void this.resume(this.server);
   }
 
@@ -241,9 +244,9 @@ export class HomeScreen {
     void this.revealLobby(svc, null, debugEntry ? 'none' : this.motionFor(entry));
   }
 
-  /** login-lobby only for the player's own Create / Join from Home; otherwise just the door. */
-  private motionFor(entry: LobbyEntry): 'full' | 'door' {
-    return playsLoginLobby(entry, entry !== 'quiet', this.current === 'main' && !this.root.hidden) ? 'full' : 'door';
+  /** The zoom for the player's own Create / Join from Home and Play again; otherwise none. */
+  private motionFor(entry: LobbyEntry): 'zoom' | 'none' {
+    return playsLoginLobby(entry, entry !== 'quiet', this.current === 'main' && !this.root.hidden) ? 'zoom' : 'none';
   }
 
   /**
@@ -297,18 +300,15 @@ export class HomeScreen {
   }
 
   /**
-   * Play the join-room zoom (menu stays up) then open the lobby. The zoom is
-   * skippable and never holds a server timer. `motion`: 'full' = login-lobby + door (a player's
-   * own Create / Join from Home), 'door' = the door only (Play again), 'none' = debug entries.
+   * Play the zoom into the castle (login-lobby, menu stays up) then open the lobby. No door here:
+   * the door opens when the host starts the game. Skippable; never holds a server timer.
+   * `motion` 'none': no zoom (debug entries, an untrusted click).
    */
-  private async revealLobby(svc: LobbyService, server: string | null, motion: 'full' | 'door' | 'none'): Promise<void> {
+  private async revealLobby(svc: LobbyService, server: string | null, motion: 'zoom' | 'none'): Promise<void> {
     void unlockAudio();
-    if (motion !== 'none' && this.haunt) {
+    if (motion === 'zoom' && this.haunt) {
       this.revealing = true;
-      try {
-        if (motion === 'full') { try { await playCinematic('login-lobby'); } catch { /* backdrop gone */ } }
-        try { await playCinematic('door-foyer'); } catch { /* overlay gone */ }
-      } finally { this.revealing = false; }
+      try { await playCinematic('login-lobby'); } catch { /* backdrop gone */ } finally { this.revealing = false; }
     }
     if (this.root.hidden) return;
     this.showLobby(svc, server);

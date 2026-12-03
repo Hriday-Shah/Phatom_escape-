@@ -390,6 +390,7 @@ export function playCinematic(kind: CineKind, opts: CineOpts = {}): Promise<void
   const canvas = ensureOverlay();
   size(canvas);
   canvas.hidden = false;
+  canvas.dataset.kind = kind; // which cinematic is up (tests read the order)
   canvas.classList.add('is-on');
   canvas.style.opacity = '1';
   const reduced = prefersReduced();
@@ -412,6 +413,7 @@ export function playCinematic(kind: CineKind, opts: CineOpts = {}): Promise<void
     canvas.classList.remove('is-on');
     canvas.style.opacity = '';
     canvas.hidden = true;
+    if (canvas.dataset.kind === kind) delete canvas.dataset.kind;
     if (running?.done === done) running = null;
     resolve();
   };
