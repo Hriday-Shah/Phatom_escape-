@@ -34,7 +34,7 @@ export function runHauntBackdropTest(): void {
   // assets: every key maps to a PNG under assets/anim/<group>/
   let n = 0;
   for (const [g, keys] of Object.entries(ANIM_GROUPS)) for (const k of keys) { n++; eq(animUrl(k).endsWith(`assets/anim/${g}/${k}.png`), `url for ${k}`); }
-  eq(n === 70, `70 designer assets registered (got ${n})`);
+  eq(n === 71, `71 designer assets registered (got ${n})`);
 
   if (errors.length) { errors.forEach((e) => console.log('✗ ' + e)); throw new Error('Haunt backdrop test failed'); }
   console.log('✓ login-lobby timeline: zoom, beams, close-up crossfade, Phantom window, cues');

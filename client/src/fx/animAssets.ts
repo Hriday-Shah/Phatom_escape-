@@ -20,7 +20,7 @@ export const ANIM_GROUPS: Record<AnimGroup, readonly string[]> = {
   door: ['door_closed', 'door_swing', 'door_open', 'door_creak', 'door_lightbar', 'door_light_spill', 'door_glow', 'door_reveal_foyer'],
   foyer: [
     'foyer_backdrop_wide', 'foyer_backdrop_tall', 'foyer_wall_tile', 'foyer_floor_tile', 'foyer_wallpaper_shapes',
-    'foyer_sconce', 'foyer_clock', 'foyer_clock_pendulum', 'foyer_clock_hand_hour', 'foyer_clock_hand_minute',
+    'foyer_sconce', 'foyer_clock', 'foyer_clock_pendulum', 'foyer_clock_hand_hour', 'foyer_clock_hand_minute', 'foyer_clock_digits',
     'foyer_portrait', 'fx_avatar_shadow', 'foyer_overhead_wide', 'foyer_overhead_tall',
   ],
   attic: ['attic_backdrop_wide', 'attic_backdrop_tall', 'attic_bulb', 'attic_bulb_light', 'attic_dust', 'attic_claw_scratch', 'attic_fog'],

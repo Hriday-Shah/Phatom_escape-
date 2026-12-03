@@ -1,4 +1,5 @@
-import { ATTIC, FOYER, atticPace, bulbSwing, clockMotion, foyerAvatarSpots, pendulumFrame, portraitFrame, sconceLitFrame } from '../fx/waitingArt';
+import { ATTIC, FOYER, atticPace, bulbSwing, clockMotion, countdownGlyphs, foyerAvatarSpots, pendulumFrame, portraitFrame, sconceLitFrame, COUNTDOWN_RECT_FACE, COUNTDOWN_RECT_HMS } from '../fx/waitingArt';
+import { END_LANTERNS, endLanternFrame } from '../fx/endings';
 
 export function testWaitingArt(): void {
   console.log('Waiting art');
@@ -47,5 +48,23 @@ export function testWaitingArt(): void {
   }
   const s0 = bulbSwing(0), s1 = bulbSwing(1200);
   if (s0.light <= s1.light || s1.light < 0.19) throw new Error('light coverage 0.6 + 0.4 cos(phase)');
-  console.log('  ✓ foyer clock, portrait thirds, 2 sconces, 8 staggered 2x avatars, attic 2x pacing + claw');
+  // designer fixes: flush attic scratch (96 px at 2x), clock digits, ending lantern dip
+  if (ATTIC.wide.scratch[0] !== 384 || ATTIC.wide.scratch[1] !== 70 || ATTIC.wide.scratch[0] + 96 !== ATTIC.wide.w) throw new Error('wide scratch flush at (384,70)');
+  if (ATTIC.tall.scratch[0] !== 174 || ATTIC.tall.scratch[1] !== 100 || ATTIC.tall.scratch[0] + 96 !== ATTIC.tall.w) throw new Error('tall scratch flush at (174,100)');
+  if (countdownGlyphs(null) !== null || countdownGlyphs(Infinity) !== null) throw new Error('no countdown, no digits');
+  const ss = countdownGlyphs(42_300)!;
+  if (ss.rect !== COUNTDOWN_RECT_FACE || ss.frames.join() !== '4,3') throw new Error('SS in the face (ceil seconds)');
+  if (countdownGlyphs(0)!.frames.join() !== '0,0') throw new Error('00 at the end');
+  const hms = countdownGlyphs(125_000)!;
+  if (hms.rect !== COUNTDOWN_RECT_HMS || hms.frames.join() !== '2,10,0,5') throw new Error('M:SS across the case');
+  if (countdownGlyphs(3_600_000)!.frames.join() !== '9,10,5,9') throw new Error('M:SS capped at 9:59');
+  if (COUNTDOWN_RECT_FACE.x + 12 > 40 || COUNTDOWN_RECT_HMS.x + 24 > 40) throw new Error('digits inside the case');
+  if (END_LANTERNS.map((c) => c.join()).join(' ') !== '22,126 218,126') throw new Error('end lantern glow centres');
+  for (let i = 0; i < 2; i++) {
+    if (endLanternFrame(760, 0, i, 'phantom') !== 1 || endLanternFrame(959, 333, i, 'phantom') !== 1) throw new Error('phantom-win lantern dip f1 for 200 ms');
+  }
+  let notDip = false;
+  for (let t = 0; t < 3000; t += 140) if (endLanternFrame(1200, t, 0, 'phantom') !== 1 || endLanternFrame(800, t, 0, 'escaped') !== 1) notDip = true;
+  if (!notDip) throw new Error('lanterns flicker outside the dip');
+  console.log('  ✓ foyer clock, portrait thirds, 2 sconces, 8 staggered 2x avatars, attic 2x pacing + claw, flush scratch, clock digits, end lantern dip');
 }

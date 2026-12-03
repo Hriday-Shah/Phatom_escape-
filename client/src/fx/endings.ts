@@ -31,6 +31,17 @@ export const END_TIMING = {
   avatarDur: 1120 / END_MS,
 } as const;
 
+/** end_scene_bg.lanterns (endings.md): glow centres; mansion_lantern_glow hotspot (32,34). */
+export const END_LANTERNS = [[22, 126], [218, 126]] as const;
+/** After the Phantom-win slam (760 ms) the flames dip (glow f1) for 200 ms. */
+export const END_LANTERN_DIP = { from: 760, ms: 200 } as const;
+
+/** Lantern glow frame at `ms`: f1 during the Phantom-win dip, else a 140 ms flicker (f0/f2 mix). */
+export function endLanternFrame(ms: number, t: number, i: number, result: EndResult): number {
+  if (result === 'phantom' && ms >= END_LANTERN_DIP.from && ms < END_LANTERN_DIP.from + END_LANTERN_DIP.ms) return 1;
+  return Math.floor(hash01(Math.floor(t / 140), i) * 3);
+}
+
 /** Door opening in the 240x260 art (end_scene_bg manifest). */
 export const END_DOOR = { x: 60, y: 62, w: 120, h: 150 } as const;
 /** Runner path, cubic Bézier in art px (endings.md). */
@@ -135,6 +146,10 @@ export function paintEndFrame(
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, END_W, END_H);
   drawImg(ctx, 'end_scene_bg', 0, 0);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  END_LANTERNS.forEach(([gx, gy], i) => drawFrame(ctx, 'mansion_lantern_glow', endLanternFrame(ms, t, i, result), 64, 64, gx - 32, gy - 34));
+  ctx.restore();
   let shake = 0;
   if (result === 'phantom') {
     drawImg(ctx, 'end_interior_phantom', 0, 0);
@@ -342,7 +357,7 @@ export function playEndAnim(opts: {
   const avatars = opts.avatars ?? endAvatarRoster();
   const reduced = opts.reduced ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   sizeCanvas(canvas);
-  const groups = preloadAnim('endings', 'characters', 'login');
+  const groups = preloadAnim('endings', 'characters', 'login', 'mansion');
   const duration = reduced ? END_REDUCED_MS : END_MS;
   let start = performance.now();
   let started = false;
