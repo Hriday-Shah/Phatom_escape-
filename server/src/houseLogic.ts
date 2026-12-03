@@ -53,7 +53,7 @@ import {
   spotFloor,
 } from '../../client/src/logic/floorMovement';
 import {
-  canUseSpot, distanceToRect, hasLineOfSight, losBlockers, PLAYER_BODY_RADIUS, pointBlocked, poseOnFloor, resolveMove, spotById,
+  canUseSpot, distanceToRect, hasCatchLineOfSight, hasLineOfSight, losBlockers, PLAYER_BODY_RADIUS, pointBlocked, poseOnFloor, resolveMove, spotById,
 } from '../../client/src/logic/worldCollision';
 import type { PlayView } from '../../client/src/logic/minigames/replay';
 
@@ -220,6 +220,9 @@ const SERVER_LOS: LosFn = (f, ax, ay, bx, by) => {
   if (!b) { b = losBlockers(false, f); LOS_CACHE.set(f, b); }
   return hasLineOfSight(ax, ay, bx, by, b);
 };
+
+/** Catch LOS: same as SERVER_LOS, but a locked door the Phantom is standing in does not block. */
+const CATCH_LOS: LosFn = (f, ax, ay, bx, by) => hasCatchLineOfSight(ax, ay, bx, by, false, f);
 
 export class HouseLogic {
   private lobby: LobbyRoom | null = null;
@@ -787,7 +790,7 @@ export class HouseLogic {
     if (this.isStunned(phantomId, now)) return null;
     const t = this.poses.get(phantomId);
     if (!t) return null;
-    return catchTarget({ id: phantomId, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, this.catchBodies(), SERVER_LOS, CATCH_SERVER_RANGE);
+    return catchTarget({ id: phantomId, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, this.catchBodies(), CATCH_LOS, CATCH_SERVER_RANGE);
   }
 
   /**
@@ -811,7 +814,7 @@ export class HouseLogic {
       const body = this.catchBodies().find((b) => b.id === want);
       if (!body) return { ok: false, error: 'no-target' };
       if (body.f !== normaliseFloor(t.pose.f)) return { ok: false, error: 'wrong-floor' };
-      target = catchTarget({ id, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, [body], SERVER_LOS, CATCH_SERVER_RANGE);
+      target = catchTarget({ id, x: t.pose.x, y: t.pose.y, f: normaliseFloor(t.pose.f) }, [body], CATCH_LOS, CATCH_SERVER_RANGE);
       if (!target) { this.logCatchTooFar(id, t.pose, body); return { ok: false, error: 'too-far' }; }
     } else {
       target = this.catchTargetFor(id, now);

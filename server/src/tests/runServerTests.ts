@@ -9,7 +9,7 @@ import { FOOTSTEP_JITTER_PX, SPRINT_RANGE, WALK_PULSE_MS, WALK_RANGE, footstepRi
 import { originAllowed, parseOrigins } from '../origins';
 import { randomBytes } from 'node:crypto';
 import { MIN_WIN_MS, createRound, createServerRoundFrom, hidingSpotList } from '../../../client/src/logic/itemRound';
-import { canUseSpot, clampDrop, hasLineOfSight, integrateSlide, losBlockers, movementBlockers, moveHitsWall, PLAYER_BODY_RADIUS, pointBlocked, spotById, wallDoorBlockers } from '../../../client/src/logic/worldCollision';
+import { canUseSpot, clampDrop, hasCatchLineOfSight, hasLineOfSight, integrateSlide, losBlockers, movementBlockers, moveHitsWall, PLAYER_BODY_RADIUS, pointBlocked, spotById, wallDoorBlockers } from '../../../client/src/logic/worldCollision';
 import { liveMessages, messageLeaksPoint } from '../../../client/src/logic/interest';
 import { BEDROOM_KEY_ERROR, BEDROOM_LIMIT_ERROR, bedroomItemCount, isBedroomSpot } from '../../../client/src/logic/bedroomHide';
 import { houseLayout } from '../../../client/src/data/houseLayout';
@@ -2510,6 +2510,39 @@ test('Catch at 8 px: a Phantom standing on a player is in range', () => {
   const r = h.catchPlayer(phantom, {}, 120_200);
   assert.equal(r.ok, true, r.error);
   assert.equal(r.caught, h.playerId(players[0]!));
+});
+
+test('Catch from the locked bedroom doorway strip reaches a player 32 px away; through the door from outside does not', () => {
+  const door = houseLayout.doors.find((d) => d.id === 'bedroom_door')!;
+  // Inside the 12 px strip, just over CATCH_POINT_BLANK so LOS is required (the live miss was 32.03 px).
+  const inStrip = { x: 374.3, y: 384 };
+  const inHall = { x: 404, y: 396 };
+  assert.ok(inStrip.x >= door.x && inStrip.x <= door.x + door.width && inStrip.y >= door.y && inStrip.y <= door.y + door.height);
+  assert.ok(Math.hypot(inHall.x - inStrip.x, inHall.y - inStrip.y) > 32 && Math.hypot(inHall.x - inStrip.x, inHall.y - inStrip.y) < CATCH_SERVER_RANGE);
+  assert.equal(hasLineOfSight(inStrip.x, inStrip.y, inHall.x, inHall.y, losBlockers()), false, 'the door strip itself used to block Catch LOS');
+  assert.equal(hasCatchLineOfSight(inStrip.x, inStrip.y, inHall.x, inHall.y), true, 'standing in the strip no longer blocks Catch');
+
+  const { h, phantom, players, toChase } = chaseRoom();
+  toChase();
+  stand(h, phantom, inStrip.x, inStrip.y, 120_100);
+  stand(h, players[0]!, inHall.x, inHall.y, 120_100);
+  assert.equal(h.catchTargetFor(h.playerId(phantom)!, 120_100), h.playerId(players[0]!), 'hint is on from inside the strip');
+  const r = h.catchPlayer(phantom, {}, 120_200);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.caught, h.playerId(players[0]!));
+
+  // Phantom just south of the door, one player in the bedroom: in range, but the locked door is between them.
+  const b = chaseRoom();
+  b.toChase();
+  const far = openRun(200);
+  stand(b.h, b.phantom, 350, 410, 120_100);
+  stand(b.h, b.players[0]!, 350, 350, 120_100);
+  for (const s of b.players.slice(1)) stand(b.h, s, far.x, far.y, 120_100);
+  assert.ok(Math.hypot(0, 60) < CATCH_SERVER_RANGE);
+  assert.ok(Math.hypot(far.x - 350, far.y - 410) > CATCH_SERVER_RANGE, 'the others are out of Catch range');
+  assert.equal(hasCatchLineOfSight(350, 410, 350, 350), false, 'from outside the strip the locked door still blocks');
+  assert.equal(b.h.catchTargetFor(b.h.playerId(b.phantom)!, 120_100), null, 'cannot catch through a locked door from outside');
+  assert.equal(b.h.catchPlayer(b.phantom, { id: b.h.playerId(b.players[0]!) }, 120_200).error, 'too-far');
 });
 
 test('a dropped path around furniture drifts; the server queues a correction and Catch is too-far until the phone snaps back', () => {

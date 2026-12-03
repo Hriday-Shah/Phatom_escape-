@@ -5,12 +5,14 @@
  * growth), blocking furniture, and locked doors. Line of sight uses walls and
  * locked doors only; furniture never blocks sight.
  */
-import { type Rect } from '../data/colliders';
+import { type Rect, isDoorLocked, wallBodyRects } from '../data/colliders';
 import { PLAYER_BODY_RADIUS } from '../config/playerConfig';
-import { PLAYER_SPEED } from '../config/physicsConfig';
+import { EXTERIOR_WALL_BODY_EXTRA, PLAYER_SPEED } from '../config/physicsConfig';
+import { houseLayout } from '../data/houseLayout';
+import { upperFloorLayout } from '../data/upperFloorLayout';
 import { hasLineOfSight, distanceToRect, centerOf, buildInteractables } from './spotTargeting';
 import { ALL_HIDING_SPOTS } from '../data/allSpots';
-import { FLOOR_GROUND, type FloorId, normaliseFloor, poseInsideFloor } from '../data/houseFloors';
+import { FLOOR_GROUND, FLOOR_UPPER, type FloorId, normaliseFloor, poseInsideFloor } from '../data/houseFloors';
 import { losBlockersForFloor, movementBlockersForFloor, spotFloor, wallDoorBlockersForFloor } from './floorMovement';
 
 export const NEAR_ITEM = 90;
@@ -36,6 +38,45 @@ export function movementBlockers(
 /** Bodies that block sight (walls + locked doors; furniture never does). */
 export function losBlockers(debugUnlock = false, floor: FloorId | number = FLOOR_GROUND): Rect[] {
   return losBlockersForFloor(normaliseFloor(floor), debugUnlock);
+}
+
+/** Inclusive: a point on the edge of a locked-door strip counts as standing in it. */
+function pointOnRect(x: number, y: number, r: Rect): boolean {
+  return x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
+}
+
+function rectKey(r: Rect): string {
+  return `${r.x},${r.y},${r.width},${r.height}`;
+}
+
+/**
+ * Sight blockers for Catch: same as `losBlockers`, except a locked door's own
+ * strip is ignored when the catcher's position is on or inside it. A Phantom
+ * standing in a doorway she can pass can then catch a player on the open side.
+ * Other walls and doors stay in place, so a catch through a locked door from
+ * outside remains blocked.
+ */
+export function catchLosBlockers(
+  x: number, y: number, debugUnlock = false, floor: FloorId | number = FLOOR_GROUND,
+): Rect[] {
+  const f = normaliseFloor(floor);
+  const blockers = losBlockers(debugUnlock, f);
+  const layout = f === FLOOR_UPPER ? upperFloorLayout : houseLayout;
+  const omit = new Set<string>();
+  for (const d of layout.doors) {
+    if (!isDoorLocked(d.id, d.locked, debugUnlock)) continue;
+    if (!pointOnRect(x, y, d)) continue;
+    for (const body of wallBodyRects(d, EXTERIOR_WALL_BODY_EXTRA, layout)) omit.add(rectKey(body));
+  }
+  if (omit.size === 0) return blockers;
+  return blockers.filter((b) => !omit.has(rectKey(b)));
+}
+
+export function hasCatchLineOfSight(
+  x0: number, y0: number, x1: number, y1: number,
+  debugUnlock = false, floor: FloorId | number = FLOOR_GROUND,
+): boolean {
+  return hasLineOfSight(x0, y0, x1, y1, catchLosBlockers(x0, y0, debugUnlock, floor));
 }
 
 /** Walls and doors that still block this body — used so furniture corners are not treated as doorways. */
