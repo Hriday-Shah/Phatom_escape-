@@ -13,12 +13,14 @@ let mode: 'menu' | 'game' | 'ended' = 'menu';
 export function applyAudioPrefs(prefs?: AudioPrefs): AudioPrefs {
   const next = prefs ?? loadAudioPrefs();
   engine.applyPrefs(next);
+  music.refresh(); // Sound Off stops the score scheduler; On restarts the current bed
   return next;
 }
 
 export function updateAudioPrefs(patch: Partial<AudioPrefs>): AudioPrefs {
   const next = saveAudioPrefs(patch);
   engine.applyPrefs(next);
+  music.refresh();
   return next;
 }
 
@@ -58,6 +60,7 @@ export function bindAudioDirector(): void {
   document.addEventListener('visibilitychange', () => {
     engine.setHidden(document.hidden);
     if (!document.hidden && mode !== 'ended') music.setBed(mode === 'game' ? 'game' : 'menu');
+    else music.refresh(); // hidden: stop scheduling until the tab is back
   });
   // Lobby, settings, waiting, HUD, homepage and in-game HTML buttons.
   // 'ui' and 'click' share one SFX gap, so a second hook cannot stack the tone.

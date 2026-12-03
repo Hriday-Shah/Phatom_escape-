@@ -1,9 +1,13 @@
 /**
  * Shared WebAudio graph: unlock after a user gesture, master compressor +
- * gain, separate music/SFX buses, and a duck when the tab is hidden.
+ * gain + soft-clip ceiling, separate music/SFX buses, and a duck when the tab is hidden.
  * All sound in the game is synthesized through this; there are no audio files.
  */
 import { loadAudioPrefs, type AudioPrefs } from '../home/settings';
+import { softClipCurve } from './score';
+
+/** Final output ceiling: linear below 0.8, soft shoulder, never above 0.95 (no hard clipping). */
+export const MASTER_PEAK_CAP = 0.95;
 
 const Ctx = typeof window !== 'undefined'
   ? (window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
@@ -40,8 +44,13 @@ export class AudioEngine {
       music.connect(hidden);
       sfx.connect(hidden);
       hidden.connect(compressor);
+      // Safety ceiling after the master volume: transparent at normal levels, rounds off peaks.
+      const ceiling = ctx.createWaveShaper();
+      ceiling.curve = softClipCurve(MASTER_PEAK_CAP, 0.8) as Float32Array<ArrayBuffer>;
+      ceiling.oversample = '2x';
       compressor.connect(master);
-      master.connect(ctx.destination);
+      master.connect(ceiling);
+      ceiling.connect(ctx.destination);
       this.ctx = ctx;
       this.hiddenGain = hidden;
       this.master = master;
