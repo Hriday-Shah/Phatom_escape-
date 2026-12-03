@@ -10,8 +10,8 @@ const el = (id: string) => document.getElementById(id);
 
 export function showReconnecting(): void {
   const o = el('pe-net-overlay'); if (!o) return;
-  el('pe-net-title')!.textContent = 'Connection lost: reconnecting…';
-  el('pe-net-detail')!.textContent = 'Your place in the room is kept for about 30 seconds.';
+  el('pe-net-title')!.textContent = 'Reconnecting…';
+  el('pe-net-detail')!.textContent = 'Your place in the room is kept for about a minute.';
   el('pe-net-home')!.hidden = true;
   o.dataset.state = 'reconnecting';
   o.hidden = false;

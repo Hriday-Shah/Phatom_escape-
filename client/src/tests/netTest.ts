@@ -6,7 +6,7 @@ import { dirOf, poseIntent } from '../net/dirOf';
 import { reconcilePose } from '../net/reconcile';
 import { loadSeat, SEAT_KEY } from '../net/ColyseusLobbyService';
 import { INTERP_DELAY_MS, RECONNECT_WINDOW_MS, SEND_HZ } from '../net/protocol';
-import { reconnectRoomGone, retryUntil } from '../net/resumeSeat';
+import { createNudgeableSleep, nextReconnectAction, reconnectBackoffMs, reconnectRoomGone, retryUntil } from '../net/resumeSeat';
 
 function memStore() {
   const m = new Map<string, string>();
@@ -123,6 +123,26 @@ export async function runNetTest(): Promise<void> {
     until: 10_000, now: () => 0, sleep: async () => { throw new Error('should not sleep'); }, giveUp: reconnectRoomGone,
   }).then(() => { throw new Error('expected give-up'); }, () => {});
   assert.equal(once, 1, 'a disposed room does not retry');
+
+  assert.equal(reconnectBackoffMs(0), 200);
+  assert.equal(reconnectBackoffMs(1), 400);
+  assert.equal(reconnectBackoffMs(2), 800);
+  assert.equal(reconnectBackoffMs(3), 2_000);
+  // In the seat window, always try — even if the tab is hidden (the attempt may fail; we do not Leave).
+  assert.equal(nextReconnectAction({ now: 1_000, until: 62_000, hidden: true, lastChanceTried: false }), 'attempt');
+  assert.equal(nextReconnectAction({ now: 1_000, until: 62_000, hidden: false, lastChanceTried: false }), 'attempt');
+  // Window ran out while the tab was frozen / locked: wait, do not give up or clear the token.
+  assert.equal(nextReconnectAction({ now: 70_000, until: 62_000, hidden: true, lastChanceTried: false }), 'wait');
+  // Back in the foreground: one last attempt, then give up only after it has been tried.
+  assert.equal(nextReconnectAction({ now: 70_000, until: 62_000, hidden: false, lastChanceTried: false }), 'attempt');
+  assert.equal(nextReconnectAction({ now: 70_000, until: 62_000, hidden: false, lastChanceTried: true }), 'give-up');
+
+  const waiter = createNudgeableSleep();
+  let done = false;
+  const slept = waiter.sleep(60_000).then(() => { done = true; });
+  waiter.nudge();
+  await slept;
+  assert.equal(done, true, 'visibility / online cuts the reconnect backoff');
 
   const seatStore = memStore();
   const seat = { server: 'wss://game.example', code: 'ABC234', token: 'tok-1' };
