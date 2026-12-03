@@ -18,6 +18,7 @@ import { testAudioFear } from './audioFearTest';
 import { testSfxHooks } from './sfxHookTest';
 import { testSfxGaps } from './sfxGapTest';
 import { runClickSfxPlay } from './clickSfxPlay';
+import { runHomeMenuPlay } from './homeMenuPlay';
 import { runLobbyTest } from './lobbyTest';
 import { runFacingFilterTest } from './facingFilterTest';
 import { runNetTest } from './netTest';
@@ -79,6 +80,7 @@ try {
   await runLobbyLayoutPlay();
   await runWaitingQuitPlay();
   await runClickSfxPlay();
+  await runHomeMenuPlay();
   runCombatTest();
   runPickupTest();
   console.log('\n✅ All tests passed!');

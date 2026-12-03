@@ -1,0 +1,73 @@
+/**
+ * Offline Playwright: on a first visit (no remembered name) the Home menu is the landing card
+ * and every control is on screen and hit-testable (elementFromPoint plus real clicks) at phone
+ * portrait, phone landscape, tablet and desktop. Regression for the menu hidden behind the old
+ * login card. Skips if Chromium is missing.
+ */
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser } from 'playwright';
+import { createServer, type ViteDevServer } from 'vite';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const clientRoot = path.resolve(here, '../..');
+
+const SIZES: Array<[string, number, number]> = [
+  ['phone portrait', 390, 844], ['phone landscape', 844, 390], ['tablet', 820, 1180], ['desktop', 1440, 900],
+];
+const CONTROLS = ['pe-title', 'pe-nickname', 'pe-create-room', 'pe-room-code', 'pe-join-room', 'pe-how-to-play', 'pe-story', 'pe-sound-toggle'];
+
+function isMissingBrowser(err: unknown): boolean {
+  const msg = String((err as Error)?.message ?? err);
+  return /Executable doesn't exist|browserType\.launch/i.test(msg);
+}
+
+export async function runHomeMenuPlay(): Promise<void> {
+  let vite: ViteDevServer | undefined;
+  let browser: Browser | undefined;
+  try {
+    vite = await createServer({
+      root: clientRoot,
+      configFile: path.join(clientRoot, 'vite.config.ts'),
+      server: { host: '127.0.0.1', port: 4189, strictPort: false, open: false },
+    });
+    await vite.listen();
+    const addr = vite.httpServer?.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    try {
+      browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    } catch (err) {
+      if (isMissingBrowser(err)) { console.log('  home-menu Playwright: skipped (Chromium not installed)'); return; }
+      throw err;
+    }
+    for (const [label, width, height] of SIZES) {
+      const ctx = await browser.newContext({ viewport: { width, height } });
+      const page = await ctx.newPage();
+      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+      await page.locator('#pe-view-main').waitFor({ state: 'visible', timeout: 15_000 });
+      const misses = await page.evaluate((ids: string[]) => ids.filter((id) => {
+        const el = document.getElementById(id);
+        if (!el) return true;
+        const r = el.getBoundingClientRect();
+        if (r.top < 0 || r.left < 0 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5) return true;
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !(at && (at === el || el.contains(at)));
+      }), CONTROLS);
+      assert.deepEqual(misses, [], `${label}: menu controls hidden or covered: ${misses.join(', ')}`);
+      const titleClip = await page.evaluate(() => { const t = document.getElementById('pe-title')!; return t.scrollWidth - t.clientWidth; });
+      assert.ok(titleClip <= 1, `${label}: title overflows its card by ${titleClip}px`);
+      // real clicks: name, How to play and back, then Create room opens the lobby
+      await page.locator('#pe-nickname').fill('Tester');
+      await page.locator('#pe-how-to-play').click();
+      await page.locator('#pe-howto-back').click();
+      await page.locator('#pe-create-room').click();
+      await page.locator('#pe-lobby').waitFor({ state: 'visible', timeout: 10_000 });
+      await ctx.close();
+    }
+    console.log('  home-menu Playwright: menu visible and clickable at portrait, landscape, tablet and desktop');
+  } finally {
+    await browser?.close();
+    await vite?.close();
+  }
+}

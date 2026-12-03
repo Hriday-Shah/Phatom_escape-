@@ -84,12 +84,8 @@ async function until(fn: () => Promise<boolean>, ms = 20_000, label = 'condition
 async function openHome(page: Page, vite: string, ws: string, name: string): Promise<void> {
   await page.goto(boot(vite, ws), { waitUntil: 'domcontentloaded' });
   await until(() => page.locator('#pe-home:not([hidden])').isVisible(), 15_000, 'homepage');
-  const login = page.locator('#pe-view-login:not([hidden])');
-  if (await login.isVisible().catch(() => false)) {
-    await page.locator('#pe-nickname').fill(name);
-    await page.locator('#pe-enter-home').click();
-  }
   await until(() => page.locator('#pe-view-main:not([hidden])').isVisible(), 10_000, 'home screen');
+  await page.locator('#pe-nickname').fill(name); // the name field is on the Home card
 }
 
 async function lobbyCode(page: Page): Promise<string> {

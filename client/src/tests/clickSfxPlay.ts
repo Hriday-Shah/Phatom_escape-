@@ -1,5 +1,5 @@
 /**
- * Offline Playwright: one click/ui sting per button press on login, home and
+ * Offline Playwright: one click/ui sting per button press on home and
  * lobby, and once on end-card (in-game HTML) buttons. Skips if Chromium is missing.
  */
 import assert from 'node:assert/strict';
@@ -67,14 +67,11 @@ export async function runClickSfxPlay(): Promise<void> {
 
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.goto(`${vite.url}/`, { waitUntil: 'domcontentloaded' });
-    await page.locator('#pe-enter-home').waitFor({ state: 'visible', timeout: 15_000 });
+    // Home is the landing card (name field + menu, no separate login gate).
+    await page.locator('#pe-create-room').waitFor({ state: 'visible', timeout: 15_000 });
     await hookSfx(page);
 
-    // Login
-    await clickTones(page, 'login Enter the house', () => page.locator('#pe-enter-home').click());
-
     // Home
-    await page.locator('#pe-create-room').waitFor({ state: 'visible' });
     await clickTones(page, 'home How to play', () => page.locator('#pe-how-to-play').click());
     await page.locator('#pe-howto-back').waitFor({ state: 'visible' });
     await clickTones(page, 'home How-to Back', () => page.locator('#pe-howto-back').click());
@@ -104,7 +101,7 @@ export async function runClickSfxPlay(): Promise<void> {
 
     // A leftover in-game HTML control (Quit confirm is not under #pe-home).
     await page.goto(`${vite.url}/`, { waitUntil: 'domcontentloaded' });
-    await page.locator('#pe-enter-home').waitFor({ state: 'visible', timeout: 15_000 });
+    await page.locator('#pe-create-room').waitFor({ state: 'visible', timeout: 15_000 });
     await hookSfx(page);
     await page.evaluate(() => {
       const btn = document.getElementById('pe-quit-ok');
@@ -115,7 +112,7 @@ export async function runClickSfxPlay(): Promise<void> {
     await clickTones(page, 'in-game Leave (quit confirm)', () => page.locator('#pe-quit-ok').click());
 
     await page.close();
-    console.log('  click-sfx Playwright: login, home, lobby and in-game buttons play once');
+    console.log('  click-sfx Playwright: home, lobby and in-game buttons play once');
   } finally {
     await browser?.close();
     await vite?.close();
