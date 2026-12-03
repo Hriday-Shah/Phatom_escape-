@@ -289,7 +289,7 @@ test('a table: the server keeps the slide the phone walked, including facing and
   const h = room(2);
   h.start('s0', 0);
   const table = houseLayout.furniture.find((f) => f.id === 'dining_table')!;
-  // Walk in between the north chairs, at the middle of the table's north edge.
+  // Walk into the middle of the table's north edge.
   const spawn = { x: table.x + table.width / 2, y: table.y - PLAYER_BODY_RADIUS - 30 };
   h.setPoseForTest('s0', { x: spawn.x, y: spawn.y, d: 0, m: 0, f: 0 }, 0);
 
