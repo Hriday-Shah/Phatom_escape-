@@ -158,7 +158,8 @@ export function showEscapeResult(
   title: string,
   summary = '',
   result?: string,
-  roster?: readonly { colour?: unknown; role?: string }[],
+  roster?: readonly { id?: string; colour?: unknown; role?: string }[],
+  selfId?: string | null,
 ): void {
   const root = el('pe-escape');
   const titleEl = el('pe-escape-title');
@@ -169,7 +170,7 @@ export function showEscapeResult(
   titleEl.textContent = title;
   if (sum) sum.textContent = summary;
   const kind = escapeKind(result);
-  const avatars = endAvatarRoster(roster);
+  const avatars = endAvatarRoster(roster, selfId);
   root.dataset.result = kind;
   root.dataset.avatars = String(avatars.length);
   root.classList.remove('pe-escape-anim', 'is-final');

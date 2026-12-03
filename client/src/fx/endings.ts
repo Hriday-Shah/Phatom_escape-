@@ -6,7 +6,7 @@ import { cineEase, cineProgress } from './cinematics';
 import { PLAYER_COLOURS, type ColourId } from '../lobby/lobby';
 
 export const END_MS = 2500;
-export const END_AVATAR_COUNT = 5;
+export const END_AVATAR_COUNT = 1;
 export const END_W = 240;
 export const END_H = 260;
 
@@ -18,7 +18,7 @@ export const END_TIMING = {
   openAfter: 0.08,
   /** Escaped: doors finish opening. */
   openBy: 0.52,
-  /** First avatar starts running (escaped only). Last of five finishes at u=1. */
+  /** The escaping player starts running (escaped only). */
   avatarStart: 0.24,
   avatarStagger: 0.12,
   avatarDur: 0.28,
@@ -54,27 +54,26 @@ export function avatarRunAt(u: number, i: number): number {
   return cineEase((u - start) / END_TIMING.avatarDur);
 }
 
+export type EndRosterEntry = { id?: string; colour?: unknown; role?: string };
+
 /**
- * Always five figures: real non-Phantom players first (their lobby / hoodie
- * colours), then leftover lobby colours as fillers if the roster is short.
- * If there are more than five players, the first five non-Phantoms are used.
+ * One figure for the players-win rush-out. Prefer the local player's colour
+ * when that player is not the Phantom; otherwise the first real non-Phantom
+ * player; otherwise a lobby-colour filler (used by ?debug=end=escaped).
  */
 export function endAvatarRoster(
-  roster: readonly { colour?: unknown; role?: string }[] = [],
+  roster: readonly EndRosterEntry[] = [],
+  selfId?: string | null,
 ): EndAvatar[] {
-  const preferred = roster.filter((p) => p.role !== 'phantom');
-  const out: EndAvatar[] = [];
-  const used = new Set<string>();
-  const pushColour = (id: unknown, filler: boolean): void => {
-    if (out.length >= END_AVATAR_COUNT) return;
-    const c = PLAYER_COLOURS.find((x) => x.id === id) ?? PLAYER_COLOURS[0];
-    if (used.has(c.id) && filler) return;
-    out.push({ colour: c.id, hex: c.hex, filler });
-    used.add(c.id);
-  };
-  for (const p of preferred) pushColour(p.colour, false);
-  for (const c of PLAYER_COLOURS) pushColour(c.id, true);
-  return out.slice(0, END_AVATAR_COUNT);
+  const players = roster.filter((p) => p.role !== 'phantom');
+  const self = selfId ? players.find((p) => p.id === selfId) : undefined;
+  const pick = self ?? players[0];
+  if (pick) {
+    const c = PLAYER_COLOURS.find((x) => x.id === pick.colour) ?? PLAYER_COLOURS[0];
+    return [{ colour: c.id, hex: c.hex, filler: false }];
+  }
+  const c = PLAYER_COLOURS[0];
+  return [{ colour: c.id, hex: c.hex, filler: true }];
 }
 
 function fill(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string): void {
@@ -243,19 +242,20 @@ export function paintEndFrame(
   }
   drawDoors(ctx, doorX, doorY, doorW, doorH, open, glow, shadow);
   if (escaped) {
-    const list = avatars.slice(0, END_AVATAR_COUNT);
-    list.forEach((av, i) => {
-      const run = avatarRunAt(u, i);
-      if (run <= 0 && u < END_TIMING.avatarStart + i * END_TIMING.avatarStagger) return;
-      const x0 = doorX + doorW / 2 + (i - 2) * 3;
-      const y0 = doorY + doorH - 2;
-      const x1 = 28 + i * 46;
-      const y1 = h - 14;
-      const x = x0 + (x1 - x0) * run;
-      const y = y0 + (y1 - y0) * run;
-      const sc = 0.7 + run * 1.05;
-      drawAvatar(ctx, x, y, sc, av.hex, run);
-    });
+    const av = avatars[0];
+    if (av) {
+      const run = avatarRunAt(u, 0);
+      if (run > 0 || u >= END_TIMING.avatarStart) {
+        const x0 = doorX + doorW / 2;
+        const y0 = doorY + doorH - 2;
+        const x1 = w / 2;
+        const y1 = h - 14;
+        const x = x0 + (x1 - x0) * run;
+        const y = y0 + (y1 - y0) * run;
+        const sc = 0.7 + run * 1.05;
+        drawAvatar(ctx, x, y, sc, av.hex, run);
+      }
+    }
   }
 }
 

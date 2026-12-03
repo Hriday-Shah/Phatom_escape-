@@ -73,7 +73,7 @@ async function openEnd(page: Page, base: string, result: 'escaped' | 'phantom'):
   const root = page.locator('#pe-escape');
   await root.waitFor({ state: 'visible', timeout: 15_000 });
   assert.equal(await root.getAttribute('data-result'), result);
-  assert.equal(await root.getAttribute('data-avatars'), '5');
+  assert.equal(await root.getAttribute('data-avatars'), '1');
   const title = (await page.locator('#pe-escape-title').textContent())?.trim() ?? '';
   assert.ok(title.length > 0, 'end title is empty');
   if (result === 'escaped') assert.match(title, /escap/i);
@@ -204,7 +204,7 @@ export async function runEndScreenPlay(): Promise<void> {
       await page.close();
     }
 
-    // Every required viewport, both results, after skip: no overflow, five avatars, buttons on screen.
+    // Every required viewport, both results, after skip: no overflow, one escaped runner, buttons on screen.
     for (const vp of VIEWPORTS) {
       for (const result of ['escaped', 'phantom'] as const) {
         const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height } });
@@ -213,7 +213,7 @@ export async function runEndScreenPlay(): Promise<void> {
         await page.waitForFunction(() => document.getElementById('pe-escape')?.classList.contains('is-final'), null, { timeout: 3000 });
         await assertButtonsReachable(page, `${result} ${vp.name}`);
         await assertNoOverflow(page, `${result} ${vp.name}`);
-        assert.equal(await page.locator('#pe-escape').getAttribute('data-avatars'), '5');
+        assert.equal(await page.locator('#pe-escape').getAttribute('data-avatars'), '1');
         await page.close();
       }
     }
@@ -274,7 +274,7 @@ export async function runEndScreenPlay(): Promise<void> {
       await page.close();
     }
 
-    console.log('  end-card Playwright: skip, cleanup, door clearance, reduced motion, 5 avatars, no overflow ok');
+    console.log('  end-card Playwright: skip, cleanup, door clearance, reduced motion, one runner, no overflow ok');
   } finally {
     await browser?.close();
     await vite?.close();

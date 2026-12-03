@@ -614,9 +614,9 @@ export class GameScene extends Phaser.Scene {
     const net = this.registry.get('net') as GameLink | null | undefined;
     const copy = endScreenCopy(view, net?.players() ?? [], net?.selfId);
     const roles = new Map((view.roles ?? []).map((r) => [r.id, r.role]));
-    const roster = (net?.players() ?? []).map((p) => ({ colour: p.colour, role: roles.get(p.id) }));
+    const roster = (net?.players() ?? []).map((p) => ({ id: p.id, colour: p.colour, role: roles.get(p.id) }));
     // Fire-and-forget: the end animation must not block timers, rejoin, or this sync.
-    showEscapeResult(copy.title, copy.summary, view.result, roster);
+    showEscapeResult(copy.title, copy.summary, view.result, roster, net?.selfId);
     if (this.lastEndJingle !== view.result) {
       this.lastEndJingle = view.result ?? 'ended';
       playEndJingle(view.result);
