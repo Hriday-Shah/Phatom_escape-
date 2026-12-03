@@ -28,8 +28,8 @@ export const CLOSE_CONSENTED = 4000;
 export const CLOSE_KICKED = 4001;
 export const CLOSE_FLOOD = 4002;
 
-/** The server holds a dropped player's seat this long (server RECONNECT_SECONDS default). */
-export const RECONNECT_WINDOW_MS = 62_000; // the server keeps the seat 60 s (RECONNECT_SECONDS), plus a little slack
+/** Client retry budget. No deadline: the server holds the seat until the room is disposed. */
+export const RECONNECT_WINDOW_MS = Number.POSITIVE_INFINITY;
 /** Time between reconnection attempts. */
 export const RECONNECT_RETRY_MS = 2_000;
 

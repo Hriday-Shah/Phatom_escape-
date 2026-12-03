@@ -3,7 +3,8 @@
  *   GET /health        -> {ok, rooms, players, uptime}
  *   GET /rooms/CODE    -> {status: 'open' | 'full' | 'started' | 'missing'} (friendly join errors)
  *   /matchmake/...     -> Colyseus (create 'house', joinById CODE)
- * Env: PORT (default 2567), ALLOWED_ORIGINS (origins.ts), RECONNECT_SECONDS (default 60).
+ * Env: PORT (default 2567), ALLOWED_ORIGINS (origins.ts), ROOM_EMPTY_CLOSE_SECONDS (default 600).
+ * Dropped seats are held with no per-player time limit. An all-away room is disposed after ROOM_EMPTY_CLOSE_SECONDS.
  * SIGTERM / SIGINT: graceful shutdown (rooms are disposed, clients get a clean close).
  */
 import http from 'node:http';

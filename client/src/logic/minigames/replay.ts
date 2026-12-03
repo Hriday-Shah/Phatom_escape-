@@ -8,14 +8,12 @@ import { ChaseGame, type ChasePuzzle } from './dotdash';
 import { LockPickGame, inZone, type LockPuzzle } from './lockpick';
 import { MazeGame, mazePath, mazeWalkable } from './maze';
 import { MemoryGame } from './memory';
-import { SlideGame, solvingMoves } from './slide';
 import { MinigameEngine, MinigameId, MinigameInput, resolveMinigameId } from './types';
 
 export type LogAction = MinigameInput | { type: 'flipBack' };
 export interface LogEvent { t: number; action: LogAction }
 
 export type PuzzleSnapshot =
-  | { id: 'slide'; tiles: number[] }
   | { id: 'maze'; grid: number[]; px: number; py: number; ex: number; ey: number }
   | { id: 'lockpick'; speed: number; zones: number[] }
   | { id: 'memory'; cards: number[] }
@@ -23,7 +21,6 @@ export type PuzzleSnapshot =
 
 /** What the client needs to play. Memory faces are omitted (revealed per flip). */
 export type PlayView =
-  | { id: 'slide'; tiles: number[] }
   | { id: 'maze'; grid: number[]; px: number; py: number; ex: number; ey: number }
   | { id: 'lockpick'; speed: number; zones: number[] }
   | { id: 'memory'; n: number }
@@ -31,7 +28,6 @@ export type PlayView =
 
 export function snapshotOf(engine: MinigameEngine): PuzzleSnapshot {
   switch (engine.id) {
-    case 'slide': return { id: 'slide', ...(engine as SlideGame).puzzle() };
     case 'maze': return { id: 'maze', ...(engine as MazeGame).puzzle() };
     case 'lockpick': return { id: 'lockpick', ...(engine as LockPickGame).puzzle() };
     case 'memory': return { id: 'memory', ...(engine as MemoryGame).puzzle() };
@@ -46,7 +42,6 @@ export function playViewOf(snap: PuzzleSnapshot): PlayView {
 
 export function engineFromSnapshot(snap: PuzzleSnapshot): MinigameEngine {
   switch (snap.id) {
-    case 'slide': return SlideGame.fromPuzzle(snap);
     case 'maze': return MazeGame.fromPuzzle(snap);
     case 'lockpick': return LockPickGame.fromPuzzle(snap);
     case 'memory': return MemoryGame.fromPuzzle(snap);
@@ -55,9 +50,8 @@ export function engineFromSnapshot(snap: PuzzleSnapshot): MinigameEngine {
 }
 
 export function createPuzzle(id: MinigameId, seed: number): PuzzleSnapshot {
-  const resolved = resolveMinigameId(id) ?? 'slide';
+  const resolved = resolveMinigameId(id) ?? 'memory';
   switch (resolved) {
-    case 'slide': return snapshotOf(new SlideGame(seed));
     case 'maze': return snapshotOf(new MazeGame(seed));
     case 'lockpick': return snapshotOf(new LockPickGame(seed));
     case 'memory': return snapshotOf(new MemoryGame(seed));
@@ -185,14 +179,6 @@ export function solvingLog(snap: PuzzleSnapshot): LogEvent[] {
   let t = 100;
   const stamp = (action: LogAction, dtMs = 80) => { log.push({ t, action }); t += dtMs; };
 
-  if (snap.id === 'slide') {
-    const g = engineFromSnapshot(snap) as SlideGame;
-    for (const i of solvingMoves(g.state().tiles)) {
-      stamp({ type: 'tap', index: i });
-      g.input({ type: 'tap', index: i });
-    }
-    return log;
-  }
   if (snap.id === 'maze') {
     const g = engineFromSnapshot(snap) as MazeGame;
     const st = g.state();

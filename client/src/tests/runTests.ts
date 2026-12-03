@@ -41,6 +41,7 @@ import { runLobbyLayoutPlay } from './lobbyLayoutPlay';
 import { runWaitingQuitPlay } from './waitingQuitPlay';
 import { runCombatTest } from './combatTest';
 import { runPickupTest } from './pickupTest';
+import { runBugBatchTest } from './bugBatchTest';
 
 console.log('Running tests...\n');
 
@@ -85,6 +86,7 @@ try {
   await runLoginLobbyTriggerPlay();
   runCombatTest();
   runPickupTest();
+  runBugBatchTest();
   console.log('\n✅ All tests passed!');
   process.exit(0);
 } catch (error) {

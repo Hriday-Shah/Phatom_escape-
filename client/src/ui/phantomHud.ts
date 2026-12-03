@@ -265,23 +265,29 @@ function renderHideSlots(items: readonly WorldItem[]): void {
   const kinds = el('pe-hide-kinds');
   if (!kinds) return;
   const slots = remainingHideSlots(items);
-  kinds.replaceChildren();
-  for (const slot of slots) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'pe-hide-item';
-    b.dataset.slotId = slot.slotId;
-    b.dataset.kind = slot.kind;
-    if (slot.variant) b.dataset.variant = slot.variant;
-    const img = document.createElement('img');
-    img.src = itemIconSrc(slot.artKey);
-    img.alt = '';
-    img.width = 32;
-    img.height = 32;
-    const label = document.createElement('span');
-    label.textContent = slot.label;
-    b.append(img, label);
-    kinds.appendChild(b);
+  const nextIds = slots.map((s) => s.slotId);
+  const prevIds = [...kinds.querySelectorAll<HTMLButtonElement>('button[data-slot-id]')].map((b) => b.dataset.slotId ?? '');
+  // Pose ticks resend the item list. Rebuilding the buttons on every tick
+  // swallowed clicks and froze the menu (select / close stopped working).
+  if (nextIds.join(',') !== prevIds.join(',')) {
+    kinds.replaceChildren();
+    for (const slot of slots) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pe-hide-item';
+      b.dataset.slotId = slot.slotId;
+      b.dataset.kind = slot.kind;
+      if (slot.variant) b.dataset.variant = slot.variant;
+      const img = document.createElement('img');
+      img.src = itemIconSrc(slot.artKey);
+      img.alt = '';
+      img.width = 32;
+      img.height = 32;
+      const label = document.createElement('span');
+      label.textContent = slot.label;
+      b.append(img, label);
+      kinds.appendChild(b);
+    }
   }
   if (menuPickId && !slots.some((s) => s.slotId === menuPickId)) {
     menuPickId = slots[0]?.slotId ?? null;

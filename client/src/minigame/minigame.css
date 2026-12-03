@@ -137,7 +137,7 @@
 /* paper code reveal (player-only) */
 #pe-code {
   position: fixed;
-  z-index: 9;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   align-items: center;

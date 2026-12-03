@@ -21,7 +21,8 @@ export function bedroomDoorRect() {
   return door;
 }
 
-export function nearBedroomDoor(x: number, y: number, reach = BEDROOM_DOOR_REACH): boolean {
+export function nearBedroomDoor(x: number, y: number, reach = BEDROOM_DOOR_REACH, floor = 0): boolean {
+  if (floor !== 0) return false;
   const d = bedroomDoorRect();
   const cx = d.x + d.width / 2;
   const cy = d.y + d.height / 2;

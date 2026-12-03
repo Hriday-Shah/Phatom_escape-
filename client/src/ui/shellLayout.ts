@@ -285,11 +285,46 @@ function placeChromeGrid(l: ShellLayout, cols: number, rows: number, avoid: read
     if (l.portrait) {
       const bandY = l.screen.y + l.screen.h;
       const bandH = cluster.y - bandY;
+      const belowLogo = l.logo.h > 0 ? l.logo.y + l.logo.h + gap : bandY;
       if (bandH + 1e-6 >= h) {
-        const y = bandY + Math.max(0, (bandH - h) / 2);
-        add(cluster.x + cluster.w - w, y, w, h);
-        add(cluster.x - gap - w, y, w, h);
-        add(l.well.x, y, w, h);
+        // Prefer just above the cluster when that sits below the title.
+        const yLow = cluster.y - gap - h;
+        if (yLow >= belowLogo - 1e-6) {
+          add(cluster.x + cluster.w - w, yLow, w, h);
+          add(cluster.x - gap - w, yLow, w, h);
+          add(cluster.x - w, yLow, w, h);
+          add(l.well.x, yLow, w, h);
+        }
+        const yMid = bandY + Math.max(0, (bandH - h) / 2);
+        if (yMid >= belowLogo - 1e-6) {
+          add(cluster.x + cluster.w - w, yMid, w, h);
+          add(cluster.x - gap - w, yMid, w, h);
+        }
+      }
+      // When the chrome band is shorter than the grid (or the title sits in it),
+      // sit left of the cluster, below the title — beside the action buttons.
+      // A wide 4-button row may need to sit flush with the cluster (no gap) to fit.
+      const ySide = Math.max(belowLogo, bandY);
+      add(cluster.x - w, ySide, w, h);
+      add(cluster.x - gap - w, ySide, w, h);
+      add(l.well.x, ySide, w, h);
+      add(0, ySide, w, h);
+      add(cluster.x - w, l.well.y - gap - h, w, h);
+      add(cluster.x - gap - w, l.well.y - gap - h, w, h);
+      add(l.well.x, l.well.y - gap - h, w, h);
+      // Last: the chrome band just above the cluster, even if it meets the title,
+      // so very short phones still keep the tools off the playfield and joystick.
+      if (bandH + 1e-6 >= h) {
+        const yLow = Math.max(bandY, cluster.y - gap - h);
+        add(cluster.x + cluster.w - w, yLow, w, h);
+        add(cluster.x - gap - w, yLow, w, h);
+        add(cluster.x - w, yLow, w, h);
+        add(l.well.x, yLow, w, h);
+        add(0, yLow, w, h);
+        const yMid = bandY + Math.max(0, (bandH - h) / 2);
+        add(cluster.x + cluster.w - w, yMid, w, h);
+        add(cluster.x - w, yMid, w, h);
+        add(l.well.x, yMid, w, h);
       }
     } else {
       const wingX = l.screen.x + l.screen.w + gap;
@@ -300,7 +335,9 @@ function placeChromeGrid(l: ShellLayout, cols: number, rows: number, avoid: read
     }
   }
   const hit = candidates.find((b) => inChrome(b, l, avoid));
-  return hit ?? candidates[0] ?? { x: cluster.x, y: Math.max(0, cluster.y - TOUCH_MIN), w: TOUCH_MIN * cols, h: TOUCH_MIN * rows };
+  if (hit) return hit;
+  const loose = avoid.length ? candidates.find((b) => inChrome(b, l, [])) : undefined;
+  return loose ?? candidates[0] ?? { x: cluster.x, y: Math.max(0, cluster.y - TOUCH_MIN), w: TOUCH_MIN * cols, h: TOUCH_MIN * rows };
 }
 
 /**
@@ -311,8 +348,21 @@ function placeChromeGrid(l: ShellLayout, cols: number, rows: number, avoid: read
 export function hidingToolsBox(l: ShellLayout): Box {
   const cluster = buttonClusterBox(l);
   const bandH = cluster.y - (l.screen.y + l.screen.h);
-  if (l.portrait && bandH < TOUCH_MIN * 2 + 8) return placeChromeGrid(l, 4, 1);
-  return placeChromeGrid(l, 2, 2);
+  const avoid = l.logo.w > 0 && l.logo.h > 0 ? [l.logo] : [];
+  const pick = (cols: number, rows: number, clear: readonly Box[]): Box | null => {
+    const box = placeChromeGrid(l, cols, rows, clear);
+    return inChrome(box, l, clear) ? box : null;
+  };
+  const preferRow = l.portrait && bandH < TOUCH_MIN * 2 + 8;
+  const fits = preferRow
+    ? (pick(4, 1, avoid) ?? pick(2, 2, avoid))
+    : (pick(2, 2, avoid) ?? pick(4, 1, avoid));
+  if (fits) return fits;
+  // Very short chrome cannot clear the title and the joystick; keep tools off
+  // the playfield and stick (they may meet the title on tiny phones).
+  return preferRow
+    ? (pick(4, 1, []) ?? pick(2, 2, []) ?? placeChromeGrid(l, 4, 1, []))
+    : (pick(2, 2, []) ?? pick(4, 1, []) ?? placeChromeGrid(l, 2, 2, []));
 }
 
 /** 'row' when the box is a single wide strip (portrait chrome), else a 2×2 grid. */

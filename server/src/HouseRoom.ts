@@ -27,12 +27,16 @@
  *                     | caught {id} | shot {hit, x, y, f, until?} (the shooter and the stunned Phantom)
  *                     | pace {mode, until, sneakReadyAt, sprintReadyAt, serverNow}
  *
- * Drops: a client that disconnects without leaving keeps its seat for RECONNECT_SECONDS
- * (Colyseus allowReconnection; shown as `away`); a deliberate leave removes it at once.
+ * Drops: a client that disconnects without leaving keeps its seat with no
+ * per-player time limit (Colyseus allowReconnection "manual"; shown as `away`).
+ * A deliberate Leave removes the seat at once. When every remaining seat is
+ * away, the room stays for ROOM_EMPTY_CLOSE_SECONDS (default 10 minutes) and
+ * then is disposed; any rejoin cancels that timer. If no seats remain (everyone
+ * explicitly left), the room auto-disposes immediately.
  */
 import { Client, Room, ServerError } from '@colyseus/core';
 import { makeRoomCode, MAX_PLAYERS } from '../../client/src/lobby/lobby';
-import { HouseLogic, RateLimiter, RECONNECT_SECONDS } from './houseLogic';
+import { HouseLogic, RateLimiter, RECONNECT_GRACE } from './houseLogic';
 import { originAllowed } from './origins';
 
 /** Live rooms by code (room status endpoint, unique codes). */
@@ -66,6 +70,8 @@ export class HouseRoom extends Room {
   private lastMap = new Map<string, string>();
   /** Last Catch hint sent to each Phantom player id. */
   private lastCatch = new Map<string, boolean>();
+  /** Closes the room after every remaining seat has been away for ROOM_EMPTY_CLOSE_SECONDS. */
+  private emptyCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
   onCreate(): void {
     const code = newRoomCode();
@@ -405,6 +411,7 @@ export class HouseRoom extends Room {
     this.limits.set(client.sessionId, { pos: new RateLimiter(20, 30, now), act: new RateLimiter(8, 16, now), dropped: 0 });
     client.send('welcome', { selfId: r.playerId });
     this.broadcastLobby();
+    this.syncEmptyClose();
   }
 
   async onLeave(client: Client, consented?: boolean): Promise<void> {
@@ -412,15 +419,41 @@ export class HouseRoom extends Room {
     // Dropped (not a Leave, not kicked / flooding): hold the seat while they reconnect.
     if (!consented && !this.noReturn.has(sid) && this.logic.drop(sid)) {
       this.broadcastLobby();
+      this.syncEmptyClose();
       try {
-        const back = await this.allowReconnection(client, RECONNECT_SECONDS);
+        const back = await this.allowReconnection(client, RECONNECT_GRACE);
         if (!this.logic.reconnect(sid)) { back.send('kicked', {}); back.leave(CLOSE_KICKED); return; }
+        this.syncEmptyClose();
         this.sendRoomState(back);
         this.broadcastLobby();
         return;
-      } catch { /* window ran out: remove them below */ }
+      } catch { /* room closed or the reconnection was cancelled: remove them below */ }
     }
     this.remove(sid);
+    this.syncEmptyClose();
+  }
+
+  /**
+   * Arm or cancel the all-away close timer. Any connected seat cancels it.
+   * When the last connected player has dropped, dispose after emptyCloseAt().
+   */
+  private syncEmptyClose(): void {
+    if (this.emptyCloseTimer) {
+      clearTimeout(this.emptyCloseTimer);
+      this.emptyCloseTimer = null;
+    }
+    if (this.logic.connectedCount() > 0) return;
+    if (this.logic.size === 0) return; // autoDispose handles a fully empty room
+    if (this.logic.shouldDispose()) {
+      void this.disconnect();
+      return;
+    }
+    const at = this.logic.emptyCloseAt();
+    if (at === null) return;
+    this.emptyCloseTimer = setTimeout(() => {
+      this.emptyCloseTimer = null;
+      if (this.logic.shouldDispose()) void this.disconnect();
+    }, Math.max(0, at - Date.now()));
   }
 
   private remove(sid: string): void {
@@ -481,7 +514,13 @@ export class HouseRoom extends Room {
     }
   }
 
-  onDispose(): void { ROOMS.delete(this.logic.code); }
+  onDispose(): void {
+    if (this.emptyCloseTimer) {
+      clearTimeout(this.emptyCloseTimer);
+      this.emptyCloseTimer = null;
+    }
+    ROOMS.delete(this.logic.code);
+  }
 
   private sendPublicCode(client?: Client): void {
     const view = this.logic.roundView();

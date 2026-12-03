@@ -6,7 +6,7 @@ const BASE = process.env.BASE || 'http://localhost:4330/';
 const OUT = '/workspace/pe-shots';
 mkdirSync(OUT, { recursive: true });
 
-const GAMES = ['slide', 'maze', 'lockpick', 'memory', 'chase'];
+const GAMES = ['maze', 'lockpick', 'memory', 'chase'];
 const browser = await chromium.launch();
 const errors = [];
 const results = [];
@@ -58,7 +58,7 @@ for (const game of GAMES) {
 
 // Retry after timeout (slide, landscape): expire, message, close, reopen, still holding.
 {
-  const { ctx, page } = await open('retry', 'slide', LANDSCAPE);
+  const { ctx, page } = await open('retry', 'memory', LANDSCAPE);
   await page.evaluate(() => window.__PE_MINIGAME__.expire());
   await page.waitForTimeout(200);
   const lost = await page.evaluate(() => ({
@@ -69,11 +69,11 @@ for (const game of GAMES) {
   ok('retry: timeout loses', lost.status === 'lost', lost.status);
   ok('retry: keep controller after timeout', lost.holding === true, `holding=${lost.holding}`);
   ok('retry: message mentions try again', /try again/i.test(lost.text || ''), lost.text);
-  await page.screenshot({ path: `${OUT}/minigame-slide-retry.png` });
+  await page.screenshot({ path: `${OUT}/minigame-memory-retry.png` });
   await page.click('#pe-minigame-close');
   await page.waitForTimeout(200);
   ok('retry: close hides popup', await page.isHidden('#pe-minigame'));
-  await page.evaluate(() => window.__PE_ITEMS__.open('slide'));
+  await page.evaluate(() => window.__PE_ITEMS__.open('memory'));
   await page.waitForSelector('#pe-minigame:not([hidden])');
   const again = await page.evaluate(() => ({
     open: window.__PE_MINIGAME__?.open,
@@ -81,7 +81,7 @@ for (const game of GAMES) {
     holding: window.__PE_ITEMS__?.holding(),
     game: document.getElementById('pe-minigame')?.dataset.game,
   }));
-  ok('retry: can play again still holding controller', again.open && again.status === 'playing' && again.holding && again.game === 'slide', JSON.stringify(again));
+  ok('retry: can play again still holding controller', again.open && again.status === 'playing' && again.holding && again.game === 'memory', JSON.stringify(again));
   await ctx.close();
 }
 

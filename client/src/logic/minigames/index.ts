@@ -18,13 +18,11 @@ import { ChaseGame } from './dotdash';
 import { LockPickGame } from './lockpick';
 import { MazeGame } from './maze';
 import { MemoryGame } from './memory';
-import { SlideGame } from './slide';
 import { MinigameEngine, resolveMinigameId } from './types';
 
 export function createMinigame(id: string, seed: number): MinigameEngine {
-  const resolved = resolveMinigameId(id) ?? 'slide';
+  const resolved = resolveMinigameId(id) ?? 'memory';
   switch (resolved) {
-    case 'slide': return new SlideGame(seed);
     case 'maze': return new MazeGame(seed);
     case 'lockpick': return new LockPickGame(seed);
     case 'memory': return new MemoryGame(seed);

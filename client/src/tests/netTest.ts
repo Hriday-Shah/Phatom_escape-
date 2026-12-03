@@ -101,7 +101,7 @@ export async function runNetTest(): Promise<void> {
   const farSpawn = reconcilePose([], { x: 100, y: 0 }, { x: 10, y: 0 });
   assert.equal(farSpawn.dx, 0);
 
-  assert.ok(RECONNECT_WINDOW_MS >= 60_000, 'the client retries for the full 60s seat window');
+  assert.ok(RECONNECT_WINDOW_MS === Number.POSITIVE_INFINITY, 'the client retries with no seat time limit');
 
   assert.ok(INTERP_DELAY_MS >= 80 && INTERP_DELAY_MS <= 120, 'remote poses lerp across about one send');
   assert.ok(INTERP_DELAY_MS >= (1000 / SEND_HZ) - 10);
@@ -136,6 +136,9 @@ export async function runNetTest(): Promise<void> {
   // Back in the foreground: one last attempt, then give up only after it has been tried.
   assert.equal(nextReconnectAction({ now: 70_000, until: 62_000, hidden: false, lastChanceTried: false }), 'attempt');
   assert.equal(nextReconnectAction({ now: 70_000, until: 62_000, hidden: false, lastChanceTried: true }), 'give-up');
+  // No deadline: keep trying even long after the drop, hidden or not.
+  assert.equal(nextReconnectAction({ now: 3_600_000, until: Number.POSITIVE_INFINITY, hidden: true, lastChanceTried: false }), 'attempt');
+  assert.equal(nextReconnectAction({ now: 3_600_000, until: Number.POSITIVE_INFINITY, hidden: false, lastChanceTried: true }), 'attempt');
 
   const waiter = createNudgeableSleep();
   let done = false;

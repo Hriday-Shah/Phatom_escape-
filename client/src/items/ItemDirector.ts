@@ -186,6 +186,7 @@ export class ItemDirector {
   revealSharedCode(code: EscapeCode): void {
     this.round?.setRevealedCode(code, this.selfId);
     this.code.reveal(code, false);
+    this.place();
   }
 
   onUse(): boolean {

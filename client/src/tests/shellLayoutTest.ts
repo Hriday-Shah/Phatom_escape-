@@ -148,6 +148,15 @@ export function runShellLayoutTest(): void {
   const p7l = computeShellLayout(915, 412, { top: 0, right: 0, bottom: 0, left: 0 }, 2.625);
   const p7p = computeShellLayout(412, 915, { top: 0, right: 0, bottom: 0, left: 0 }, 2.625);
   if (p7l.k !== 6 || p7p.k !== 7) errors.push(`R7-5 Pixel 7: k landscape ${p7l.k}, portrait ${p7p.k}`);
+  // Phantom hiding tools must not cover the "Phantom Escape" title on the shell.
+  for (const [w, h, dpr] of [[390, 844, 2], [844, 390, 2], [768, 1024, 2], [1366, 768, 1], [1440, 900, 1]] as const) {
+    const L = computeShellLayout(w, h, { top: 0, right: 0, bottom: 0, left: 0 }, dpr);
+    const tools = hidingToolsBox(L);
+    if (L.logo.w > 0 && L.logo.h > 0 && overlap(tools, L.logo)) {
+      errors.push(`Phantom tools overlap the title at ${w}x${h}@${dpr}: tools ${JSON.stringify(tools)} logo ${JSON.stringify(L.logo)}`);
+    }
+  }
+
   if (errors.length) {
     errors.slice(0, 20).forEach((e) => console.error(`  - ${e}`));
     throw new Error(`Shell layout: ${errors.length} problems`);

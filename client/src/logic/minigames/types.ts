@@ -1,9 +1,9 @@
-export const MINIGAME_IDS = ['slide', 'maze', 'lockpick', 'memory', 'chase'] as const;
+export const MINIGAME_IDS = ['maze', 'lockpick', 'memory', 'chase'] as const;
 export type MinigameId = (typeof MINIGAME_IDS)[number];
 
 /** Debug / legacy aliases that resolve to a canonical id. */
 export const MINIGAME_ALIASES: Record<string, MinigameId> = {
-  slide: 'slide',
+  slide: 'memory', // removed; old seeds / debug flags map to the easiest remaining game
   maze: 'maze',
   lockpick: 'lockpick',
   lock: 'lockpick',
@@ -18,7 +18,6 @@ export function resolveMinigameId(name: string | null | undefined): MinigameId |
 }
 
 export const MINIGAME_TITLES: Record<MinigameId, string> = {
-  slide: 'Slide',
   maze: 'Maze',
   lockpick: 'Lock',
   memory: 'Memory',

@@ -66,8 +66,8 @@ t(shellHud(null, 'chase').flashlight === false, 'no Light button until the role 
 t(shellHud('player', 'hiding').flashlight === false, 'waiting players have no Light button');
 t(shellHud('player', 'search').flashlight === true, 'searching players get the Light toggle');
 t(shellHud('player', 'chase').flashlight === true, 'chased players keep the Light toggle');
-t(shellHud('player', 'search').labels === 'player', 'players keep Use/Sneak/Shoot/Sprint labels');
-t(shellHud('player', 'search').visible.sprint && shellHud('player', 'search').enabled.sneak, 'player sneak and sprint stay on the shell');
+t(shellHud('player', 'search').labels === 'player', 'players keep Use/Shoot/Sprint labels');
+t(shellHud('player', 'search').visible.sprint && !shellHud('player', 'search').visible.sneak && !shellHud('player', 'search').enabled.sneak, 'player sneak is gone; sprint stays');
 
 export function runPhantomHudTest(): void {
   console.log('✓ phantomHud tests passed');

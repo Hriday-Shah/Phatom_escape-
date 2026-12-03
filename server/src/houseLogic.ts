@@ -29,7 +29,7 @@ import { ItemRound, RoundPublic, createServerRoundFrom, hidingSpotList, ITEM_SER
 import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type ToyCarColour, type WorldItem } from '../../client/src/logic/items';
 import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/bedroomHide';
 import { hideInstanceAlreadyPlaced, hideVariantRequired } from '../../client/src/logic/hidePlacement';
-import { canPassBedroomDoor, nearBedroomDoor } from '../../client/src/logic/doorAccess';
+import { BEDROOM_DOOR_REACH, canPassBedroomDoor, nearBedroomDoor } from '../../client/src/logic/doorAccess';
 import { hidingComplete } from '../../client/src/ui/phantomHideSlots';
 import { makeEscapeCode, type EscapeCode } from '../../client/src/logic/escapeCode';
 import {
@@ -139,8 +139,30 @@ const COLOUR_IDS = new Set<string>(PLAYER_COLOURS.map((c) => c.id));
 const SPOT_ID = /^[A-Za-z0-9_-]{1,48}$/;
 /** At most this many distinct spot ids per room (the house has far fewer). */
 export const MAX_SPOTS = 256;
-/** A dropped player keeps their seat (colour, host) this long while reconnecting. */
-export const RECONNECT_SECONDS = Number(process.env.RECONNECT_SECONDS) > 0 ? Number(process.env.RECONNECT_SECONDS) : 60;
+/**
+ * A dropped player keeps their seat (colour, host) with no per-player time limit
+ * (Colyseus `allowReconnection(..., "manual")`). Env RECONNECT_SECONDS is ignored
+ * so a production 60s leftover cannot expire a seat.
+ * When every remaining seat is away, the room stays for ROOM_EMPTY_CLOSE_SECONDS
+ * (default 600; env override of the same name) and then is disposed. Any rejoin
+ * cancels that empty-room timer. An explicit Leave still removes that seat at once;
+ * if no seats remain, the room disposes immediately.
+ */
+export const RECONNECT_GRACE = 'manual' as const;
+/** No per-player time limit; kept as Infinity so existing checks can compare a duration. */
+export const RECONNECT_SECONDS = Number.POSITIVE_INFINITY;
+
+function envNumber(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/** Default seconds an empty room (all remaining seats are away) stays before dispose. */
+export const DEFAULT_ROOM_EMPTY_CLOSE_SECONDS = 600;
+/** Seconds until an all-away room is disposed. Override with ROOM_EMPTY_CLOSE_SECONDS. */
+export const ROOM_EMPTY_CLOSE_SECONDS = envNumber('ROOM_EMPTY_CLOSE_SECONDS', DEFAULT_ROOM_EMPTY_CLOSE_SECONDS);
 /** Any position outside this box is refused (the house is well inside it). */
 export const WORLD_LIMIT = 6000;
 /** Speed sanity: allowed distance = speed x elapsed x SLACK + JITTER (elapsed capped). */
@@ -187,8 +209,8 @@ export const parse = {
     return m.patch as Partial<LobbySettings>; // values are checked / clamped by validSettings
   },
   kick(m: unknown): string | null { return isObj(m) && typeof m.id === 'string' && m.id.length <= 16 ? m.id : null; },
-  pace(m: unknown): 'sneak' | 'sprint' | null {
-    return isObj(m) && (m.mode === 'sneak' || m.mode === 'sprint') ? m.mode : null;
+  pace(m: unknown): 'sprint' | null {
+    return isObj(m) && m.mode === 'sprint' ? 'sprint' : null;
   },
   pos(m: unknown): Pose | null {
     if (!isObj(m) || !finite(m.x) || !finite(m.y)) return null;
@@ -235,6 +257,9 @@ export class HouseLogic {
   private spotOpener = new Map<string, string>();
   /** Dropped players (by session) whose seats are held for reconnection. */
   private away = new Set<string>();
+  /** Server ms when the last connected player dropped or left; null if anyone is still connected. */
+  private emptySince: number | null = null;
+  private emptyCloseMs = ROOM_EMPTY_CLOSE_SECONDS * 1000;
   /**
    * Player ids whose next pose may be placed where the phone already is.
    * A reconnect otherwise speed-caps that step from the last accepted point,
@@ -304,7 +329,7 @@ export class HouseLogic {
   }
 
   /** Add a player (the first one is the host). Returns its player id. */
-  join(session: string, options: unknown): { ok: true; playerId: string } | { ok: false; error: JoinError } {
+  join(session: string, options: unknown, now = Date.now()): { ok: true; playerId: string } | { ok: false; error: JoinError } {
     const why = this.canJoin();
     if (why) return { ok: false, error: why };
     const { nickname, colour } = parse.join(options);
@@ -315,11 +340,12 @@ export class HouseLogic {
     }
     this.bySession.set(session, id);
     this.capPhantoms();
+    this.noteOccupancy(now);
     return { ok: true, playerId: id };
   }
 
   /** A player left (or was kicked / dropped): host migrates to the next player. */
-  leave(session: string): void {
+  leave(session: string, now = Date.now()): void {
     const id = this.bySession.get(session);
     if (!id) return;
     this.bySession.delete(session);
@@ -341,6 +367,7 @@ export class HouseLogic {
     this.capPhantoms();
     this.endHidingIfNoPhantomLeft();
     this.endIfAllCaught();
+    this.noteOccupancy(now);
   }
 
   /** R11: keep Phantoms within maxPhantoms(players) as players come and go (the client's rule). */
@@ -349,23 +376,63 @@ export class HouseLogic {
   }
 
   /**
-   * Connection dropped (not a deliberate leave): the seat, colour and host status are kept and
-   * others see the player as away. `leave()` once the reconnection window runs out.
+   * Connection dropped (not a deliberate leave): the seat, colour and host status are kept
+   * with no per-player time limit. `leave()` if they are kicked or the empty room is disposed.
    */
-  drop(session: string): boolean {
+  drop(session: string, now = Date.now()): boolean {
     if (!this.bySession.has(session)) return false;
     this.away.add(session);
+    this.noteOccupancy(now);
     return true;
   }
-  /** Back in time: still a player? (false when kicked meanwhile). */
-  reconnect(session: string): boolean {
-    this.away.delete(session);
+  /** Back in time: still a player? (false when kicked meanwhile). Cancels the empty-room timer. */
+  reconnect(session: string, now = Date.now()): boolean {
     const id = this.bySession.get(session);
+    if (!id) return false;
+    this.away.delete(session);
     // Mid-game only. A lobby reconnect has no pose, and a fresh start assigns the entrance slot.
-    if (id && this.started && this.poses.has(id)) this.placeOnReturn.add(id);
-    return !!id;
+    if (this.started && this.poses.has(id)) this.placeOnReturn.add(id);
+    this.noteOccupancy(now);
+    return true;
   }
   isAway(session: string): boolean { return this.away.has(session); }
+
+  /** Connected (not away) seats. */
+  connectedCount(): number {
+    let n = 0;
+    for (const s of this.bySession.keys()) if (!this.away.has(s)) n++;
+    return n;
+  }
+
+  /**
+   * When the last connected player drops or leaves, start the empty-room close
+   * clock. Any connected seat cancels it. A later last-drop starts a fresh one.
+   */
+  private noteOccupancy(now: number): void {
+    if (this.connectedCount() > 0) {
+      this.emptySince = null;
+      return;
+    }
+    if (this.emptySince === null) this.emptySince = now;
+  }
+
+  /** Server ms when an all-away room should dispose, or null if someone is connected / the room is already empty of seats. */
+  emptyCloseAt(): number | null {
+    if (this.emptySince === null || this.connectedCount() > 0 || this.away.size === 0) return null;
+    return this.emptySince + this.emptyCloseMs;
+  }
+
+  /** True when no one is connected and either no seats remain or the empty-room timer has elapsed. */
+  shouldDispose(now = Date.now()): boolean {
+    if (this.connectedCount() > 0) return false;
+    if (this.away.size === 0) return true;
+    return this.emptySince !== null && now - this.emptySince >= this.emptyCloseMs;
+  }
+
+  /** Tests: pin the empty-room close window (seconds). */
+  setEmptyCloseSeconds(seconds: number): void {
+    this.emptyCloseMs = Math.max(0, seconds) * 1000;
+  }
 
   private act(session: string, f: (lobby: LobbyRoom, id: string) => LobbyResult): LobbyResult {
     const id = this.bySession.get(session);
@@ -702,8 +769,11 @@ export class HouseLogic {
     const blockers = losBlockers(false, pf);
     const out: PublicItem[] = [];
     for (const item of this.items.items) {
-      if ((item.f ?? 0) !== pf) continue;
+      // A held item must stay in the holder's list after a floor change, even if
+      // item.f has not been updated yet (otherwise the client replaces the kit
+      // and it looks like the item was dropped).
       if (item.heldBy === playerId) { out.push({ ...item }); continue; }
+      if ((item.f ?? 0) !== pf) continue;
       if (item.spotId) {
         if (spotFloor(item.spotId) !== pf) continue;
         if (!open.has(item.spotId)) continue;
@@ -1004,7 +1074,9 @@ export class HouseLogic {
     const id = this.bySession.get(session);
     if (!id || !this.started || !this.items) return { ok: false, error: 'not-started' };
     if (!this.canSeeHouse(id)) return { ok: false, error: 'outside' };
-    return this.items.winMinigame(id, now, log, true);
+    const r = this.items.winMinigame(id, now, log, true);
+    if (r.ok) this.phaseDirty = true; // so every phone also gets codePublic on the phase stream
+    return r;
   }
 
   /** Test-only: place a player at a walkable pose. Not a network message. */
@@ -1038,7 +1110,7 @@ export class HouseLogic {
   }
 
   /**
-   * Start sneak or sprint. Rejected for the Phantom, while the other mode is on,
+   * Start sprint. Sneak has been removed. Rejected for the Phantom, while sprint is on,
    * during that mode's cooldown, and whenever this phase does not let them walk.
    * The returned clock is what the phone should show.
    */
@@ -1370,6 +1442,14 @@ export class HouseLogic {
     if (this.doorOpen && this.round?.phase === 'chase' && role === 'player' && crossedMainDoor(prev, next)) {
       this.awardEscape(id);
     }
+    if (next.f !== prev.f) {
+      const held = this.items?.heldBy(id);
+      if (held) {
+        held.f = normaliseFloor(next.f);
+        held.x = next.x;
+        held.y = next.y;
+      }
+    }
     return next;
   }
 
@@ -1543,7 +1623,7 @@ export class HouseLogic {
     if (role !== 'player') return { ok: false, error: 'not-allowed' };
     if (!this.canSeeHouse(id)) return { ok: false, error: 'outside' };
     const pose = this.poseOf(id);
-    if (!pose || !nearBedroomDoor(pose.x, pose.y)) return { ok: false, error: 'too-far' };
+    if (!pose || !nearBedroomDoor(pose.x, pose.y, BEDROOM_DOOR_REACH, pose.f ?? 0)) return { ok: false, error: 'too-far' };
     const key = this.items.items.find((i) => i.heldBy === id && i.kind === 'room_key');
     if (!key) return { ok: false, error: 'need-key' };
     this.items.items = this.items.items.filter((i) => i.id !== key.id);

@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, hoodieTint, PLAYER_COLOURS, type LobbySettings } from
 import { HidingSpotManager } from '../objects/HidingSpotManager';
 import { NetSync } from '../net/NetSync';
 import type { GameLink } from '../net/ColyseusLobbyService';
-import { isFootstepNoise, type HeardNoise, type PhasePayload } from '../net/protocol';
+import { type PhasePayload } from '../net/protocol';
 import { canMove, canOpenSpot, canSeeInside, formatPhaseClock, isWaiting, PHASE_LABEL, phaseRemainingMs, type RoundPhase, type RoundRole } from '../logic/roundPhase';
 import { BEARING_SECTORS } from '../logic/interest';
 import { facingAngle, minimapShowsFullPlan, type MinimapFrame } from '../logic/minimap';
@@ -38,10 +38,9 @@ import {
   showSpectatorBanner,
   showTakeItemButton,
 } from '../ui/phantomHud';
-import { BEDROOM_DOOR_MESSAGE, canPassBedroomDoor, nearBedroomDoor } from '../logic/doorAccess';
+import { BEDROOM_DOOR_MESSAGE, BEDROOM_DOOR_REACH, canPassBedroomDoor, nearBedroomDoor } from '../logic/doorAccess';
 import { mainDoorBlockedMessage, nearMainDoor } from '../logic/escapePuzzle';
 import type { EscapeCode } from '../logic/escapeCode';
-import { spawnFootstepRipple, spawnNoiseRipple } from '../objects/NoiseRipple';
 import { Furniture, houseLayout } from '../data/houseLayout';
 import { createComposedWalls } from '../utils/wallRenderer';
 import { wallBodyRects, isDoorLocked } from '../data/colliders';
@@ -226,7 +225,6 @@ export class GameScene extends Phaser.Scene {
       this.netSync = new NetSync(this, net, this.player, this.hidingSpotManager);
       const apply = (view: PhasePayload, at: number) => this.applyPhase(view, at);
       this.phaseUnsubs.push(net.onPhase(apply));
-      this.phaseUnsubs.push(net.onNoise((n) => this.onDrawerNoise(n)));
       this.phaseUnsubs.push(net.onItems(() => this.onItemsChanged()));
       this.phaseUnsubs.push(net.onHideRejected((err) => {
         updateHideMenu(this.items?.worldItems() ?? [], hidePlacementErrorMessage(err));
@@ -784,16 +782,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private onDrawerNoise(noise: HeardNoise): void {
-    if (this.roundRole !== 'phantom') return;
-    if (isFootstepNoise(noise)) {
-      if (!this.player || this.player.getFloor() !== noise.floor) return;
-      spawnFootstepRipple(this, noise);
-      return;
-    }
-    spawnNoiseRipple(this, noise);
-    // Drawer open/close SFX play from HidingSpotManager (local toggle or a remote setOpen).
-  }
 
   private refreshPhaseHud(): void {
     const ui = this.uiScene as { setPhaseLine?: (text: string) => void } | undefined;
@@ -1149,6 +1137,13 @@ export class GameScene extends Phaser.Scene {
     if (nearbyDoor && nearbyDoor.id === 'bedroom_door' && !this.player.getPassBedroom()) {
       if (!this.items?.holdsKind('room_key')) {
         (this.uiScene as any).showDoorMessage(BEDROOM_DOOR_MESSAGE, 2500);
+      } else {
+        const net = this.registry.get('net') as GameLink | null | undefined;
+        if (net) net.sendUnlockBedroom();
+        else {
+          this.player.setPassBedroom(true);
+          this.setBedroomDoorSolid(false);
+        }
       }
       return;
     }
@@ -1194,7 +1189,7 @@ export class GameScene extends Phaser.Scene {
 
   private syncBedroomPrompt(): void {
     const unlocked = !!this.phaseView?.bedroomUnlocked || hasDebugFlag('unlock');
-    const near = !this.outside && !!this.player && nearBedroomDoor(this.player.x, this.player.y);
+    const near = !this.outside && !!this.player && nearBedroomDoor(this.player.x, this.player.y, BEDROOM_DOOR_REACH, this.player.getFloor());
     const canPass = this.player?.getPassBedroom() || unlocked;
     const hasKey = !!this.items?.holdsKind('room_key');
     const net = this.registry.get('net') as GameLink | null | undefined;
@@ -1224,7 +1219,7 @@ export class GameScene extends Phaser.Scene {
     this.items?.onDrop();
   }
 
-  private onSneak(): void { this.askPace('sneak'); }
+  private onSneak(): void { /* Player sneak was removed. Phantom Catch is a separate 'catch' event. */ }
   private onSprint(): void { this.askPace('sprint'); }
 
   /** Players only, and only while this phase lets them walk. Offline has no role and may use both. */
@@ -1234,7 +1229,7 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  private askPace(mode: 'sneak' | 'sprint'): void {
+  private askPace(mode: 'sprint'): void {
     if (this.items?.open || !this.paceAllowed()) return;
     const now = performance.now();
     const view = this.pace.view(now);
@@ -1244,7 +1239,7 @@ export class GameScene extends Phaser.Scene {
     this.pace.localRequest(mode, Date.now(), { role: 'player', canMove: true });
   }
 
-  /** Apply the current sneak / sprint to the body and the two buttons. */
+  /** Apply the current sprint to the body and the sprint button. */
   private syncPace(): void {
     const ui = this.uiScene as { setPaceButtons?: (sneak: 'ready' | 'on' | 'wait', sprint: 'ready' | 'on' | 'wait', phantom: boolean) => void } | undefined;
     if (this.roundRole === 'phantom') {
@@ -1275,6 +1270,7 @@ export class GameScene extends Phaser.Scene {
       const doorData = (sprite as any).doorData;
       if (!doorData || !doorData.locked) continue;
       if (doorData.id === 'bedroom_door' && this.player.getPassBedroom()) continue;
+      if (doorData.id === 'bedroom_door' && this.player.getFloor() !== 0) continue;
       
       const doorCenter = new Phaser.Math.Vector2(
         doorData.x + doorData.width / 2,
