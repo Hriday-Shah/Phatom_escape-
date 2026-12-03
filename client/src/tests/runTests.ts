@@ -19,6 +19,7 @@ import { testSfxHooks } from './sfxHookTest';
 import { testSfxGaps } from './sfxGapTest';
 import { runClickSfxPlay } from './clickSfxPlay';
 import { runHomeMenuPlay } from './homeMenuPlay';
+import { runHideMenuScrollPlay } from './hideMenuScrollPlay';
 import { runLoginLobbyTriggerPlay } from './loginLobbyTriggerPlay';
 import { runLobbyTest } from './lobbyTest';
 import { runFacingFilterTest } from './facingFilterTest';
@@ -83,6 +84,7 @@ try {
   await runWaitingQuitPlay();
   await runClickSfxPlay();
   await runHomeMenuPlay();
+  await runHideMenuScrollPlay();
   await runLoginLobbyTriggerPlay();
   runCombatTest();
   runPickupTest();
