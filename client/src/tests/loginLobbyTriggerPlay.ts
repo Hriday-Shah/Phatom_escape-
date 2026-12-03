@@ -19,16 +19,18 @@ function isMissingBrowser(err: unknown): boolean {
   return /Executable doesn't exist|browserType\.launch/i.test(msg);
 }
 
-/** Records every start of the backdrop's login-lobby (#pe-haunt[data-transition]). */
+/** Records, in order, every login-lobby (#pe-haunt[data-transition]) and overlay cinematic (#pe-cine[data-kind]). */
 const RECORD = () => {
   const w = window as unknown as { __peTransitions: string[] };
   w.__peTransitions = [];
   new MutationObserver((list) => {
     for (const m of list) {
-      const v = (m.target as HTMLElement).dataset?.transition;
+      const t = m.target as HTMLElement;
+      if (t.id !== 'pe-haunt' && t.id !== 'pe-cine') continue;
+      const v = m.attributeName === 'data-kind' ? t.dataset?.kind : t.dataset?.transition;
       if (v) w.__peTransitions.push(v);
     }
-  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-transition'] });
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-transition', 'data-kind'] });
 };
 const transitions = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { __peTransitions: string[] }).__peTransitions);
 const cineShown = (page: Page): Promise<boolean> => page.evaluate(() => { const c = document.getElementById('pe-cine'); return !!c && !c.hidden; });
@@ -78,17 +80,24 @@ export async function runLoginLobbyTriggerPlay(): Promise<void> {
       const url = '/src/home/HomeScreen.ts';
       const m = await import(/* @vite-ignore */ url);
       return [
-        m.playsLoginLobby('create', true, true), m.playsLoginLobby('join', true, true),
+        m.playsLoginLobby('create', true, true), m.playsLoginLobby('join', true, true), m.playsLoginLobby('again', false, true),
         m.playsLoginLobby('quiet', true, true), m.playsLoginLobby('create', false, true), m.playsLoginLobby('join', true, false),
+        m.playsLoginLobby('again', false, false),
       ];
     });
-    assert.deepEqual(rules, [true, true, false, false, false], 'login-lobby rule: only a user Create / Join from Home');
+    assert.deepEqual(rules, [true, true, true, false, false, false, false], 'login-lobby rule: a user Create / Join, or Play again, from Home');
 
-    // 3. Create room -> the transition starts, then the lobby opens.
+    // 3. Create room -> only the zoom (no door), then the lobby; Start -> the door, then the game.
     await page.click('#pe-create-room');
     await page.waitForFunction(() => (window as unknown as { __peTransitions: string[] }).__peTransitions.includes('login-lobby'), null, { timeout: 2000 });
     await page.locator('#pe-lobby').waitFor({ state: 'visible', timeout: 12_000 });
-    assert.deepEqual(await transitions(page), ['login-lobby'], 'Create room should start login-lobby exactly once');
+    await page.waitForTimeout(500);
+    assert.deepEqual(await transitions(page), ['login-lobby'], 'entering the lobby: the zoom once, no door scene');
+    await page.click('#pe-lobby-start');
+    const anyway = page.locator('#pe-lobby-confirm-ok');
+    if (await anyway.isVisible({ timeout: 1500 }).catch(() => false)) await anyway.click();
+    await page.waitForFunction(() => (window as unknown as { __peTransitions: string[] }).__peTransitions.includes('door-game'), null, { timeout: 15_000 });
+    assert.deepEqual(await transitions(page), ['login-lobby', 'door-game'], 'game start: the door opens after the zoom, nothing else');
 
     await ctx.close();
 
@@ -104,7 +113,7 @@ export async function runLoginLobbyTriggerPlay(): Promise<void> {
     assert.deepEqual(await transitions(end), [], 'Quit -> Home started the login-lobby transition');
     assert.equal(await end.locator('#pe-lobby').isVisible(), false, 'Quit -> Home opened a lobby');
     await ctx2.close();
-    console.log('  login-lobby trigger Playwright: Home never plays it; Create room does');
+    console.log('  login-lobby trigger Playwright: Home never plays it; Create room = zoom only, Start = door');
   } finally {
     await browser?.close();
     await vite?.close();
