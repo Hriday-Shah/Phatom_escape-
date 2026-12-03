@@ -24,7 +24,6 @@ export const ITEM_SERVER_REACH = NEAR_ITEM + 24;
 
 /** Believable minimum play time (ms) before a win is accepted (R14-4). */
 export const MIN_WIN_MS: Record<MinigameId, number> = {
-  slide: 1500,
   maze: 800,
   lockpick: 1200,
   memory: 2000,

@@ -1,6 +1,6 @@
 /** Server room-logic unit tests (npm test -w server). */
 import assert from 'node:assert/strict';
-import { HouseLogic, CORRECT_PX, MAX_ELAPSED_MS, RECONNECT_SECONDS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
+import { HouseLogic, CORRECT_PX, DEFAULT_ROOM_EMPTY_CLOSE_SECONDS, MAX_ELAPSED_MS, RECONNECT_SECONDS, ROOM_EMPTY_CLOSE_SECONDS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
 import { formatPhaseClock, phaseRemainingMs, pickPhantoms, rippleFor } from '../../../client/src/logic/roundPhase';
 import { DEFAULT_SETTINGS, MAX_PLAYERS, maxPhantoms, PLAYER_COLOURS, SETTING_LIMITS } from '../../../client/src/lobby/lobby';
 import { PLAYER_SPEED } from '../../../client/src/config/physicsConfig';
@@ -509,6 +509,56 @@ test('stage 2: reconnection window runs out -> removed, host migrates; kicked wh
   assert.equal(h.canJoin(), 'started', 'new players still refused mid-game');
 });
 
+
+
+test('an all-away room closes after ROOM_EMPTY_CLOSE_SECONDS; a rejoin cancels the timer', () => {
+  assert.equal(DEFAULT_ROOM_EMPTY_CLOSE_SECONDS, 600);
+  assert.ok(Number.isFinite(ROOM_EMPTY_CLOSE_SECONDS) && ROOM_EMPTY_CLOSE_SECONDS >= 0);
+  if (!process.env.ROOM_EMPTY_CLOSE_SECONDS) assert.equal(ROOM_EMPTY_CLOSE_SECONDS, 600);
+  const closeMs = DEFAULT_ROOM_EMPTY_CLOSE_SECONDS * 1000;
+  const t0 = 1_000;
+
+  const stillConnected = room(2);
+  stillConnected.setEmptyCloseSeconds(DEFAULT_ROOM_EMPTY_CLOSE_SECONDS);
+  stillConnected.drop('s0', t0);
+  assert.equal(stillConnected.shouldDispose(t0 + closeMs), false, 'another player is still connected');
+  assert.equal(stillConnected.emptyCloseAt(), null);
+
+  const empty = room(2);
+  empty.setEmptyCloseSeconds(DEFAULT_ROOM_EMPTY_CLOSE_SECONDS);
+  empty.drop('s0', t0);
+  empty.drop('s1', t0 + 500);
+  assert.equal(empty.connectedCount(), 0);
+  assert.equal(empty.emptyCloseAt(), t0 + 500 + closeMs);
+  assert.equal(empty.shouldDispose(t0 + 500 + closeMs - 1), false, 'timer has not elapsed');
+  assert.equal(empty.shouldDispose(t0 + 500 + closeMs), true, 'disposed once the empty-room timer elapses');
+
+  const cancelled = room(2);
+  cancelled.setEmptyCloseSeconds(DEFAULT_ROOM_EMPTY_CLOSE_SECONDS);
+  cancelled.drop('s0', t0);
+  cancelled.drop('s1', t0);
+  assert.equal(cancelled.reconnect('s0', t0 + 100_000), true);
+  assert.equal(cancelled.emptyCloseAt(), null, 'a rejoin cancels the empty-room timer');
+  assert.equal(cancelled.shouldDispose(t0 + 100_000 + closeMs), false);
+  cancelled.drop('s0', t0 + 200_000);
+  assert.equal(cancelled.emptyCloseAt(), t0 + 200_000 + closeMs, 'the last drop starts a fresh timer');
+  assert.equal(cancelled.shouldDispose(t0 + 200_000 + closeMs - 1), false);
+  assert.equal(cancelled.shouldDispose(t0 + 200_000 + closeMs), true);
+
+  const left = room(2);
+  left.setEmptyCloseSeconds(DEFAULT_ROOM_EMPTY_CLOSE_SECONDS);
+  left.drop('s0', t0);
+  left.leave('s1', t0);
+  assert.equal(left.shouldDispose(t0), false, 'an explicit leave of the last connected player does not drop the away seat');
+  assert.equal(left.emptyCloseAt(), t0 + closeMs);
+  assert.equal(left.shouldDispose(t0 + closeMs), true);
+
+  const gone = room(2);
+  gone.leave('s0', t0);
+  gone.leave('s1', t0);
+  assert.equal(gone.size, 0);
+  assert.equal(gone.shouldDispose(t0), true, 'the room is disposed at once when everyone has left');
+});
 
 test('stage 2: spot state (sofa, bed, drawers) for a returning player; away players cannot act', () => {
   const h = room(2);
@@ -1089,8 +1139,8 @@ test('reconnect and host migration keep the role and the phase clock', () => {
   assert.equal(h.roundView()!.endsAt, endsAt, 'the new host keeps the same clock');
 });
 
-test('item 23: reload grace is 60s; a dropped Phantom or host does not disturb the round', () => {
-  assert.equal(RECONNECT_SECONDS, 60);
+test('item 23: a dropped Phantom or host keeps their seat with no time limit and does not disturb the round', () => {
+  assert.equal(RECONNECT_SECONDS, Number.POSITIVE_INFINITY);
   const h = room(3, () => 0);
   h.start('s0', 0);
   const phantom = sessionRole(h, 'phantom');
@@ -1305,6 +1355,55 @@ test('using the room key at the bedroom door unlocks it for everyone and consume
   const now = 4000;
   const pl = walkServer(h, player, from, { x: 250, y: 250 }, now, true);
   assert.ok(pl.y < 360, `after unlock a player may enter (ended ${pl.x.toFixed(1)},${pl.y.toFixed(1)})`);
+});
+
+
+test('a held item stays in hand and on the holder when they change floors', () => {
+  const h = room(2, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  const player = sessionRole(h, 'player');
+  const other = freeOtherSpot(h);
+  assert.equal(hideAt(h, phantom, 'battery', other, '1', 100).ok, true);
+  enterSearch(h, 1000);
+  const bat = h.items!.items.find((i) => i.kind === 'battery')!;
+  standAtSpot(h, player, other, 2000);
+  h.setSpot(player, { id: other, open: true });
+  assert.equal(h.pickup(player, { id: bat.id }).ok, true);
+  const pid = h.playerId(player)!;
+  assert.equal(h.items!.heldBy(pid)?.id, bat.id);
+  // One-shot stair landing (the usual online send after setFloor).
+  h.setPoseForTest(player, { x: STAIR_LAND_GROUND.x, y: STAIR_LAND_GROUND.y, d: 3, m: 1, f: FLOOR_GROUND }, 3000);
+  const up = h.move(player, { x: STAIR_LAND_UPPER.x, y: STAIR_LAND_UPPER.y, d: 3, m: 1, f: FLOOR_UPPER }, 3100);
+  assert.ok(up);
+  assert.equal(up!.f, FLOOR_UPPER, `should arrive upstairs (f=${up!.f})`);
+  assert.equal(h.items!.heldBy(pid)?.id, bat.id, 'still holding after going upstairs');
+  assert.equal(h.items!.heldBy(pid)?.f, FLOOR_UPPER, 'held item floor follows the holder');
+  const listed = h.itemListFor(pid);
+  assert.ok(listed.some((i) => i.id === bat.id && i.heldBy === pid), 'the holder still sees the item on the new floor');
+});
+
+test('the room key still opens the bedroom after a floor change', () => {
+  const h = room(2, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  const player = sessionRole(h, 'player');
+  const other = freeOtherSpot(h);
+  assert.equal(hideAt(h, phantom, 'room_key', other, undefined, 100).ok, true);
+  enterSearch(h, 1000);
+  const key = h.items!.items.find((i) => i.kind === 'room_key')!;
+  standAtSpot(h, player, other, 2000);
+  h.setSpot(player, { id: other, open: true });
+  assert.equal(h.pickup(player, { id: key.id }).ok, true);
+  h.setPoseForTest(player, { x: STAIR_LAND_GROUND.x, y: STAIR_LAND_GROUND.y, d: 3, m: 1, f: FLOOR_GROUND }, 3000);
+  const up = h.move(player, { x: STAIR_LAND_UPPER.x, y: STAIR_LAND_UPPER.y, d: 3, m: 1, f: FLOOR_UPPER }, 3100);
+  assert.ok(up && up.f === FLOOR_UPPER);
+  const down = h.move(player, { x: STAIR_LAND_GROUND.x, y: STAIR_LAND_GROUND.y, d: 0, m: 1, f: FLOOR_GROUND }, 3200);
+  assert.ok(down && down.f === FLOOR_GROUND);
+  assert.equal(h.items!.heldBy(h.playerId(player)!)?.kind, 'room_key', 'key still in hand after the trip');
+  stand(h, player, 360, 410, 4000);
+  assert.equal(h.unlockBedroom(player).ok, true);
+  assert.equal(h.isBedroomUnlocked(), true);
 });
 
 test('a player without the key cannot unlock the bedroom door', () => {
@@ -1826,7 +1925,7 @@ function clearEast(minRun: number): { x: number; y: number } {
   throw new Error(`no ${minRun}px clear east run`);
 }
 
-function travel(session: string, mode: 'walk' | 'sneak' | 'sprint', from: { x: number; y: number }, dx: number, t0: number): number {
+function travel(session: string, mode: 'walk' | 'sprint', from: { x: number; y: number }, dx: number, t0: number): number {
   const { h } = playerInSearch();
   if (mode !== 'walk') {
     const asked = h.requestPace(session, { mode }, t0);
@@ -1838,33 +1937,22 @@ function travel(session: string, mode: 'walk' | 'sneak' | 'sprint', from: { x: n
   return got!.x - from.x;
 }
 
-test('sneak slows, sprint speeds up, and both are speed-capped', () => {
+test('sprint speeds up and is speed-capped; sneak is refused', () => {
   const from = clearEast(480);
   const t0 = 2_000;
-  const sneakCap = paceSpeed('sneak') * SPEED_SLACK + SPEED_JITTER_PX;
   const walkCap = paceSpeed('walk') * SPEED_SLACK + SPEED_JITTER_PX;
   const sprintCap = paceSpeed('sprint') * SPEED_SLACK + SPEED_JITTER_PX;
   const dx = 430;
   const session = 's1';
-  const sneaked = travel(session, 'sneak', from, dx, t0);
   const walked = travel(session, 'walk', from, dx, t0);
   const sprinted = travel(session, 'sprint', from, dx, t0);
-  assert.ok(sneaked <= sneakCap + 0.2, `sneak ${sneaked} over cap ${sneakCap}`);
   assert.ok(walked <= walkCap + 0.2, `walk ${walked} over cap ${walkCap}`);
   assert.ok(sprinted <= sprintCap + 0.2, `sprint ${sprinted} over cap ${sprintCap}`);
-  assert.ok(sneaked < walked - 40, `sneak ${sneaked} should be slower than walk ${walked}`);
   assert.ok(sprinted > walked + 40, `sprint ${sprinted} should be faster than walk ${walked}`);
   assert.ok(sprinted > walkCap, `sprint ${sprinted} did not beat the walk cap ${walkCap}`);
 
   const { h } = playerInSearch();
-  assert.equal(h.requestPace(session, { mode: 'sneak' }, t0).ok, true);
-  stand(h, session, from.x, from.y, t0);
-  const honest = paceSpeed('sneak') * 0.4;
-  const kept = h.move(session, { x: from.x + honest, y: from.y, d: 2, m: 1, f: 0 }, t0 + 1000)!;
-  assert.ok(Math.abs(kept.x - (from.x + honest)) < 1, `a legal sneak step was shortened to ${kept.x}`);
-  const burst = h.move(session, { x: kept.x + 2000, y: kept.y, d: 2, m: 1, f: 0 }, t0 + 2000)!;
-  const burstCap = paceSpeed('sneak') * SPEED_SLACK + SPEED_JITTER_PX;
-  assert.ok(burst.x - kept.x <= burstCap + 0.2, `sneak burst ${burst.x - kept.x} over ${burstCap}`);
+  assert.equal(h.requestPace(session, { mode: 'sneak' }, t0).ok, false, 'sneak is removed');
 
   const fast = playerInSearch();
   assert.equal(fast.h.requestPace(fast.session, { mode: 'sprint' }, t0).ok, true);
@@ -1874,40 +1962,40 @@ test('sneak slows, sprint speeds up, and both are speed-capped', () => {
   assert.ok(over.x - from.x < 2000, 'a sprint cheat is not accepted whole');
 });
 
-test('sneak and sprint reject cooldown, stacking, and the Phantom', () => {
+test('sprint rejects cooldown, stacking, and the Phantom; sneak is refused', () => {
   const h = room(2);
   h.updateSettings('s0', { patch: { sneakSeconds: 5, sneakCooldownSeconds: 10, sprintSeconds: 5, sprintCooldownSeconds: 10 } });
   const player = 's1';
-  assert.equal(h.requestPace(player, { mode: 'sneak' }, 500).error, 'not-allowed');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 500).error, 'bad-mode');
   h.start('s0', 0);
   assert.equal(h.roleOf(h.playerId('s0')!), 'phantom');
-  assert.equal(h.requestPace('s0', { mode: 'sneak' }, 100).error, 'phantom');
+  assert.equal(h.requestPace('s0', { mode: 'sneak' }, 100).error, 'bad-mode');
   assert.equal(h.requestPace('s0', { mode: 'sprint' }, 100).error, 'phantom');
-  assert.equal(h.requestPace(player, { mode: 'sneak' }, 100).error, 'not-allowed');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 100).error, 'bad-mode');
   assert.equal(h.requestPace(player, { mode: 'fly' }, 100).error, 'bad-mode');
   enterSearch(h, 1_000);
   const sneak = h.requestPace(player, { mode: 'sneak' }, 2_000);
-  assert.equal(sneak.ok, true);
-  if (sneak.ok) {
-    assert.equal(sneak.view.mode, 'sneak');
-    assert.equal(sneak.view.until, 7_000);
-    assert.equal(sneak.view.sneakReadyAt, 17_000);
+  assert.equal(sneak.ok, false);
+  assert.equal(sneak.error, 'bad-mode');
+  const sprint = h.requestPace(player, { mode: 'sprint' }, 2_000);
+  assert.equal(sprint.ok, true, sprint.ok ? '' : sprint.error);
+  if (sprint.ok) {
+    assert.equal(sprint.view.mode, 'sprint');
+    assert.equal(sprint.view.until, 7_000);
+    assert.equal(sprint.view.sprintReadyAt, 17_000);
   }
   assert.equal(h.requestPace(player, { mode: 'sprint' }, 2_500).error, 'busy');
-  assert.equal(h.requestPace(player, { mode: 'sneak' }, 3_000).error, 'busy');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 3_000).error, 'bad-mode');
   assert.equal(h.paceForTest(player, 7_000)!.mode, 'walk');
-  assert.equal(h.requestPace(player, { mode: 'sneak' }, 7_000).error, 'cooldown');
-  const sprint = h.requestPace(player, { mode: 'sprint' }, 7_000);
-  assert.equal(sprint.ok, true, sprint.ok ? '' : sprint.error);
-  assert.equal(h.requestPace(player, { mode: 'sneak' }, 8_000).error, 'busy');
+  assert.equal(h.requestPace(player, { mode: 'sprint' }, 7_000).error, 'cooldown');
+  assert.equal(h.requestPace(player, { mode: 'sneak' }, 8_000).error, 'bad-mode');
   assert.equal(h.requestPace(player, { mode: 'sprint' }, 12_000).error, 'cooldown');
-  assert.equal(h.requestPace(player, { mode: 'sneak' }, 12_000).error, 'cooldown');
-  assert.equal(h.requestPace(player, { mode: 'sneak' }, 17_000).ok, true);
+  assert.equal(h.requestPace(player, { mode: 'sprint' }, 17_000).ok, true);
 
   h.advance(h.roundView()!.endsAt);
   assert.equal(h.roundView()!.phase, 'chase');
   assert.equal(h.requestPace('s0', { mode: 'sprint' }, h.roundView()!.endsAt).error, 'phantom');
-  assert.equal(h.requestPace('s0', { mode: 'sneak' }, h.roundView()!.endsAt).error, 'phantom');
+  assert.equal(h.requestPace('s0', { mode: 'sneak' }, h.roundView()!.endsAt).error, 'bad-mode');
 });
 
 test('a sprinting player still cannot pass through a wall', () => {
@@ -2144,11 +2232,7 @@ test('footsteps reach a Phantom by pace and distance, and never name the walker'
   assert.ok(footstepRipple('sprint').ms > footstepRipple('walk').ms);
 
   const quiet = chasePair(t0);
-  assert.equal(quiet.h.requestPace(quiet.player, { mode: 'sneak' }, t0).ok, true);
-  place(quiet.h, quiet.player, from.x, from.y, FLOOR_GROUND, t0);
-  place(quiet.h, quiet.phantom, from.x + 40, from.y, FLOOR_GROUND, t0);
-  quiet.h.move(quiet.player, { x: from.x + 4, y: from.y, d: 2, m: 1, f: 0 }, t0 + 200);
-  assert.equal(quiet.h.takeFootsteps().length, 0, 'sneak plants no ripple');
+  assert.equal(quiet.h.requestPace(quiet.player, { mode: 'sneak' }, t0).ok, false, 'sneak is removed');
   const idle = chasePair(t0);
   place(idle.h, idle.player, from.x, from.y, FLOOR_GROUND, t0);
   place(idle.h, idle.phantom, from.x + 40, from.y, FLOOR_GROUND, t0);

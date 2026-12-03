@@ -6,7 +6,7 @@ import {
   createMinigame, MINIGAME_SECONDS, MinigameEngine, MinigameId, MinigameInput, MinigameStatus,
   MEMORY_FACES, MemoryGame, wallAutotile,
 } from '../logic/minigames';
-import type { ChaseState, LockPickState, MazeState, MemoryState, SlideState } from '../logic/minigames';
+import type { ChaseState, LockPickState, MazeState, MemoryState } from '../logic/minigames';
 import { engineFromSnapshot, type LogEvent, type PlayView } from '../logic/minigames/replay';
 import { ArtCache, MG_ART_KEYS, drawNineSlice, mgUrl } from './art';
 
@@ -23,7 +23,6 @@ const ART_H = 120;
 const ART_W = 112;
 const ART_W_WIDE = 136;
 const TITLE_KEY: Record<MinigameId, string> = {
-  slide: 'mg_title_slide',
   maze: 'mg_title_maze',
   lockpick: 'mg_title_lock',
   memory: 'mg_title_memory',
@@ -468,7 +467,6 @@ export class MinigameOverlay {
     if (!this.engine) return;
     if (rebuild) this.stage.innerHTML = '';
     switch (this.id) {
-      case 'slide': this.renderSlide(this.engine.state() as SlideState, rebuild); break;
       case 'maze': this.renderMaze(this.engine.state() as MazeState, rebuild); break;
       case 'lockpick': this.renderLock(this.engine.state() as LockPickState, rebuild); break;
       case 'memory': this.renderMemory(this.engine.state() as MemoryState, rebuild); break;
@@ -491,63 +489,6 @@ export class MinigameOverlay {
     c.style.left = '0';
     c.style.top = '0';
     return c;
-  }
-
-  private renderSlide(s: SlideState, rebuild: boolean): void {
-    const scale = this.scale;
-    const sw = this.screenW();
-    const sh = 80;
-    const pitch = 26, size = 24, grid = 76;
-    const ox = Math.round((sw - grid) / 2);
-    const oy = Math.round((sh - grid) / 2);
-    let board = this.stage.querySelector('.pe-mg-board') as HTMLElement | null;
-    if (rebuild || !board) {
-      this.stage.innerHTML = '';
-      board = document.createElement('div');
-      board.className = 'pe-mg-board';
-      board.style.left = '0';
-      board.style.top = '0';
-      board.style.width = '100%';
-      board.style.height = '100%';
-      for (let i = 0; i < 9; i++) {
-        const cell = document.createElement('button');
-        cell.type = 'button';
-        cell.className = 'pe-mg-cell';
-        cell.dataset.index = String(i);
-        const img = document.createElement('img');
-        img.alt = '';
-        cell.appendChild(img);
-        cell.addEventListener('click', () => this.send({ type: 'tap', index: i }));
-        board.appendChild(cell);
-      }
-      this.stage.appendChild(board);
-      let sx = 0, sy = 0, swiped = false;
-      board.addEventListener('pointerdown', (e: PointerEvent) => { sx = e.clientX; sy = e.clientY; swiped = false; });
-      board.addEventListener('pointerup', (e: PointerEvent) => {
-        const dx = e.clientX - sx, dy = e.clientY - sy;
-        if (Math.hypot(dx, dy) < 20) return;
-        swiped = true;
-        if (Math.abs(dx) >= Math.abs(dy)) this.send({ type: 'move', dx: Math.sign(dx), dy: 0 });
-        else this.send({ type: 'move', dx: 0, dy: Math.sign(dy) });
-      });
-      board.addEventListener('click', (e) => { if (swiped) { e.stopPropagation(); swiped = false; } }, true);
-    }
-    const solved = s.tiles.every((v, i) => v === (i === 8 ? 0 : i + 1)) || this.ended === 'won';
-    [...board.children].forEach((el, i) => {
-      const v = s.tiles[i]!;
-      const col = i % 3, row = Math.floor(i / 3);
-      const b = el as HTMLElement;
-      b.style.left = `${(ox + col * pitch) * scale}px`;
-      b.style.top = `${(oy + row * pitch) * scale}px`;
-      b.style.width = `${size * scale}px`;
-      b.style.height = `${size * scale}px`;
-      const img = b.querySelector('img')!;
-      const show9 = (v === 0 && solved);
-      const key = v === 0 ? (show9 ? 'mg_slide_tile_9' : 'mg_slide_empty') : `mg_slide_tile_${v}`;
-      img.src = mgUrl(key);
-      b.classList.toggle('is-blank', v === 0 && !show9);
-      (b as HTMLButtonElement).disabled = v === 0 && !show9;
-    });
   }
 
   private renderMemory(s: MemoryState, rebuild: boolean): void {

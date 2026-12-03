@@ -1,8 +1,7 @@
 /**
- * Sneak and sprint. The server decides whether a request is allowed and how fast a
- * pose may move. Phones only display that answer. Sneak is slower than a walk;
- * sprint is faster. They never run together, and each has its own cooldown after
- * its timer. Footstep ripples are separate: sneak is silent, walk and sprint are not.
+ * Sprint. The server decides whether a request is allowed and how fast a
+ * pose may move. Phones only display that answer. Sprint is faster than a walk,
+ * has a timer, and a cooldown after it. Sneak has been removed.
  */
 import { PLAYER_SPEED } from '../config/physicsConfig';
 import type { RoundRole } from './roundPhase';
@@ -106,19 +105,17 @@ export function decidePace(
   who: { role: RoundRole; canMove: boolean },
 ): { ok: true; clock: PaceClock } | { ok: false; error: PaceError; clock: PaceClock } {
   const settled = paceViewAt(clock, now);
+  if (mode === 'sneak') return { ok: false, error: 'not-allowed', clock: settled };
   if (who.role === 'phantom') return { ok: false, error: 'phantom', clock: settled };
   if (!who.canMove) return { ok: false, error: 'not-allowed', clock: settled };
   if (settled.mode !== 'walk') return { ok: false, error: 'busy', clock: settled };
-  const readyAt = mode === 'sneak' ? settled.sneakReadyAt : settled.sprintReadyAt;
-  if (now < readyAt) return { ok: false, error: 'cooldown', clock: settled };
-  const seconds = mode === 'sneak' ? tuning.sneakSeconds : tuning.sprintSeconds;
-  const cooldown = mode === 'sneak' ? tuning.sneakCooldownSeconds : tuning.sprintCooldownSeconds;
-  const until = now + seconds * 1000;
+  if (now < settled.sprintReadyAt) return { ok: false, error: 'cooldown', clock: settled };
+  const until = now + tuning.sprintSeconds * 1000;
   const next: PaceClock = {
-    mode,
+    mode: 'sprint',
     until,
-    sneakReadyAt: mode === 'sneak' ? until + cooldown * 1000 : settled.sneakReadyAt,
-    sprintReadyAt: mode === 'sprint' ? until + cooldown * 1000 : settled.sprintReadyAt,
+    sneakReadyAt: settled.sneakReadyAt,
+    sprintReadyAt: until + tuning.sprintCooldownSeconds * 1000,
   };
   return { ok: true, clock: next };
 }

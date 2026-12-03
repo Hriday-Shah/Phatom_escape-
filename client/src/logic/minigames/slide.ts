@@ -1,5 +1,5 @@
 import { Rng, mulberry32 } from '../seededRng';
-import { MinigameEngine, MinigameInput, MinigameStatus } from './types';
+import { MinigameInput, MinigameStatus } from './types';
 
 /** 3x3 sliding puzzle. `tiles[i]` is 1..8, or 0 for the blank. Always solvable. */
 export interface SlideState {
@@ -148,7 +148,7 @@ export function solvingMoves(tiles: number[]): number[] {
   return [];
 }
 
-export class SlideGame implements MinigameEngine<SlideState> {
+export class SlideGame {
   readonly id = 'slide' as const;
   private tiles: number[];
   private won = false;

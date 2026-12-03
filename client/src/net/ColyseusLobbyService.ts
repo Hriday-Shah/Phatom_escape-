@@ -384,9 +384,9 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   }
 
   /**
-   * Dropped: retry with the reconnection token until the server's seat window runs out.
-   * A hidden / frozen phone does not give up or clear the token; becoming visible always
-   * gets one last attempt, even if the clock ran out while the tab was asleep.
+   * Dropped: retry with the reconnection token until the room is gone.
+   * A hidden / frozen phone does not give up or clear the token; becoming visible
+   * retries immediately (#82 visibility / pageshow / online).
    */
   private async reconnectLoop(): Promise<void> {
     if (this.status === 'reconnecting') return; // already retrying (watchdog + late close event)

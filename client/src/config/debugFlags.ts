@@ -47,9 +47,9 @@ export function hasDebugFlag(flag: string): boolean {
   return debugFlags().has(flag);
 }
 
-export type DebugMinigameName = 'slide' | 'maze' | 'lockpick' | 'memory' | 'chase';
+export type DebugMinigameName = 'maze' | 'lockpick' | 'memory' | 'chase';
 
-const DEBUG_MINIGAME_IDS: readonly DebugMinigameName[] = ['slide', 'maze', 'lockpick', 'memory', 'chase'];
+const DEBUG_MINIGAME_IDS: readonly DebugMinigameName[] = ['maze', 'lockpick', 'memory', 'chase'];
 
 /** True in a dev/QA build, or (production + offline) when a ?debug / ?qa / ?lobby flag is set. */
 export function qaHooksAllowed(search?: string): boolean {
@@ -67,6 +67,7 @@ export function debugMinigame(search?: string): DebugMinigameName | null {
     if (!m) continue;
     if (m[1] === 'dotdash') return 'chase';
     if (m[1] === 'lock') return 'lockpick';
+    if (m[1] === 'slide') return 'memory';
     if ((DEBUG_MINIGAME_IDS as readonly string[]).includes(m[1])) return m[1] as DebugMinigameName;
   }
   return null;

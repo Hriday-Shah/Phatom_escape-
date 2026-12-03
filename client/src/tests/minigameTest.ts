@@ -55,10 +55,21 @@ export function runMinigameTest(): void {
     assert.ok(MINIGAME_IDS.includes(a));
     assert.equal(minigameSeed('ABC234', 1), minigameSeed('ABC234', 1));
     assert.notEqual(minigameSeed('ABC234', 1), minigameSeed('ABC234', 2));
-    // Different rooms usually differ; all five games must be reachable over many seeds.
+    // Different rooms usually differ; all remaining games must be reachable over many seeds.
     const seen = new Set(Array.from({ length: 80 }, (_, i) => selectMinigame(`ROOM${i}`, 1)));
-    assert.equal(seen.size, 5, `only saw ${[...seen]}`);
+    assert.equal(seen.size, MINIGAME_IDS.length, `only saw ${[...seen]}`);
+    assert.equal(MINIGAME_IDS.length, 4);
     void c; void d;
+  });
+
+  test('slide is no longer a selectable mini-game; old slide flags become memory', () => {
+    assert.equal(MINIGAME_IDS.includes('slide' as typeof MINIGAME_IDS[number]), false);
+    for (let i = 0; i < 200; i++) {
+      const id = selectMinigame(i, 1);
+      assert.notEqual(id, 'slide');
+      assert.ok((MINIGAME_IDS as readonly string[]).includes(id), id);
+    }
+    assert.equal(resolveMinigameId('slide'), 'memory');
   });
 
   test('slide puzzle boards are always solvable and not already solved', () => {

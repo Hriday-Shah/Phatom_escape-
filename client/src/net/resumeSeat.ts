@@ -1,5 +1,5 @@
 /**
- * Reload / drop rejoin: retry taking the seat until the server's window runs out.
+ * Reload / drop rejoin: retry taking the seat until the room is gone.
  * A first attempt often fails because the server has not yet noticed the drop
  * ("invalid or expired"), so a single try would kick the player out.
  */
@@ -26,8 +26,9 @@ export function reconnectBackoffMs(attempt: number, retryMs = RECONNECT_RETRY_MS
 }
 
 /**
- * What to do on a reconnect tick. The seat window is wall-clock from the drop, but a
- * hidden / frozen tab must not be given up: wait until it is visible, then try once more.
+ * What to do on a reconnect tick. There is no seat time limit (`until` is typically
+ * Infinity). A hidden / frozen tab must not be given up: wait until it is visible.
+ * `give-up` is only for a finite `until` after a last visible attempt (tests / legacy).
  */
 export type ReconnectTickAction = 'attempt' | 'wait' | 'give-up';
 export function nextReconnectAction(s: {

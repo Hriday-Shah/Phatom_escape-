@@ -49,8 +49,8 @@ export function shellHud(
   return {
     flashlight: role === 'player' && !waiting,
     labels: 'player',
-    visible: { interact: true, drop: true, sneak: true, shoot: true, sprint: true },
+    visible: { interact: true, drop: true, sneak: false, shoot: true, sprint: true },
     // Shoot: a loaded stun gun in hand, reload over, search or chase (Stage 6).
-    enabled: { interact: true, drop: true, sneak: true, shoot: !!ready.shoot, sprint: true },
+    enabled: { interact: true, drop: true, sneak: false, shoot: !!ready.shoot, sprint: true },
   };
 }
