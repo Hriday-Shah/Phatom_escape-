@@ -46,7 +46,7 @@ export async function runHomeMenuPlay(): Promise<void> {
       const page = await ctx.newPage();
       await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
       await page.locator('#pe-view-main').waitFor({ state: 'visible', timeout: 15_000 });
-      const misses = await page.evaluate((ids: string[]) => ids.filter((id) => {
+      const hitMisses = (): Promise<string[]> => page.evaluate((ids: string[]) => ids.filter((id) => {
         const el = document.getElementById(id);
         if (!el) return true;
         const r = el.getBoundingClientRect();
@@ -54,7 +54,17 @@ export async function runHomeMenuPlay(): Promise<void> {
         const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return !(at && (at === el || el.contains(at)));
       }), CONTROLS);
+
+      let misses: string[] = await hitMisses();
       assert.deepEqual(misses, [], `${label}: menu controls hidden or covered: ${misses.join(', ')}`);
+      // Online mode adds the mode line and can show a long rejoin message: still all on screen.
+      await page.evaluate(() => {
+        document.getElementById('pe-home-message')!.textContent = "Couldn't rejoin the room. It may have expired, or the server hasn't been updated yet. You can try joining with the room code.";
+        document.getElementById('pe-online-status')!.textContent = 'Online: Create and Join use real rooms on the game server.';
+      });
+      misses = await hitMisses();
+      assert.deepEqual(misses, [], `${label} (online messages): menu controls hidden or covered: ${misses.join(', ')}`);
+      await page.evaluate(() => { document.getElementById('pe-home-message')!.textContent = ''; document.getElementById('pe-online-status')!.textContent = ''; });
       const titleClip = await page.evaluate(() => { const t = document.getElementById('pe-title')!; return t.scrollWidth - t.clientWidth; });
       assert.ok(titleClip <= 1, `${label}: title overflows its card by ${titleClip}px`);
       // real clicks: name, How to play and back, then Create room opens the lobby
