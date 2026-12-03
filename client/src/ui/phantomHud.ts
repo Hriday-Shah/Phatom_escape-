@@ -160,6 +160,8 @@ export function showEscapeResult(
   result?: string,
   roster?: readonly { id?: string; colour?: unknown; role?: string }[],
   selfId?: string | null,
+  /** Who walked out (view.winnerId): the players-win runner wears the escaper's colour. */
+  escaperId?: string | null,
 ): void {
   const root = el('pe-escape');
   const titleEl = el('pe-escape-title');
@@ -170,7 +172,7 @@ export function showEscapeResult(
   titleEl.textContent = title;
   if (sum) sum.textContent = summary;
   const kind = escapeKind(result);
-  const avatars = endAvatarRoster(roster, selfId);
+  const avatars = endAvatarRoster(roster, selfId, escaperId);
   root.dataset.result = kind;
   root.dataset.avatars = String(avatars.length);
   root.classList.remove('pe-escape-anim', 'is-final');
@@ -183,7 +185,7 @@ export function showEscapeResult(
   const gen = ++escapeGen;
   if (canvas) {
     // Fire-and-forget: never await around timers, rejoin, or the end-of-round flow.
-    void playEndAnim({ canvas, result: kind, avatars, reduced }).then(() => {
+    void playEndAnim({ canvas, result: kind, avatars, reduced, banner: title }).then(() => {
       if (gen !== escapeGen || root.hidden) return;
       root.classList.add('is-final');
     });

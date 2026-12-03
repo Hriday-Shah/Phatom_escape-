@@ -234,13 +234,17 @@
     column-gap: 16px;
     row-gap: 8px;
     align-items: center;
-    width: min(100%, 44rem);
+    /* anim-v1: the login mansion sits in the right third; keep the menu left of it */
+    width: min(100%, 68vw, 44rem);
     max-width: 44rem;
+    margin-left: 0;
+    margin-right: auto;
     padding: 12px 14px;
     --pe-touch: 44px;
   }
   #pe-home-actions { gap: 8px; }
   #pe-home #pe-join-message, #pe-home-message, #pe-online-status { min-height: 0; font-size: 13px; line-height: 1.25; }
-  #pe-home-links { flex-wrap: nowrap; gap: 8px; }
+  #pe-home-links { flex-wrap: wrap; gap: 8px; }
+  #pe-home-links > button { flex: 1 1 auto; }
   #pe-home-links > button { padding: 0 8px; font-size: 15px; }
 }

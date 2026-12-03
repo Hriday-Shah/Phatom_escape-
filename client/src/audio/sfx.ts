@@ -7,7 +7,7 @@ export const SFX_NAMES = [
   'ui', 'click', 'footstep', 'flashlight-on', 'flashlight-off',
   'drawer-open', 'drawer-close', 'door-open', 'door-close',
   'item-take', 'item-drop', 'puzzle', 'code',
-  'catch', 'stun', 'countdown', 'phase', 'chime',
+  'catch', 'stun', 'countdown', 'phase', 'chime', 'claw',
 ] as const;
 export type SfxName = (typeof SFX_NAMES)[number];
 
@@ -31,6 +31,7 @@ export const SFX_GAP_MS: Record<SfxName, number> = {
   countdown: 700,
   phase: 400,
   chime: 8000,
+  claw: 600,
 };
 
 const lastPlayedAt = new Map<string, number>();
@@ -146,6 +147,13 @@ export function playSfx(name: SfxName, opts: { rate?: number } = {}): void {
     case 'chime':
       tone({ dest, type: 'sine', freq: midiToHz(79), t, dur: 0.6, vol: 0.1 });
       tone({ dest, type: 'sine', freq: midiToHz(84), t: t + 0.05, dur: 0.7, vol: 0.08 });
+      break;
+    case 'claw':
+      // three nails raking down the attic wall: bright hiss bursts with a falling scrape
+      for (let i = 0; i < 3; i++) {
+        noiseBurst(dest, t + i * 0.045, 0.22, 0.07, 1800 + i * 400, 6500);
+      }
+      tone({ dest, type: 'sawtooth', freq: 1400, t, dur: 0.28, vol: 0.025, slide: 700 });
       break;
   }
 }

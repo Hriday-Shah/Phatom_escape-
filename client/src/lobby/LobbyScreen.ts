@@ -220,6 +220,7 @@ export class LobbyScreen {
     $('pe-lobby-ready-count').textContent = others.length ? `${ready}/${others.length} ready` : 'waiting for players';
     const focusedKick = (document.activeElement as HTMLElement | null)?.closest?.('.pe-lobby-kick') as HTMLElement | null;
     const keepFocusOn = focusedKick && this.list.contains(focusedKick) ? focusedKick.dataset.playerId : undefined;
+    this.art?.setAvatars(s.players.map((p) => PLAYER_COLOURS.find((c) => c.id === p.colour)?.hex ?? PLAYER_COLOURS[0].hex));
     this.list.replaceChildren(...s.players.map((p) => {
       const li = document.createElement('li');
       li.className = 'pe-lobby-player'; li.dataset.playerId = p.id;

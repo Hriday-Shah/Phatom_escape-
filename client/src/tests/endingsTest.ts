@@ -74,6 +74,20 @@ export function runEndingsTest(): void {
   assert.equal(selfPhantom[0].colour, 'orange');
   assert.equal(selfPhantom[0].filler, false);
 
+  // approved: the players-win runner wears the ESCAPER's colour (view.winnerId), not the viewer's.
+  const escaper = endAvatarRoster([
+    { id: 'a', colour: 'orange', role: 'player' },
+    { id: 'b', colour: 'pink', role: 'player' },
+  ], 'a', 'b');
+  assert.equal(escaper[0].colour, 'pink');
+  const phantomViewer = endAvatarRoster([
+    { id: 'me', colour: 'silver', role: 'phantom' },
+    { id: 'c', colour: 'violet', role: 'player' },
+    { id: 'd', colour: 'yellow', role: 'player' },
+  ], 'me', 'd');
+  assert.equal(phantomViewer[0].colour, 'yellow');
+  assert.equal(endAvatarRoster([{ id: 'a', colour: 'orange', role: 'player' }], 'a', 'gone')[0].colour, 'orange', 'unknown escaper falls back');
+
   const onlyPhantom = endAvatarRoster([{ colour: 'silver', role: 'phantom' }]);
   assert.equal(onlyPhantom.length, 1);
   assert.equal(onlyPhantom[0].filler, true);
