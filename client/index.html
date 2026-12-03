@@ -57,20 +57,19 @@
     Home, login (a remembered display name) and lobby (theme in src/home/home.css, behaviour in
     src/home/HomeScreen.ts). Hidden until the script shows it; ?debug= / ?spawn= URLs skip it.
     Views: #pe-view-main (Home, with the name field), #pe-view-howto, #pe-view-story, #pe-lobby
-    (one visible at a time). #pe-haunt is the painted night house behind them (drawn in code).
+    (one visible at a time). #pe-haunt is the pixel-art night house behind them.
   -->
   <div id="pe-home" hidden>
     <canvas id="pe-haunt" aria-hidden="true"></canvas>
 
     <!-- Home: one card with the name field and the whole menu (no separate login gate:
          the menu used to sit behind an "Enter the house" card). Same house behind it. -->
-    <main id="pe-view-main" class="pe-screen pe-card" aria-labelledby="pe-title">
-      <span class="pe-cobweb pe-cobweb-tl" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><path d="M2 2v40M2 2h40M2 2l30 30M2 20l20 8M20 2l8 20M2 36l16-3M36 2l-3 16M8 12c7 1 13 7 14 14M12 8c1 7 7 13 14 14M6 24c10 0 18 8 18 18M24 6c0 10 8 18 18 18"/><path d="M33 33v14" stroke-width="0.7"/><ellipse cx="33" cy="49" rx="2" ry="2.6" fill="currentColor" stroke="none"/></svg></span>
-      <span class="pe-cobweb pe-cobweb-tr" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><path d="M2 2v40M2 2h40M2 2l30 30M2 20l20 8M20 2l8 20M2 36l16-3M36 2l-3 16M8 12c7 1 13 7 14 14M12 8c1 7 7 13 14 14M6 24c10 0 18 8 18 18M24 6c0 10 8 18 18 18"/><path d="M33 33v14" stroke-width="0.7"/><ellipse cx="33" cy="49" rx="2" ry="2.6" fill="currentColor" stroke="none"/></svg></span>
-      <span class="pe-cobweb pe-cobweb-br" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><path d="M2 2v30M2 2h30M2 2l24 24M2 16l15 6M16 2l6 15M6 18c8 0 14 6 14 14M18 6c0 8 6 14 14 14"/></svg></span>
+    <main id="pe-view-main" class="pe-screen" aria-labelledby="pe-title">
+      <span class="pe-cobweb pe-cobweb-tl" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 2v36M2 2h36M2 2l28 28M2 18l18 8M18 2l8 18M2 34l14-2M34 2l-2 14M10 10c8 2 16 10 18 18M22 6c4 6 12 12 16 14"/><circle cx="36" cy="36" r="1.4" fill="currentColor" stroke="none"/></svg></span>
+      <span class="pe-cobweb pe-cobweb-tr" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 2v36M2 2h36M2 2l28 28M2 18l18 8M18 2l8 18M2 34l14-2M34 2l-2 14M10 10c8 2 16 10 18 18M22 6c4 6 12 12 16 14"/><circle cx="36" cy="36" r="1.4" fill="currentColor" stroke="none"/></svg></span>
+      <span class="pe-cobweb pe-cobweb-bl" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 2v28M2 2h28M2 2l22 22M2 16l14 6M16 2l6 14M8 8c6 2 12 8 14 14"/></svg></span>
       <div id="pe-home-header" class="pe-col">
-        <h1 id="pe-title" class="pe-title"><span class="pe-title-main">PHANTOM</span> <span class="pe-title-accent">ESCAPE</span></h1>
-        <div class="pe-ornament" aria-hidden="true"><span></span><i></i><span></span></div>
+        <h1 id="pe-title" class="pe-title">PHANTOM <span class="pe-title-accent">ESCAPE</span></h1>
         <div id="pe-nickname-box" class="pe-field">
           <label for="pe-nickname">Your name</label>
           <input id="pe-nickname" type="text" placeholder="Your nickname"

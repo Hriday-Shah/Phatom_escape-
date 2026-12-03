@@ -121,13 +121,13 @@
 #pe-lobby-players,
 #pe-lobby-side,
 #pe-lobby-actions {
-  background: rgb(18 14 24 / 0.74);
+  background: rgb(20 16 14 / 0.72);
   backdrop-filter: blur(3px);
   border-radius: var(--pe-radius, 12px);
   padding: 8px 10px;
 }
 #pe-lobby-actions {
-  background: rgb(16 12 22 / 0.92);
+  background: rgb(20 16 14 / 0.92);
   border-top: 2px solid var(--pe-bezel);
 }
 #pe-lobby-settings { max-height: min(60vh, 420px); overflow: auto; }
