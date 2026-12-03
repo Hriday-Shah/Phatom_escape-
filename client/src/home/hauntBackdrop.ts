@@ -306,8 +306,9 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
   let skipCurrent: (() => void) | null = null;
   return {
     setScene(next: HauntScene) {
-      // Back on Home (the main menu): the login loop again. The lobby view keeps the held close-up.
-      if (next === 'home' && joinTimer == null) joinMs = null;
+      // Back on Home (the main menu): always the plain login loop, never a held or running
+      // login-lobby (that only plays from an explicit Create / Join). The lobby keeps the close-up.
+      if (next === 'home' && scene !== 'home') { skipCurrent?.(); joinMs = null; }
       if (next === 'still') { skipCurrent?.(); joinMs = null; }
       scene = next;
       last = 0;
@@ -331,6 +332,7 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
           skipCurrent = null;
           root.removeEventListener('pointerdown', skip, true);
           joinMs = Infinity; // hold the end state (the close-up, Phantom window f1); remaining cues dropped
+          delete canvas!.dataset.transition;
           paint(performance.now());
           resolve();
         };
@@ -339,6 +341,7 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
         // a tap anywhere skips; the tap still reaches the menu (no preventDefault)
         root.addEventListener('pointerdown', skip, { capture: true, once: true });
         joinMs = 0;
+        canvas!.dataset.transition = 'login-lobby'; // observable by tests; cleared when done
         joinTimer = window.setInterval(() => {
           const el = performance.now() - t0;
           if (isReduced) {
