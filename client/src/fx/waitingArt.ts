@@ -24,6 +24,23 @@ export function clockMotion(timeSec: number, remainingMs: number | null, hush = 
   return { pend, min: -Math.PI / 2 + (d / 60) * Math.PI * 2, hour: -Math.PI / 2 + (d / 3600) * Math.PI * 2 };
 }
 
+/** Countdown rects on foyer_clock (lobbies.md): SS in the face, M:SS across the case. */
+export const COUNTDOWN_RECT_FACE = { x: 14, y: 20, w: 12, h: 8 } as const;
+export const COUNTDOWN_RECT_HMS = { x: 8, y: 20, w: 24, h: 8 } as const;
+
+/**
+ * foyer_clock_digits frames for the remaining time: up to 99 s as two digits (SS, face rect),
+ * longer as M:SS (colon = frame 10, case rect; capped at 9:59). Null when there is no countdown.
+ */
+export function countdownGlyphs(remainingMs: number | null | undefined): { frames: number[]; rect: typeof COUNTDOWN_RECT_FACE | typeof COUNTDOWN_RECT_HMS } | null {
+  if (remainingMs == null || !Number.isFinite(remainingMs)) return null;
+  const s = Math.ceil(Math.max(0, remainingMs) / 1000);
+  if (s <= 99) return { frames: [Math.floor(s / 10), s % 10], rect: COUNTDOWN_RECT_FACE };
+  const c = Math.min(599, s);
+  const ss = c % 60;
+  return { frames: [Math.floor(c / 60), 10, Math.floor(ss / 10), ss % 10], rect: COUNTDOWN_RECT_HMS };
+}
+
 /** Pendulum frame 0..4 (-14..+14 deg) from the swing (-1..1). */
 export function pendulumFrame(pend: number): number {
   return Math.max(0, Math.min(4, Math.round((pend + 1) * 2)));
@@ -141,8 +158,14 @@ export function paintFoyer(ctx: CanvasRenderingContext2D, tall: boolean, ms: num
   drawImg(ctx, 'foyer_clock', cx, cy);
   const cm = clockMotion(o.handsAt ?? t / 1000, o.handsAt != null ? null : o.remainingMs ?? null, !!o.hush);
   drawFrame(ctx, 'foyer_clock_pendulum', o.pendulum ?? (o.still || o.hush ? 2 : pingPong(t, 5, 1000)), 18, 48, cx + 11, cy + 44);
-  drawHand(ctx, 'foyer_clock_hand_hour', cm.hour, 9, cx, cy);
-  drawHand(ctx, 'foyer_clock_hand_minute', cm.min, 12, cx, cy);
+  // A running countdown shows digits (1x, 6 px stride) and hides the hands + their pivot.
+  const digits = o.handsAt == null && animImg('foyer_clock_digits') ? countdownGlyphs(o.remainingMs) : null;
+  if (digits) {
+    digits.frames.forEach((f, i) => drawFrame(ctx, 'foyer_clock_digits', f, 6, 8, cx + digits.rect.x + i * 6, cy + digits.rect.y));
+  } else {
+    drawHand(ctx, 'foyer_clock_hand_hour', cm.hour, 9, cx, cy);
+    drawHand(ctx, 'foyer_clock_hand_minute', cm.min, 12, cx, cy);
+  }
   const spots = foyerAvatarSpots(o.avatars?.length ?? 0, tall);
   let look = o.portrait;
   if (look == null) {
@@ -166,8 +189,8 @@ export function paintFoyer(ctx: CanvasRenderingContext2D, tall: boolean, ms: num
 
 /** Closer-camera attic (lobbies.md / manifest, rework 2). The Phantom is drawn at 2x. */
 export const ATTIC = {
-  wide: { w: 480, h: 270, bg: 'attic_backdrop_wide', hook: [240, 47] as const, base: 256, scratch: [400, 70] as const, fogY: [208, 220] as const, pace: [90, 390] as const },
-  tall: { w: 270, h: 480, bg: 'attic_backdrop_tall', hook: [135, 67] as const, base: 452, scratch: [196, 100] as const, fogY: [404, 416] as const, pace: [48, 222] as const },
+  wide: { w: 480, h: 270, bg: 'attic_backdrop_wide', hook: [240, 47] as const, base: 256, scratch: [384, 70] as const, fogY: [208, 220] as const, pace: [90, 390] as const },
+  tall: { w: 270, h: 480, bg: 'attic_backdrop_tall', hook: [135, 67] as const, base: 452, scratch: [174, 100] as const, fogY: [404, 416] as const, pace: [48, 222] as const },
 } as const;
 
 /** Bulb swing frame (0-4, ping-pong over 2.4 s) and the light on the walls (0.2-1). */
