@@ -16,6 +16,7 @@ import {
 } from './phantomHideItems';
 import { hidingComplete } from './phantomHideSlots';
 import { DEV_SKIP_HIDING } from '../logic/devFlags';
+import { qaHooksAllowed } from '../config/debugFlags';
 import {
   endAvatarRoster,
   playEndAnim,
@@ -320,8 +321,30 @@ function bindHideMenu(): void {
   backdrop.addEventListener('click', (ev) => {
     if (ev.target === backdrop) setMenuOpen(false);
   });
+  // Keep Phaser / joystick from seeing these pointers. Do not preventDefault —
+  // that would swallow the pan the item list needs to scroll.
+  for (const ev of ['pointerdown', 'touchstart', 'mousedown']) {
+    backdrop.addEventListener(ev, (e) => e.stopPropagation());
+  }
 
+  const TAP_PX = 10;
+  let press: { x: number; y: number; id: number; dragged: boolean } | null = null;
+  kinds.addEventListener('pointerdown', (ev) => {
+    press = { x: ev.clientX, y: ev.clientY, id: ev.pointerId, dragged: false };
+  });
+  kinds.addEventListener('pointermove', (ev) => {
+    if (!press || ev.pointerId !== press.id) return;
+    if (Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > TAP_PX) press.dragged = true;
+  });
+  kinds.addEventListener('pointercancel', () => { press = null; });
   kinds.addEventListener('click', (ev) => {
+    const dragged = !!press?.dragged;
+    press = null;
+    if (dragged) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     const btn = (ev.target as HTMLElement | null)?.closest('button[data-slot-id]') as HTMLButtonElement | null;
     if (!btn || btn.disabled) return;
     menuPickId = btn.dataset.slotId!;
@@ -538,4 +561,39 @@ export function showOpenDoorButton(on: boolean, click?: () => void): void {
   if (!b) return;
   b.hidden = !on;
   b.onclick = on && click ? click : null;
+}
+
+
+/** Fill the choose-item list and open it. Used by the touch-scroll Playwright check. */
+export function openHideMenuForTest(count = 24): void {
+  bindHideMenu();
+  const kinds = el('pe-hide-kinds');
+  if (!kinds) return;
+  kinds.replaceChildren();
+  for (let i = 0; i < count; i++) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pe-hide-item';
+    b.dataset.slotId = `test:${i}`;
+    const label = document.createElement('span');
+    label.textContent = `Test item ${i + 1}`;
+    b.append(label);
+    kinds.appendChild(b);
+  }
+  menuPickId = null;
+  confirmedSlot = null;
+  refreshKindButtons();
+  syncSelectEnabled();
+  setMenuOpen(true);
+}
+
+export function hideMenuPickIdForTest(): string | null {
+  return menuPickId;
+}
+
+if (typeof window !== 'undefined' && qaHooksAllowed()) {
+  (window as unknown as { __PE_HIDE_MENU__?: unknown }).__PE_HIDE_MENU__ = {
+    openWithSlots: openHideMenuForTest,
+    selectedId: hideMenuPickIdForTest,
+  };
 }

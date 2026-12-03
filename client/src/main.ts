@@ -14,6 +14,7 @@ import { hideWaitingRoom, showWaitingRoom } from './lobby/WaitingRoom';
 import { setAudioMode } from './audio/director';
 import { playCinematic } from './fx/cinematics';
 import { configureEndScreen, showEscapeResult, hideEscapeResult, hideChaseStartCue } from './ui/phantomHud';
+import { eventAllowsTouchScroll } from './ui/touchScroll';
 
 // Production builds must not leave window.Phaser (or __PE_GAME__) for the console.
 if (typeof window !== 'undefined' && !isDevOrQaBuild()) {
@@ -22,8 +23,9 @@ if (typeof window !== 'undefined' && !isDevOrQaBuild()) {
 
 // Prevent iOS Safari bounce and zoom
 document.addEventListener('touchmove', (e) => {
-  // The homepage's views may scroll (How to play on a short landscape phone).
-  if ((e.target as Element | null)?.closest?.('.pe-screen')) return;
+  // Homepage views, the Phantom item menu, and any overflow:auto scroller must
+  // keep native touch pans. preventDefault here is only for iOS bounce / zoom.
+  if (eventAllowsTouchScroll(e.target)) return;
   e.preventDefault();
 }, { passive: false });
 
