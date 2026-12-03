@@ -17,6 +17,8 @@ import { testWaitingArt } from './waitingArtTest';
 import { testAudioFear } from './audioFearTest';
 import { testSfxHooks } from './sfxHookTest';
 import { testSfxGaps } from './sfxGapTest';
+import { testMusicScore } from './musicScoreTest';
+import { runMusicRenderPlay } from './musicRenderPlay';
 import { runClickSfxPlay } from './clickSfxPlay';
 import { runHomeMenuPlay } from './homeMenuPlay';
 import { runHideMenuScrollPlay } from './hideMenuScrollPlay';
@@ -63,6 +65,7 @@ try {
   testAudioFear();
   testSfxHooks();
   testSfxGaps();
+  testMusicScore();
   runLobbyTest();
   runFacingFilterTest();
   await runNetTest();
@@ -86,6 +89,7 @@ try {
   await runHomeMenuPlay();
   await runHideMenuScrollPlay();
   await runLoginLobbyTriggerPlay();
+  await runMusicRenderPlay();
   runCombatTest();
   runPickupTest();
   runBugBatchTest();
