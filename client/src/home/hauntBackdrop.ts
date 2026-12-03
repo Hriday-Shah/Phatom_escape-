@@ -6,12 +6,12 @@
  * and reduced motion holds still frames (the transition becomes a 300 ms crossfade).
  */
 import {
-  animImg, drawFrame, drawImg, ease, hash01, preloadAnim, sceneBuffer, span, tileX,
+  animImg, avatarSheet, drawFrame, drawImg, ease, hash01, preloadAnim, sceneBuffer, span, tileX,
 } from '../fx/animAssets';
 import { sting } from '../audio/director';
 import type { SfxName } from '../audio/sfx';
 
-export type HauntScene = 'login' | 'home' | 'still';
+export type HauntScene = 'login' | 'home' | 'lobby' | 'still';
 
 export const HAUNT_FPS = 20;
 export const LOGIN_LOBBY_MS = 2500;
@@ -30,17 +30,60 @@ export const LOGIN_ART = {
     /** Panel safe area: centred 40% x 62% (no bats / fireflies / beams inside). */
     safe: { x: 144, y: 51, w: 192, h: 168 },
   },
+  /**
+   * Phone portrait (phone-layout NOTES.md): the castle band is the top 340 CSS px of 390x844,
+   * drawn at an integer 2x (1 art px = 2 CSS px), centred: login_mansion (150x112) at CSS (45,72)
+   * = art (60,36). Hill and mist sit under the door, ending around CSS y 340 (art 170); the
+   * card starts at CSS 360 (art 180), so nothing busy goes below art y 178.
+   */
   tall: {
     w: 270, h: 480,
-    mansion: { key: 'login_mansion_far', win: 'login_mansion_far_windows', x: 81, y: 14, w: 108 },
-    door: { x: 136, y: 88 },
-    treeA: { x: 170, y: 330 }, treeB: { x: 0, y: -8 }, cloudsY: 120,
-    mist: [420, 442] as const,
-    bats: [[30, 150, 0], [220, 128, 1]] as const,
-    flies: [[30, 420], [200, 440], [120, 462]] as const,
-    safe: { x: 22, y: 101, w: 226, h: 278 },
+    mansion: { key: 'login_mansion', win: 'login_mansion_windows', x: 60, y: 36, w: 150 },
+    door: { x: 136, y: 146 },
+    treeA: { x: 196, y: 26 }, treeB: { x: -22, y: 44 }, cloudsY: 6,
+    mist: [150, 162] as const,
+    bats: [[30, 18, 0], [220, 10, 1]] as const,
+    flies: [[34, 160], [226, 168], [120, 174]] as const,
+    /** Players' feet in the phone lobby (CSS y ~322). */
+    feetY: 161,
+    safe: { x: 0, y: 178, w: 270, h: 302 },
+  },
+  /**
+   * Phone landscape (NOTES.md): castle column CSS 0-500, side panel from CSS 516. Same 480x270
+   * art at 2x anchored LEFT, the mansion near CSS (110,71) = art (55,96) with oy -121 CSS.
+   */
+  phone: {
+    w: 480, h: 270,
+    mansion: { key: 'login_mansion', win: 'login_mansion_windows', x: 55, y: 96, w: 150 },
+    door: { x: 131, y: 206 },
+    treeA: { x: 196, y: 108 }, treeB: { x: -24, y: 150 }, cloudsY: 10,
+    mist: [210, 232] as const,
+    bats: [[20, 30, 0], [120, 40, 1], [200, 24, 2]] as const,
+    flies: [[30, 236], [110, 250], [222, 232]] as const,
+    feetY: 235,
+    /** The side panel (CSS x >= 516 -> art >= 258). */
+    safe: { x: 254, y: 0, w: 226, h: 270 },
   },
 } as const;
+
+export type HauntLayout = 'laptop' | 'phonePortrait' | 'phoneLandscape';
+/** Phone layouts below 1024 CSS px wide (NOTES.md); laptop / desktop keeps the old framing. */
+export function hauntLayout(cssW: number, cssH: number): HauntLayout {
+  if (cssW >= 1024) return 'laptop';
+  return cssH >= cssW ? 'phonePortrait' : 'phoneLandscape';
+}
+/** Phone art scale (CSS px per art px): an integer 2x when that still covers, else plain cover. */
+export function phoneArtScale(cssW: number, cssH: number, artW: number, artH: number): number {
+  const base = Math.max(cssW / artW, cssH / artH);
+  return base <= 2 ? 2 : base;
+}
+/** Phone-lobby avatar feet (art px) for `n` players, centred on the door, one staggered row. */
+export function lobbyAvatarSpots(n: number, layout: 'phonePortrait' | 'phoneLandscape'): Array<{ x: number; y: number }> {
+  const L = layout === 'phonePortrait' ? LOGIN_ART.tall : LOGIN_ART.phone;
+  const step = n > 5 ? 18 : 22;
+  const x0 = L.door.x - ((n - 1) * step) / 2;
+  return Array.from({ length: n }, (_, i) => ({ x: Math.round(x0 + i * step), y: L.feetY + (i % 2 ? -3 : 0) }));
+}
 
 /** Mansion close-up (the end of login-lobby; the door scenes start from the same shot). */
 export const FACADE = {
@@ -78,8 +121,13 @@ export function flickerFrame(ms: number, stepMs: number, seed = 0): number {
   return Math.floor(hash01(step, seed) * 4) % 4;
 }
 
-function paintLogin(ctx: CanvasRenderingContext2D, tall: boolean, ms: number, still: boolean, batBoost = 1, flickerMs = 190, zoomFx: { x: number; y: number } | null = null): void {
-  const L = tall ? LOGIN_ART.tall : LOGIN_ART.wide;
+type LoginArt = (typeof LOGIN_ART)['wide' | 'tall' | 'phone'];
+function artFor(layout: HauntLayout, tall: boolean): LoginArt {
+  if (tall) return LOGIN_ART.tall;
+  return layout === 'phoneLandscape' ? LOGIN_ART.phone : LOGIN_ART.wide;
+}
+
+function paintLogin(ctx: CanvasRenderingContext2D, tall: boolean, ms: number, still: boolean, batBoost = 1, flickerMs = 190, zoomFx: { x: number; y: number } | null = null, L: LoginArt = tall ? LOGIN_ART.tall : LOGIN_ART.wide, avatars: readonly string[] = []): void {
   const T = tall ? 'tall' : 'wide';
   const t = still ? 0 : ms;
   ctx.clearRect(0, 0, L.w, L.h);
@@ -87,11 +135,18 @@ function paintLogin(ctx: CanvasRenderingContext2D, tall: boolean, ms: number, st
   tileX(ctx, 'login_clouds', (t / 1000) * 4, L.cloudsY, L.w);
   const treeF = still ? 0 : [0, 1, 2, 3, 2, 1][Math.floor(t / 250) % 6];
   drawFrame(ctx, 'login_tree_b', treeF, 72, 110, L.treeB.x, L.treeB.y);
-  if (tall) drawImg(ctx, 'login_hill_far', 0, 58);
+  if (tall) drawImg(ctx, 'login_hill_far', 0, 118);
   const m = L.mansion;
   drawImg(ctx, m.key, m.x, m.y);
-  drawFrame(ctx, m.win, still ? 0 : flickerFrame(t, flickerMs, 3), m.w, tall ? 81 : 112, m.x, m.y);
-  drawImg(ctx, `login_ground_${T}`, 0, tall ? 330 : 180);
+  drawFrame(ctx, m.win, still ? 0 : flickerFrame(t, flickerMs, 3), m.w, 112, m.x, m.y);
+  if (tall) {
+    // the lawn runs from under the door down behind the card (the lobby sheet shows some of it)
+    drawImg(ctx, 'login_ground_tall', 0, 140);
+    ctx.fillStyle = '#0b0d14';
+    ctx.fillRect(0, 290, L.w, L.h - 290);
+  } else {
+    drawImg(ctx, 'login_ground_wide', 0, 180);
+  }
   drawFrame(ctx, 'login_tree_a', treeF, 96, 150, L.treeA.x, L.treeA.y);
   const mist = animImg('login_mist');
   if (mist) {
@@ -115,6 +170,12 @@ function paintLogin(ctx: CanvasRenderingContext2D, tall: boolean, ms: number, st
       if (insideRect(x + 4, y + 4, L.safe)) continue;
       drawFrame(ctx, 'fx_firefly', Math.floor(t / 166) + i, 9, 9, x, y);
     }
+  }
+  // phone lobby: the party waits on the hill in front of the door (avatar_cine 1x art = 2x CSS)
+  for (let i = 0; i < avatars.length && L !== LOGIN_ART.wide; i++) {
+    const sp = lobbyAvatarSpots(avatars.length, tall ? 'phonePortrait' : 'phoneLandscape')[i];
+    const sheet = avatarSheet(avatars[i]);
+    if (sheet) drawFrame(ctx, sheet, 12 + ((still ? 0 : Math.floor(t / 166)) + i) % 6, 32, 32, sp.x - 16, sp.y - 30);
   }
   drawImg(ctx, `login_vignette_${T}`, 0, 0);
 }
@@ -142,6 +203,8 @@ export interface HauntHandle {
   setScene(scene: HauntScene): void;
   /** The `login-lobby` transition (2500 ms, tap-skippable). Kept under its old name. */
   playJoinZoom(): Promise<void>;
+  /** Lobby party colours (hex), drawn on the hill in the phone lobby. */
+  setAvatars(hexes: readonly string[]): void;
   destroy(): void;
 }
 
@@ -166,6 +229,8 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
   let joinMs: number | null = null;
   let joinTimer: number | null = null;
 
+  /** Lobby party colours (phone lobby: drawn on the hill; the laptop lobby has its own foyer art). */
+  let lobbyAvatars: readonly string[] = [];
   const reducedQ = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const reduced = () => !!reducedQ?.matches;
   const visible = () => !root.hidden && typeof document !== 'undefined' && !document.hidden && scene !== 'still';
@@ -189,7 +254,10 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
   const paint = (now: number): void => {
     if (!dest || !canvas) return;
     const w = canvas.width, h = canvas.height, isTall = tall();
-    const L = isTall ? LOGIN_ART.tall : LOGIN_ART.wide;
+    const cssW = root.clientWidth || window.innerWidth, cssH = root.clientHeight || window.innerHeight;
+    const layout = hauntLayout(cssW, cssH);
+    const L = artFor(layout, isTall);
+    const dpr = w / Math.max(1, cssW);
     const still = reduced();
     const ms = now - start;
     dest.fillStyle = '#07060d';
@@ -198,11 +266,15 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
     const fac = sceneBuffer('facade', L.w, L.h);
     if (!sky || !fac) return;
     // wide: anchor RIGHT when the sides crop (the mansion is in the right third); tall: anchor TOP
+    const phone = layout !== 'laptop';
     const cover = (src: HTMLCanvasElement, zoom: number, fx: number, fy: number, alpha = 1) => {
-      const base = Math.max(w / src.width, h / src.height);
+      // phones: an integer 2x CSS scale where it covers; portrait centred / top, landscape LEFT
+      const base = phone ? phoneArtScale(cssW, cssH, src.width, src.height) * dpr : Math.max(w / src.width, h / src.height);
       const s = base * zoom;
-      const bx = isTall ? (w - src.width * base) / 2 : w - src.width * base;
-      const by = isTall ? 0 : (h - src.height * base) / 2;
+      const bx = isTall ? (w - src.width * base) / 2 : layout === 'phoneLandscape' ? 0 : w - src.width * base;
+      const by = isTall ? 0 : layout === 'phoneLandscape'
+        ? Math.min(0, Math.max(h - src.height * base, 71 * dpr - LOGIN_ART.phone.mansion.y * base))
+        : (h - src.height * base) / 2;
       const k = 0; // zoom about the target: the mansion stays where it is (outside the menu)
       const tx = bx + fx * base + (w / 2 - (bx + fx * base)) * k;
       const ty = by + fy * base + (h / 2 - (by + fy * base)) * k;
@@ -231,15 +303,17 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
       dest.globalAlpha = 1;
       return { s, ox, oy };
     };
-    if (joinMs == null) {
-      paintLogin(sky, isTall, ms, still);
+    // phone lobby (NOTES.md): the castle stays in its band with the party on the hill
+    const phoneLobby = phone && scene === 'lobby' && joinTimer == null;
+    if (joinMs == null || phoneLobby) {
+      paintLogin(sky, isTall, ms, still, 1, 190, null, L, phoneLobby ? lobbyAvatars : []);
       cover(sky.canvas, 1, L.door.x, L.door.y);
       return;
     }
     const jm = Math.min(joinMs, LOGIN_LOBBY_MS);
     const k = loginLobbyAt(jm);
     if (k.closeUp < 1) {
-      paintLogin(sky, isTall, ms, still, k.batBoost, k.flickerMs, L.door);
+      paintLogin(sky, isTall, ms, still, k.batBoost, k.flickerMs, L.door, L);
       const map = cover(sky.canvas, k.zoom, L.door.x, L.door.y);
       // two soft beams from the hill, 30 px left / right of the door, sweeping +-20 deg (second lags)
       if (k.beamA > 0 && !still) {
@@ -312,6 +386,11 @@ export function mountHauntBackdrop(root: HTMLElement): HauntHandle {
       if (next === 'still') { skipCurrent?.(); joinMs = null; }
       scene = next;
       last = 0;
+      paint(performance.now());
+    },
+    setAvatars(hexes: readonly string[]) {
+      if (hexes.length) void preloadAnim('characters').then(() => paint(performance.now()));
+      lobbyAvatars = [...hexes];
       paint(performance.now());
     },
     playJoinZoom(): Promise<void> {

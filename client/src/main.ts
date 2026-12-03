@@ -11,7 +11,7 @@ import { serverFromUrl } from './net/serverConfig';
 import { confirmLeave, hideQuitButton, showQuitButton } from './ui/QuitButton';
 import { hideOverlay, setHomeHandler } from './net/NetOverlay';
 import { hideWaitingRoom, showWaitingRoom } from './lobby/WaitingRoom';
-import { setAudioMode, sting } from './audio/director';
+import { setAudioMode } from './audio/director';
 import { playCinematic } from './fx/cinematics';
 import { configureEndScreen, showEscapeResult, hideEscapeResult, hideChaseStartCue } from './ui/phantomHud';
 
@@ -190,7 +190,7 @@ function startGame(info: StartInfo, fromLobby: boolean): void {
   if (info.net) info.net.inGame = true; // connection ends now show the in-game end screen
   // The door opens when the game starts (never on entering the lobby). Online, GameScene plays
   // door-game on the round's first phase; the offline house has no phases, so play it here.
-  if (fromLobby && !info.net) { void playCinematic('door-game', { role: 'player' }); sting('door-open'); }
+  if (fromLobby && !info.net) void playCinematic('door-game', { role: 'player' }); // creak at 900 is its cue
   const ac = new AbortController();
   const on = (t: EventTarget, ev: string, f: (e: any) => void) => t.addEventListener(ev, f, { signal: ac.signal });
   // History: the game is the top entry (it replaces the lobby's); Back pops it -> confirm.

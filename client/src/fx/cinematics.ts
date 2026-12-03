@@ -60,16 +60,27 @@ export function searchSconceFrame(ms: number, i: number): number | null {
   return d < 0.5 ? 3 : d < 0.9 ? 4 : 5;
 }
 
-/** Spec-timed one-shot audio per kind. GameScene already stings `phase` (and `door-open` for
- * door-game) at the start, so those are not repeated here. Dropped on skip. */
+/**
+ * Spec-timed one-shot audio per kind (transition-*.md): the ONLY place these cues fire, so
+ * each lands on its beat (GameScene no longer stings `phase` / `door-open` at the cut).
+ * Dropped on skip; with reduced motion only `chime` / `phase` play, at the start.
+ */
 export const CINE_CUES: Record<CineKind, ReadonlyArray<readonly [number, SfxName]>> = {
   'door-foyer': [[200, 'door-open'], [1800, 'footstep']],
-  'door-game': [[0, 'chime']],
-  'attic-in': [[1000, 'footstep'], [1400, 'footstep'], [1600, 'claw']],
-  'attic-out': [],
-  'search-start': [],
+  // the clock strikes, the door creaks open on door_creak f1 (900), the match begins (2200)
+  'door-game': [[0, 'chime'], [900, 'door-open'], [2200, 'phase']],
+  // cut to the attic (phase), two footsteps on her walk, the claw on scratch stage 0 (1600)
+  'attic-in': [[0, 'phase'], [1000, 'footstep'], [1400, 'footstep'], [1600, 'claw']],
+  // the camera lands back on the main floor
+  'attic-out': [[2200, 'phase']],
+  // the hunt begins (the clock hush is a state hook: on at 0, off at the end)
+  'search-start': [[2300, 'phase']],
   'login-lobby': [],
 };
+/** Reduced motion keeps only the round signals, at the start (no motion beats to land on). */
+export function reducedCues(kind: CineKind): Array<readonly [number, SfxName]> {
+  return CINE_CUES[kind].filter((c) => c[1] === 'chime' || c[1] === 'phase').map((c) => [0, c[1]] as const);
+}
 
 const GROUPS: Record<CineKind, AnimGroup[]> = {
   'door-foyer': ['mansion', 'door', 'foyer', 'login'],
@@ -396,7 +407,7 @@ export function playCinematic(kind: CineKind, opts: CineOpts = {}): Promise<void
   const reduced = prefersReduced();
   const duration = cineDurationMs(reduced, kind);
   const start = performance.now();
-  const cues = reduced ? [] : CINE_CUES[kind].map((c) => ({ at: c[0], name: c[1], fired: false }));
+  const cues = (reduced ? reducedCues(kind) : CINE_CUES[kind]).map((c) => ({ at: c[0], name: c[1], fired: false }));
   let raf = 0, settled = false, cutAt = 0;
   let resolve!: () => void;
   const done = new Promise<void>((r) => { resolve = r; });
@@ -427,7 +438,10 @@ export function playCinematic(kind: CineKind, opts: CineOpts = {}): Promise<void
     const el = now - start;
     let ms: number, alpha = 1;
     if (cutAt) { ms = CINE_MS; alpha = 1 - (now - cutAt) / CINE_SKIP_MS; }
-    else if (reduced) { ms = CINE_MS; alpha = Math.min(1, el / duration); }
+    else if (reduced) {
+      ms = CINE_MS; alpha = Math.min(1, el / duration);
+      for (const c of cues) if (!c.fired) { c.fired = true; sting(c.name); }
+    }
     else {
       ms = Math.min(CINE_MS, el);
       for (const c of cues) if (!c.fired && ms >= c.at) { c.fired = true; sting(c.name); }

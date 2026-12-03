@@ -6,8 +6,11 @@ import {
   CINE_KINDS, CINE_MS, SEARCH_START,
   cineDurationMs, cineEase, cineProgress,
   cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition,
-  sconceDimProgress, doorSwingFrame, doorCreakFrame, searchSconceFrame, CINE_CUES,
+  sconceDimProgress, doorSwingFrame, doorCreakFrame, searchSconceFrame, CINE_CUES, reducedCues,
 } from '../fx/cinematics';
+import { END_JINGLE_FALLBACK_MS, END_TIMING, flushEndJingle, hasPendingEndJingle, queueEndJingle } from '../fx/endings';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { shouldPlayChaseStartCue } from '../logic/chaseCue';
 
 export function testCinematics(): void {
@@ -36,7 +39,35 @@ export function testCinematics(): void {
   if (searchSconceFrame(0, 0) !== null || searchSconceFrame(300, 0) !== 3 || searchSconceFrame(620, 0) !== 5 || searchSconceFrame(620, 1) !== null || searchSconceFrame(1500, 1) !== 5) {
     throw new Error('search-start sconces 0→3→4→5 at 300 + i×700 ms');
   }
-  if (CINE_CUES['attic-in'].map((c) => c.join(':')).join(',') !== '1000:footstep,1400:footstep,1600:claw') throw new Error('attic-in cues');
+  // cues line up with the art (transition-*.md): one table, each on its beat
+  const cueStr = (k: keyof typeof CINE_CUES) => CINE_CUES[k].map((c) => c.join(':')).join(',');
+  if (cueStr('attic-in') !== '0:phase,1000:footstep,1400:footstep,1600:claw') throw new Error('attic-in cues');
+  if (cueStr('door-game') !== '0:chime,900:door-open,2200:phase') throw new Error('door-game cues: chime, creak on f1, phase');
+  if (doorCreakFrame(900) !== 1 || doorCreakFrame(899) !== 0) throw new Error('door-open lands on door_creak f1');
+  if (cueStr('attic-out') !== '2200:phase') throw new Error('attic-out phase at 2200');
+  if (cueStr('search-start') !== '2300:phase') throw new Error('search-start phase at 2300');
+  if (cueStr('login-lobby') !== '') throw new Error('login-lobby cues live on the backdrop timeline');
+  for (const k of CINE_KINDS) {
+    const names = CINE_CUES[k].map((c) => c[1]);
+    if (new Set(names.filter((n) => n !== 'footstep')).size !== names.filter((n) => n !== 'footstep').length) throw new Error(`${k}: a cue fires twice`);
+  }
+  if (reducedCues('door-game').map((c) => c.join(':')).join(',') !== '0:chime,0:phase') throw new Error('reduced: round signals at the start');
+  if (reducedCues('attic-in').map((c) => c.join(':')).join(',') !== '0:phase') throw new Error('reduced attic-in: phase only');
+  // nothing else stings these at the cut any more (they would double / land early)
+  const src = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+  const game = src('../scenes/GameScene.ts');
+  if (/playCinematic\([^)]*\);\s*\n\s*sting\('phase'\)/.test(game)) throw new Error('GameScene stings phase at the cinematic cut');
+  if (/cine === 'door-game'\) sting\('door-open'\)/.test(game)) throw new Error('GameScene stings door-open at the door cut');
+  if (/playEndJingle\(/.test(game)) throw new Error('GameScene plays the end jingle before the doors');
+  if (/sting\('door-open'\)/.test(src('../main.ts'))) throw new Error('offline start stings door-open at the cut');
+  // the end jingle waits for the doors (slam at 760); a fallback fires it if no end shot runs
+  if (Math.round(END_TIMING.shutBy * 2500) !== 760) throw new Error('slam at 760');
+  if (END_JINGLE_FALLBACK_MS <= 760 + 400) throw new Error('fallback after the slam (+ art wait)');
+  queueEndJingle('phantom-wins');
+  if (!hasPendingEndJingle()) throw new Error('jingle queued');
+  flushEndJingle();
+  if (hasPendingEndJingle()) throw new Error('jingle flushed once');
+  flushEndJingle();
   if (CINE_CUES['door-foyer'].map((c) => c.join(':')).join(',') !== '200:door-open,1800:footstep') throw new Error('door-foyer cues');
   for (const k of CINE_KINDS) for (const [at] of CINE_CUES[k]) if (at < 0 || at > CINE_MS) throw new Error('cue inside the shot');
 
@@ -91,5 +122,5 @@ export function testCinematics(): void {
   setClockHush(false);
   if (isClockHushed()) throw new Error('clock hush should clear');
 
-  console.log('  ✓ skippable 2–3s kinds, player/phantom mapping, hide-click, sconce stagger');
+  console.log('  ✓ skippable 2–3s kinds, player/phantom mapping, hide-click, sconce stagger, cues on their beats, end jingle on the doors');
 }

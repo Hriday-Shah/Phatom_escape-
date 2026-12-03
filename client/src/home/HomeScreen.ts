@@ -23,6 +23,7 @@ import { OFFLINE_JOIN_TEXT, joinPrompt } from './joinPrompt';
 import { mountHauntBackdrop, type HauntHandle } from './hauntBackdrop';
 import { playCinematic, registerLoginLobby } from '../fx/cinematics';
 import { bindAudioDirector, setAudioMode, unlockAudio } from '../audio/director';
+import './phone.css'; // phone layouts (after home/lobby CSS so they win below 1024 px)
 export { OFFLINE_JOIN_TEXT, joinPrompt };
 
 export interface StartInfo {
@@ -118,8 +119,18 @@ export class HomeScreen {
       if (e.key === 'Escape' && (this.current === 'howto' || this.current === 'story')) { this.lastByKeyboard = true; history.back(); }
     });
     on(window, 'popstate', (e: PopStateEvent) => this.onPop(e.state));
+    // The default "Enter a 6-character code" hint is marked so the tight phone-landscape column
+    // can drop it; real messages (errors, Joining…) always show.
+    const hint = joinPrompt(false, false);
+    const syncHint = () => { this.joinMessage.dataset.hint = String(this.joinMessage.textContent === hint); };
+    if (typeof MutationObserver === 'function') {
+      const mo = new MutationObserver(syncHint);
+      mo.observe(this.joinMessage, { childList: true, characterData: true, subtree: true });
+      this.ac.signal.addEventListener('abort', () => mo.disconnect());
+    }
     this.renderSound();
     this.renderJoin();
+    syncHint();
     this.haunt = mountHauntBackdrop(this.root);
     // login → lobby plays in the login art layer (z 0), below the menu
     const haunt = this.haunt;
@@ -213,7 +224,7 @@ export class HomeScreen {
     this.current = view;
     for (const [k, el] of Object.entries(this.views)) el.hidden = k !== view;
     if (view !== 'main') this.views[view].scrollTop = 0;
-    this.haunt?.setScene(view === 'main' ? 'home' : 'login');
+    this.haunt?.setScene(view === 'main' ? 'home' : view === 'lobby' ? 'lobby' : 'login');
     // Keyboard users land on the view's first control and back on the opener on return; after
     // a pointer, focus moves silently to the view (no ring: :focus-visible only, R10).
     if (view === 'main') {
@@ -336,6 +347,7 @@ export class HomeScreen {
         if (history.state?.[HISTORY_KEY] === 'lobby') history.back(); else this.show('main');
         this.homeMessage.textContent = ENDED_TEXT[reason];
       },
+      onAvatars: (hexes) => this.haunt?.setAvatars(hexes),
     }, server);
     // A resumed seat in a started room went straight into the game (the homepage is closed):
     // no lobby history entry on top of the game's.
