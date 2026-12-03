@@ -21,6 +21,8 @@ export interface LobbyCallbacks {
   onStart(self: LobbyPlayer, settings: LobbySettings): void;
   /** Online only: the room ended for this player (kicked, connection lost). */
   onEnded?(reason: 'kicked' | 'lost' | 'closed'): void;
+  /** The party's colours (hex) changed: the phone lobby draws them on the hill outside. */
+  onAvatars?(hexes: string[]): void;
 }
 
 /** Online services can also end on their own (kicked / connection lost). */
@@ -220,7 +222,9 @@ export class LobbyScreen {
     $('pe-lobby-ready-count').textContent = others.length ? `${ready}/${others.length} ready` : 'waiting for players';
     const focusedKick = (document.activeElement as HTMLElement | null)?.closest?.('.pe-lobby-kick') as HTMLElement | null;
     const keepFocusOn = focusedKick && this.list.contains(focusedKick) ? focusedKick.dataset.playerId : undefined;
-    this.art?.setAvatars(s.players.map((p) => PLAYER_COLOURS.find((c) => c.id === p.colour)?.hex ?? PLAYER_COLOURS[0].hex));
+    const hexes = s.players.map((p) => PLAYER_COLOURS.find((c) => c.id === p.colour)?.hex ?? PLAYER_COLOURS[0].hex);
+    this.art?.setAvatars(hexes);
+    this.cb.onAvatars?.(hexes);
     this.list.replaceChildren(...s.players.map((p) => {
       const li = document.createElement('li');
       li.className = 'pe-lobby-player'; li.dataset.playerId = p.id;

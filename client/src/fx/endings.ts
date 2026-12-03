@@ -8,7 +8,30 @@
 import { cineProgress } from './cinematics';
 import { PLAYER_COLOURS, type ColourId } from '../lobby/lobby';
 import { animImg, avatarSheet, drawFrame, drawImg, ease, hash01, preloadAnim, span } from './animAssets';
-import { sting } from '../audio/director';
+import { playEndJingle, setAudioMode, sting } from '../audio/director';
+
+/**
+ * The result jingle lands on the doors (endings.md: Phantom slam 760 ms, escape doors 180 ms),
+ * not when the result arrives. The game queues it; the end shot fires it on its door cue, or
+ * at once on skip / end / reduced motion, or after a fallback delay if no end shot runs.
+ */
+export const END_JINGLE_FALLBACK_MS = 1800;
+let pendingJingle: string | null = null;
+let jingleTimer: ReturnType<typeof setTimeout> | null = null;
+export function queueEndJingle(result: string | undefined): void {
+  setAudioMode('ended'); // the game music stops now; the jingle waits for the doors
+  pendingJingle = result ?? 'ended';
+  if (jingleTimer != null) clearTimeout(jingleTimer);
+  jingleTimer = setTimeout(flushEndJingle, END_JINGLE_FALLBACK_MS);
+}
+export function flushEndJingle(): void {
+  if (jingleTimer != null) { clearTimeout(jingleTimer); jingleTimer = null; }
+  if (pendingJingle == null) return;
+  const r = pendingJingle;
+  pendingJingle = null;
+  playEndJingle(r);
+}
+export function hasPendingEndJingle(): boolean { return pendingJingle != null; }
 
 export const END_MS = 2500;
 export const END_REDUCED_MS = 300;
@@ -375,6 +398,7 @@ export function playEndAnim(opts: {
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', onResize);
     if (running?.done === done) running = null;
+    flushEndJingle(); // skipped before the doors, or reduced motion: the jingle still plays
     resolve();
     // land on the final frame (also after a tap-skip)
     void groups.then(() => { if (!running && canvas.width > 1) drawEndTo(canvas, 1, result, avatars, END_MS / 1000, banner); });
@@ -389,9 +413,9 @@ export function playEndAnim(opts: {
     sizeCanvas(canvas);
     const el = started ? now - start : 0;
     const u = cineProgress(el, duration);
-    if (reduced) drawEndTo(canvas, 1, result, avatars, END_MS / 1000, banner, u);
+    if (reduced) { flushEndJingle(); drawEndTo(canvas, 1, result, avatars, END_MS / 1000, banner, u); }
     else {
-      for (const c of cues) if (!c.fired && el >= c.at) { c.fired = true; sting(c.name); }
+      for (const c of cues) if (!c.fired && el >= c.at) { c.fired = true; sting(c.name); flushEndJingle(); }
       drawEndTo(canvas, u, result, avatars, el / 1000, banner);
     }
     if (started && u >= 1) finish();

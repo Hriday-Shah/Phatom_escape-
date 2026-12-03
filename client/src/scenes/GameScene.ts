@@ -13,7 +13,8 @@ import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, phantomHouseIsLit } fr
 import { hideWaitingRoom, setWaitingAvatars, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
 import { preloadAnim } from '../fx/animAssets';
 import { cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition, playCinematic, preloadCinematics, type CineOpts } from '../fx/cinematics';
-import { playEndJingle, setAudioMode, setFearLevel, sting } from '../audio/director';
+import { setAudioMode, setFearLevel, sting } from '../audio/director';
+import { queueEndJingle } from '../fx/endings';
 import { approachFear, playerFearTarget, phantomFearTarget, type Point } from '../audio/fear';
 import { bedroomHideError } from '../logic/bedroomHide';
 import { endScreenCopy } from '../logic/endScreen';
@@ -468,16 +469,16 @@ export class GameScene extends Phaser.Scene {
     }
     if (cine) {
       // Fire-and-forget: never await, so server clocks are not held.
+      // its spec-timed cues (phase, door-open, chime...) live in CINE_CUES
       void playCinematic(cine, this.cineOpts(role));
-      sting('phase');
     }
-    // Players had no cine (and so no sting) at chase start; cue every role.
-    // The Phantom keeps attic-out. sting('phase') is de-duped if the cine just fired it.
+    // Chase start: the cue (sting + flash + banner) for every role; the Phantom also gets
+    // attic-out, whose own phase lands when the camera reaches the main floor (2200 ms).
     if (shouldPlayChaseStartCue(prevPhase, view.phase)) showChaseStartCue();
     else if (view.phase !== 'chase') hideChaseStartCue();
     if (cine === 'attic-in') this.atticInPlayed = true;
-    if (view.phase === 'hiding' && cine === 'door-game') sting('door-open');
-    if (view.phase === 'search' || view.phase === 'chase' || view.phase === 'hiding') setAudioMode('game');
+    // door-game creaks on its own beat and switches to game audio at its end (also on skip)
+    if ((view.phase === 'search' || view.phase === 'chase' || view.phase === 'hiding') && cine !== 'door-game') setAudioMode('game');
     if (phantomSearch) this.setWaiting(true, 'phantom-search');
     else this.setWaiting(waiting);
     const blind = !waiting && !phantomSearch && role === 'phantom' && !canSeeInside(role, view.phase);
@@ -623,7 +624,7 @@ export class GameScene extends Phaser.Scene {
     showEscapeResult(copy.title, copy.summary, view.result, roster, net?.selfId, view.winnerId);
     if (this.lastEndJingle !== view.result) {
       this.lastEndJingle = view.result ?? 'ended';
-      playEndJingle(view.result);
+      queueEndJingle(view.result); // lands on the doors (slam 760 / open 180), endings.md
     }
   }
 
@@ -710,8 +711,7 @@ export class GameScene extends Phaser.Scene {
     const kind = cinematicForHideClick(this.roundRole ?? 'player', this.roundPhaseName ?? '');
     if (!kind) return;
     this.atticInPlayed = true;
-    void playCinematic(kind, this.cineOpts(this.roundRole ?? 'player'));
-    sting('phase');
+    void playCinematic(kind, this.cineOpts(this.roundRole ?? 'player')); // phase at 0 is its cue
   }
 
   private tryPhantomHide(): boolean {
