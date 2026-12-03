@@ -18,7 +18,47 @@ export interface RetryUntilOpts {
   giveUp?: (e: unknown) => boolean;
 }
 
-const FIRST_DELAYS_MS = [200, 400, 800];
+export const FIRST_DELAYS_MS = [200, 400, 800];
+
+/** Backoff between reconnect attempts: short at first, then RECONNECT_RETRY_MS. */
+export function reconnectBackoffMs(attempt: number, retryMs = RECONNECT_RETRY_MS): number {
+  return attempt < FIRST_DELAYS_MS.length ? FIRST_DELAYS_MS[attempt]! : retryMs;
+}
+
+/**
+ * What to do on a reconnect tick. The seat window is wall-clock from the drop, but a
+ * hidden / frozen tab must not be given up: wait until it is visible, then try once more.
+ */
+export type ReconnectTickAction = 'attempt' | 'wait' | 'give-up';
+export function nextReconnectAction(s: {
+  now: number;
+  until: number;
+  hidden: boolean;
+  lastChanceTried: boolean;
+}): ReconnectTickAction {
+  if (s.now < s.until) return 'attempt';
+  if (s.hidden) return 'wait';
+  if (!s.lastChanceTried) return 'attempt';
+  return 'give-up';
+}
+
+/** A sleep that `nudge()` can cut short (visibility / online). */
+export function createNudgeableSleep(): { sleep: (ms: number) => Promise<void>; nudge: () => void } {
+  let wake: (() => void) | null = null;
+  return {
+    sleep(ms: number): Promise<void> {
+      return new Promise((resolve) => {
+        const t = setTimeout(resolve, ms);
+        wake = () => { clearTimeout(t); resolve(); };
+      });
+    },
+    nudge(): void { wake?.(); },
+  };
+}
+
+export function tabIsHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
 
 function errorText(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e) return String((e as { message: unknown }).message ?? '');
@@ -49,7 +89,7 @@ export async function retryUntil<T>(attempt: () => Promise<T>, opts: RetryUntilO
     } catch (e) {
       last = e;
       if (opts.giveUp?.(e)) throw e;
-      const wait = i < FIRST_DELAYS_MS.length ? FIRST_DELAYS_MS[i]! : retryMs;
+      const wait = reconnectBackoffMs(i, retryMs);
       i += 1;
       if (now() + wait > opts.until) break;
       await sleep(wait);

@@ -14,9 +14,9 @@ import type {
   ColourId, LobbyPlayer, LobbyResult, LobbyService, LobbySettings, LobbyState,
 } from '../lobby/lobby';
 import {
-  CLOSE_CONSENTED, HEARTBEAT_MS, WAKE_MAX_MS, SILENCE_DROP_MS, CLOSE_FLOOD, CLOSE_KICKED, HeardNoise, JoinFailure, ItemPayload, MapPayload, NoisePayload, PaceView, PhasePayload, PoseTuple, RECONNECT_RETRY_MS, RECONNECT_WINDOW_MS, RoundPayload, isFootstepNoise,
+  HEARTBEAT_MS, WAKE_MAX_MS, SILENCE_DROP_MS, CLOSE_FLOOD, CLOSE_KICKED, HeardNoise, JoinFailure, ItemPayload, MapPayload, NoisePayload, PaceView, PhasePayload, PoseTuple, RECONNECT_WINDOW_MS, RoundPayload, isFootstepNoise,
 } from './protocol';
-import { reconnectRoomGone, retryUntil, resumeWindowMs } from './resumeSeat';
+import { createNudgeableSleep, nextReconnectAction, reconnectBackoffMs, reconnectRoomGone, retryUntil, resumeWindowMs, tabIsHidden } from './resumeSeat';
 import { authoritativePoseMap, phaseEntriesFor, readBearings, type WirePose } from '../logic/interest';
 import type { EscapeCode } from '../logic/escapeCode';
 import type { RoundPublic } from '../logic/itemRound';
@@ -206,6 +206,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     this.ingestPoses({ p: early.poses, drop: early.drop }, false);
     stopEarly();
     this.attach(room);
+    this.listenWake();
   }
 
   /** Wire a (new or reconnected) room to this service. */
@@ -301,8 +302,9 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     room.onLeave((code) => {
       if (room !== this.room || this.left || this.ended || this.status === 'reconnecting') return;
       if (this.kicked || code === CLOSE_KICKED) return this.end('kicked');
-      if (code === CLOSE_CONSENTED) return this.end('closed');
       if (code === CLOSE_FLOOD) return this.end('lost');
+      // 4000 (CLOSE_CONSENTED) and 1000/1001/1006 are treated as a drop: a deliberate
+      // Leave already set this.left, and a real room shutdown fails the rejoin quickly.
       void this.reconnectLoop();
     });
   }
@@ -336,34 +338,96 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   private end(r: EndReason): void {
     if (this.ended) return;
     this.ended = true;
+    this.unlistenWake();
     saveSeat(null);
     this.ends.emit(r);
   }
 
-  /** Dropped: retry with the reconnection token until the server's seat window runs out. */
+  private droppedAt = 0;
+  private wakeSleep = createNudgeableSleep();
+  private wakeUnsub: (() => void) | null = null;
+
+  /** visibilitychange / pageshow / online: never Leave; retry if the socket died or we were mid-retry. */
+  private listenWake(): void {
+    this.unlistenWake();
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const onWake = () => this.onWake();
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('pageshow', onWake);
+    window.addEventListener('online', onWake);
+    this.wakeUnsub = () => {
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('pageshow', onWake);
+      window.removeEventListener('online', onWake);
+    };
+  }
+
+  private unlistenWake(): void {
+    this.wakeUnsub?.();
+    this.wakeUnsub = null;
+  }
+
+  private socketOpen(): boolean {
+    return !!this.room?.connection?.isOpen;
+  }
+
+  /** Foreground or back online: cut the backoff and start/continue a rejoin. Do not Leave. */
+  private onWake(): void {
+    if (this.left || this.ended) return;
+    if (tabIsHidden()) return;
+    if (this.status === 'connected' && this.socketOpen()) {
+      try { this.room.send('hb', {}); } catch { /* socket raced closed */ }
+      return;
+    }
+    this.wakeSleep.nudge();
+    void this.reconnectLoop();
+  }
+
+  /**
+   * Dropped: retry with the reconnection token until the server's seat window runs out.
+   * A hidden / frozen phone does not give up or clear the token; becoming visible always
+   * gets one last attempt, even if the clock ran out while the tab was asleep.
+   */
   private async reconnectLoop(): Promise<void> {
     if (this.status === 'reconnecting') return; // already retrying (watchdog + late close event)
     this.status = 'reconnecting';
     this.statuses.emit('reconnecting');
-    const until = Date.now() + RECONNECT_WINDOW_MS;
+    if (!this.droppedAt) this.droppedAt = Date.now();
+    const until = this.droppedAt + RECONNECT_WINDOW_MS;
     const token = this.room.reconnectionToken || loadSeat(this.server)?.token;
-    if (!token) { if (!this.left) this.end('lost'); return; }
-    while (!this.left && Date.now() < until) {
+    if (!token) {
+      while (!this.left && !this.ended && tabIsHidden()) await this.wakeSleep.sleep(1000);
+      if (!this.left && !this.ended) this.end('lost');
+      return;
+    }
+    let attempt = 0;
+    let lastChanceTried = false;
+    while (!this.left && !this.ended) {
+      const hidden = tabIsHidden();
+      const action = nextReconnectAction({ now: Date.now(), until, hidden, lastChanceTried });
+      if (action === 'give-up') break;
+      if (action === 'wait') {
+        await this.wakeSleep.sleep(1000);
+        continue;
+      }
+      if (Date.now() >= until) lastChanceTried = true;
       try {
         const room = await new Client(this.server).reconnect(token);
         if (this.left) { void room.leave(true); return; }
+        this.droppedAt = 0;
         this.attach(room);
         this.status = 'connected';
         this.statuses.emit('connected');
         return;
       } catch (e) {
-        // Room gone: stop at once. "Invalid or expired" can also mean the server hasn't noticed
-        // the drop yet (no seat held so far), so that one keeps retrying until the window ends.
-        if (/disposed|not found/i.test(String((e as any)?.message ?? ''))) break;
-        await new Promise((r) => setTimeout(r, RECONNECT_RETRY_MS));
+        // "Invalid or expired" can mean the server hasn't noticed the drop yet — keep retrying.
+        // A disposed room, once the tab is visible, is hopeless (the seat is gone).
+        if (reconnectRoomGone(e) && !hidden) break;
+        await this.wakeSleep.sleep(reconnectBackoffMs(attempt));
+        attempt += 1;
       }
     }
-    if (!this.left) this.end('lost');
+    if (!this.left && !this.ended) this.end('lost');
   }
 
   /** Host a new room on `server`. */
@@ -487,6 +551,7 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
   leave(): void {
     if (this.left) return;
     this.left = true;
+    this.unlistenWake();
     saveSeat(null);
     // Nothing more reaches the (torn-down) lobby / game after a deliberate leave.
     for (const e of [this.changes, this.poses, this.mapEv, this.spot, this.spotRejected, this.spots, this.leftEv, this.ends, this.statuses, this.phaseEv, this.noiseEv, this.heldEv, this.correctEv, this.paceEv, this.catchEv, this.catchRejectedEv, this.shotEv, this.caughtEv]) e.clear();
