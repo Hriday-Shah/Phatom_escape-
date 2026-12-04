@@ -1,6 +1,6 @@
 /**
- * Temporary development switches. Flip these off (or delete the call sites)
- * before a public release. Skip hiding is on for now so a host can jump
- * straight into search while testing floors, lights, and later stages.
+ * Development switches. Skip hiding is off and its button / server message are gone:
+ * hiding ends only when the Phantom presses End hiding (every item placed, code set),
+ * or when the last Phantom leaves.
  */
-export const DEV_SKIP_HIDING = true;
+export const DEV_SKIP_HIDING = false;

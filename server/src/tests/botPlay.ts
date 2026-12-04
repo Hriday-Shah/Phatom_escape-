@@ -159,15 +159,8 @@ async function fetchItem(b: Bot, kind: string, variant: string | undefined, wher
 }
 const holding = (b: Bot) => b.items.find((i: any) => i.heldBy === b.id);
 
-async function gameA() {
-  log('\nGame A: hiding → search → chase → escape (1 Phantom + 3 players)');
-  const bots = await lobby(4, { phantoms: 1, searchMinutes: 1, chaseMinutes: 5, stunSeconds: 10, reloadMinutes: 1 });
-  sameEverywhere(bots, (b) => b.phase?.phase, 'hiding started');
-  const { phantom, players } = roleSplit(bots);
-  ok(players.length === 3, '3 players, 1 Phantom');
-  // Players wait outside: any move is held.
-  players[0]!.send('pos', { x: 300, y: 300, d: 0, m: 1, f: 0 }); await wait(300);
-  ok(players[0]!.held > 0, 'a waiting player cannot walk into the house during hiding');
+/** The Phantom walks the house and hides the kit (ground floor, not the bedroom), sets the code, ends hiding. */
+async function hideEverything(phantom: Bot): Promise<Map<string, string>> {
   // The Phantom walks the house and hides the kit (ground floor, not the bedroom), then sets the code.
   phantom.pose = phantom.serverPose ?? { x: 300, y: 430, f: 0 };
   const spots = groundSpots();
@@ -186,6 +179,19 @@ async function gameA() {
   ok(where.size === 13, 'the Phantom hid all 13 items by walking to each spot');
   phantom.send('setPaperCode', { code: CODE }); await wait(200);
   phantom.send('endHiding'); await wait(800);
+  return where;
+}
+
+async function gameA() {
+  log('\nGame A: hiding → search → chase → escape (1 Phantom + 3 players)');
+  const bots = await lobby(4, { phantoms: 1, searchMinutes: 1, chaseMinutes: 5, stunSeconds: 10, reloadMinutes: 1 });
+  sameEverywhere(bots, (b) => b.phase?.phase, 'hiding started');
+  const { phantom, players } = roleSplit(bots);
+  ok(players.length === 3, '3 players, 1 Phantom');
+  // Players wait outside: any move is held.
+  players[0]!.send('pos', { x: 300, y: 300, d: 0, m: 1, f: 0 }); await wait(300);
+  ok(players[0]!.held > 0, 'a waiting player cannot walk into the house during hiding');
+  const where = await hideEverything(phantom);
   sameEverywhere(bots, (b) => b.phase?.phase, 'search started on End hiding');
   for (const p of players) p.pose = p.phase.entries?.find((e: any) => e.id === p.id) ?? p.serverPose ?? { x: 300, y: 430, f: 0 };
   ok(players.every((p) => p.pose.y > 300), 'players were let in at the entrance');
@@ -295,8 +301,8 @@ async function gameB() {
   log('\nGame B: the Phantom catches everyone in chase');
   const bots = await lobby(4, { phantoms: 1, searchMinutes: 1, chaseMinutes: 5 });
   const { phantom, players } = roleSplit(bots);
-  phantom.send('skipHiding'); await wait(800);
-  ok(bots[0]!.phase.phase === 'search', 'Skip hiding (dev) starts search');
+  await hideEverything(phantom);
+  ok(bots[0]!.phase.phase === 'search', 'End hiding starts search');
   for (const p of players) p.pose = p.phase.entries?.find((e: any) => e.id === p.id) ?? p.serverPose!;
   // Spread the players: one upstairs, two on the ground floor.
   await Promise.all([

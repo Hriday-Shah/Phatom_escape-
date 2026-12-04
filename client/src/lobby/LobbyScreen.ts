@@ -6,7 +6,7 @@
 import './lobby.css';
 import '../fx/cinematics.css';
 import {
-  ColourId, DRAWER_NOISE, DrawerNoise, LobbyPlayer, LobbyService, LobbySettings, LobbyState, NUMERIC_SETTINGS,
+  ColourId, DRAWER_NOISE, DrawerNoise, LobbyPlayer, LobbyService, LobbySettings, LobbyState, PHANTOM_RANDOM, VISIBLE_NUMERIC_SETTINGS,
   NumericSettingDef, NumericSettingKey, PLAYER_COLOURS, maxPhantoms, parseSettingInput,
 } from './lobby';
 import { onlineInviteLink } from '../net/serverConfig';
@@ -32,8 +32,9 @@ const NOISE_LABEL: Record<DrawerNoise, string> = { off: 'Off', quiet: 'Quiet', n
 const numberText = (d: NumericSettingDef, v: number) => (d.unit ? `${v} ${d.unit}` : String(v));
 
 /** Setting -> its <select> id in index.html (restyle hooks). */
-export const SETTING_ELEMENT_IDS: Record<keyof LobbySettings, string> = {
-  hidingMinutes: 'pe-set-hiding',
+export type ShownSettingKey = Exclude<keyof LobbySettings, 'hidingMinutes'>;
+/** Setting -> its <select> id in index.html. Hiding time is not shown (hiding is untimed). */
+export const SETTING_ELEMENT_IDS: Record<ShownSettingKey, string> = {
   searchSeconds: 'pe-set-search',
   chaseMinutes: 'pe-set-chase',
   stunSeconds: 'pe-set-stun',
@@ -44,6 +45,7 @@ export const SETTING_ELEMENT_IDS: Record<keyof LobbySettings, string> = {
   sprintCooldownSeconds: 'pe-set-sprint-cd',
   phantoms: 'pe-set-phantoms',
   drawerNoise: 'pe-set-noise',
+  phantomPick: 'pe-set-phantom-pick',
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -61,7 +63,7 @@ export class LobbyScreen {
   private linkBox = $<HTMLInputElement>('pe-lobby-link');
   private selects = Object.fromEntries(
     Object.entries(SETTING_ELEMENT_IDS).map(([k, id]) => [k, $<HTMLSelectElement>(id)]),
-  ) as Record<keyof LobbySettings, HTMLSelectElement>;
+  ) as Record<ShownSettingKey, HTMLSelectElement>;
   private confirm = $<HTMLDialogElement>('pe-lobby-confirm');
   private colourBtns = new Map<ColourId, HTMLButtonElement>();
   private unsub: () => void;
@@ -91,8 +93,8 @@ export class LobbyScreen {
       sel.replaceChildren(...values.map((v) => { const o = document.createElement('option'); o.value = String(v); o.textContent = text(v); return o; }));
     };
     const range = (l: { min: number; max: number; step: number }) => { const r: number[] = []; for (let v = l.min; v <= l.max; v += l.step) r.push(v); return r; };
-    for (const d of NUMERIC_SETTINGS) {
-      const sel = this.selects[d.key];
+    for (const d of VISIBLE_NUMERIC_SETTINGS) {
+      const sel = this.selects[d.key as Exclude<NumericSettingKey, 'hidingMinutes'>];
       fill(sel, range(d), (v: number) => numberText(d, v));
       // '' / junk (or a refused value) reverts to the room's current value; never clamps to the min.
       on(sel, 'change', () => {
@@ -103,6 +105,10 @@ export class LobbyScreen {
     fill(this.selects.drawerNoise, [...DRAWER_NOISE.options], (v: DrawerNoise) => NOISE_LABEL[v]);
     on(this.selects.drawerNoise, 'change', () => {
       if (!this.svc.updateSettings({ drawerNoise: this.selects.drawerNoise.value as DrawerNoise }).ok) this.render(this.svc.getState());
+    });
+    // Phantom: Random or a picked player (options follow the player list in render()).
+    on(this.selects.phantomPick, 'change', () => {
+      if (!this.svc.updateSettings({ phantomPick: this.selects.phantomPick.value }).ok) this.render(this.svc.getState());
     });
 
     const settingsBtn = document.getElementById('pe-lobby-settings-btn');
@@ -264,14 +270,20 @@ export class LobbyScreen {
     $('pe-lobby-host-settings').hidden = !isHost;
     $('pe-lobby-settings-readonly').hidden = isHost;
     $('pe-lobby-settings-note').textContent = isHost ? '' : '(set by the host)';
-    for (const k of Object.keys(this.selects) as (keyof LobbySettings)[]) this.selects[k].value = String(s.settings[k]);
+    const pickSel = this.selects.phantomPick;
+    const pickOpts = [[PHANTOM_RANDOM, 'Random'], ...s.players.map((p) => [p.id, p.nickname])];
+    if (pickSel.options.length !== pickOpts.length || pickOpts.some(([v, t], i) => pickSel.options[i]?.value !== v || pickSel.options[i]?.textContent !== t)) {
+      pickSel.replaceChildren(...pickOpts.map(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; }));
+    }
+    for (const k of Object.keys(this.selects) as ShownSettingKey[]) this.selects[k].value = String(s.settings[k] ?? PHANTOM_RANDOM);
     // Phantoms: at most one fewer than the players (the room re-clamps as players come and go).
     const cap = maxPhantoms(s.players.length);
     for (const o of this.selects.phantoms.options) o.disabled = Number(o.value) > cap;
     const dl = $('pe-lobby-settings-readonly');
     dl.replaceChildren(...[
-      ...NUMERIC_SETTINGS.map((d) => [d.label, numberText(d, s.settings[d.key as NumericSettingKey])] as const),
+      ...VISIBLE_NUMERIC_SETTINGS.map((d) => [d.label, numberText(d, s.settings[d.key as NumericSettingKey])] as const),
       ['Drawer noise', NOISE_LABEL[s.settings.drawerNoise]] as const,
+      ['Phantom', s.players.find((p) => p.id === s.settings.phantomPick)?.nickname ?? 'Random'] as const,
     ].flatMap(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; return [dt, dd]; }));
 
     // Actions. The host has no Ready toggle (always ready).

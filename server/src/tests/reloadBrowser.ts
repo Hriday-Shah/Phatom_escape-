@@ -11,7 +11,7 @@ import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { chromium, type Browser, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
-import { HouseRoom } from '../HouseRoom';
+import { HouseRoom, ROOMS } from '../HouseRoom';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -133,29 +133,17 @@ async function reloadAndWait(page: Page, expect: 'lobby' | 'game', label: string
   }
 }
 
-async function skipHiding(pages: Page[]): Promise<void> {
-  for (const p of pages) {
-    const info = await gameInfo(p);
-    if (info.role !== 'phantom' && info.phase !== 'hiding') continue;
-    const visible = await p.locator('#pe-skip-hiding').isVisible().catch(() => false);
-    if (visible) {
-      await p.locator('#pe-skip-hiding').click();
-      return;
-    }
-  }
-  for (const p of pages) {
-    const clicked = await p.evaluate(() => {
-      const b = document.getElementById('pe-skip-hiding') as HTMLButtonElement | null;
-      if (!b) return false;
-      b.hidden = false;
-      const tools = document.getElementById('pe-hide-tools');
-      if (tools) (tools as HTMLElement).hidden = false;
-      b.click();
-      return true;
-    });
-    if (clicked) return;
-  }
-  throw new Error('could not click Skip hiding on either client');
+/**
+ * Skip hiding is gone and hiding is untimed (the Phantom ends it once every item is hidden
+ * and the code is set; botPlay covers that walk). This reload test only needs the later
+ * phases, so it ends hiding through the server's own forceSearch path (the one used when
+ * the last Phantom leaves) on the in-process room.
+ */
+function endHidingOnServer(code: string): void {
+  const logic = ROOMS.get(code);
+  if (!logic) throw new Error(`room ${code} not found`);
+  const r = logic.forceSearch();
+  if (!r.ok) throw new Error(`forceSearch failed: ${r.error}`);
 }
 
 async function main(): Promise<void> {
@@ -204,11 +192,11 @@ async function main(): Promise<void> {
 
     const hostInfo = await gameInfo(host);
     if (hidingAfter.phase === 'hiding' || hostInfo.phase === 'hiding') {
-      await skipHiding([host, player]);
+      endHidingOnServer(code);
       await until(async () => {
         const info = await gameInfo(host);
         return info.phase === 'search' || info.phase === 'chase';
-      }, 15_000, 'search or chase after skip');
+      }, 15_000, 'search or chase after hiding ends');
     }
 
     const searchBefore = await gameInfo(player);

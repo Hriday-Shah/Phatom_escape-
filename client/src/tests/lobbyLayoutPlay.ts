@@ -115,11 +115,24 @@ export async function runLobbyLayoutPlay(): Promise<void> {
         await assertActionsReachable(page, role, `${role} ${vp.name} settings scrolled`);
         const colours = await page.locator('#pe-lobby-colour-grid .pe-colour').count();
         assert.equal(colours, 8, `${role} ${vp.name}: expected 8 colour buttons, got ${colours}`);
+        // No dev Skip hiding control and no Hiding time field anywhere; Phantom pick is there.
+        assert.equal(await page.locator('#pe-skip-hiding').count(), 0, 'no Skip hiding button in the DOM');
+        assert.equal(await page.locator('#pe-set-hiding').count(), 0, 'no Hiding time field');
+        assert.equal(await page.getByText('Hiding time').count(), 0, 'no Hiding time label / read-only row');
+        if (role === 'host') {
+          const opts = await page.locator('#pe-set-phantom-pick option').allTextContents();
+          assert.equal(opts[0], 'Random', 'Phantom pick defaults to Random');
+          assert.ok(opts.length >= 3, `Phantom pick lists the players (${opts.join(', ')})`);
+          assert.equal(await page.locator('#pe-set-phantom-pick').inputValue(), 'random');
+        } else {
+          const ro = await page.locator('#pe-lobby-settings-readonly').innerText();
+          assert.match(ro, /Phantom\s+Random/, 'players see the Phantom pick read-only');
+        }
         await page.close();
       }
     }
 
-    console.log('  lobby-layout Playwright: Start/Leave reachable, settings open/closed, host/player, 5 viewports ok');
+    console.log('  lobby-layout Playwright: Start/Leave reachable, settings open/closed, host/player, 5 viewports ok; no Skip hiding / Hiding time, Phantom pick shown');
   } finally {
     await browser?.close();
     await vite?.close();

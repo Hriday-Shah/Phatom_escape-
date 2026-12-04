@@ -1433,23 +1433,55 @@ test('end hiding requires every kit item and a Phantom-set paper code; a timer c
   assert.equal(h.endHiding(phantom).ok, false);
 });
 
-test('dev skip hiding auto-places leftovers, sets a code, and starts search', () => {
-  assert.equal(DEV_SKIP_HIDING, true, 'the temporary Skip hiding flag is on (turn off before release)');
+test('Skip hiding is gone: flag off, no server path; hiding stays until End hiding', () => {
+  assert.equal(DEV_SKIP_HIDING, false, 'the dev Skip hiding flag is off');
   const h = room(2, () => 0);
+  assert.equal(typeof (h as unknown as { skipHiding?: unknown }).skipHiding, 'undefined', 'no skipHiding on the server');
   h.start('s0', 0);
-  const phantom = sessionRole(h, 'phantom');
-  const player = sessionRole(h, 'player');
-  h.addUnplacedItem('stun_gun');
-  assert.equal(h.items!.codeSetByPhantom, false);
-  assert.equal(h.skipHiding(player).error, 'not-allowed', 'a waiting player cannot skip');
-  const r = h.skipHiding(phantom);
-  assert.equal(r.ok, true, r.error);
-  assert.equal(h.roundView()!.phase, 'search');
-  assert.ok(h.items!.items.every((i) => i.spotId), 'leftovers were auto-placed');
-  assert.equal(h.items!.codeSetByPhantom, true);
-  const code = h.items!.code;
-  assert.equal(new Set(code).size, 4, 'a random four-colour code was set');
-  assert.equal(h.skipHiding(phantom).error, 'not-allowed', 'skip is hiding-only');
+  h.advance(30 * 60 * 1000);
+  assert.equal(h.roundView()!.phase, 'hiding', 'hiding is untimed (unchanged)');
+});
+
+test('Phantom pick: Random by default, host-only, picked player is the Phantom, leaving falls back to Random', () => {
+  // Default: Random (rng 0 keeps join order, so the first player).
+  const d = room(3, () => 0);
+  assert.equal(d.snapshot().settings.phantomPick, 'random', 'default is Random');
+  d.start('s0', 0);
+  assert.equal(sessionRole(d, 'phantom'), 's0', 'random pick (rng 0 = first)');
+
+  // Host picks the third player; others cannot change it; everyone sees it in room state.
+  const h = room(3, () => 0);
+  const p3 = h.playerId('s2')!;
+  assert.equal((h.updateSettings('s1', { patch: { phantomPick: p3 } }) as { error?: string }).error, 'not-host', 'non-host rejected');
+  assert.equal((h.updateSettings('s0', { patch: { phantomPick: 'p99' } }) as { error?: string }).error, 'bad-setting', 'must be a player in the room');
+  assert.equal((h.updateSettings('s0', { patch: { phantomPick: '<script>' } }) as { error?: string }).error, 'bad-setting', 'junk rejected');
+  assert.equal(h.updateSettings('s0', { patch: { phantomPick: p3 } }).ok, true);
+  assert.equal(h.snapshot().settings.phantomPick, p3, 'synced in lobby state');
+  h.start('s0', 0);
+  assert.equal(sessionRole(h, 'phantom'), 's2', 'the picked player is the Phantom');
+  assert.equal(h.roleOf(h.playerId('s0')!), 'player');
+
+  // The picked player leaves before start: back to Random.
+  const l = room(3, () => 0);
+  assert.equal(l.updateSettings('s0', { patch: { phantomPick: l.playerId('s2')! } }).ok, true);
+  l.leave('s2');
+  assert.equal(l.snapshot().settings.phantomPick, 'random', 'pick reset when they leave');
+  l.start('s0', 0);
+  assert.equal(sessionRole(l, 'phantom'), 's0', 'random again');
+
+  // Picked player dropped (not present) at start: Random for this round.
+  const a = room(3, () => 0);
+  assert.equal(a.updateSettings('s0', { patch: { phantomPick: a.playerId('s2')! } }).ok, true);
+  a.drop('s2');
+  a.start('s0', 0);
+  assert.equal(sessionRole(a, 'phantom'), 's0', 'absent pick falls back to Random');
+
+  // Two Phantoms: the pick is one of them, the other is random.
+  const two = room(4, () => 0);
+  assert.equal(two.updateSettings('s0', { patch: { phantoms: 2, phantomPick: two.playerId('s3')! } }).ok, true);
+  two.start('s0', 0);
+  const ph = ['s0', 's1', 's2', 's3'].filter((s) => two.roleOf(two.playerId(s)!) === 'phantom');
+  assert.deepEqual(ph, ['s0', 's3'], 'pick + one random');
 });
 
 test('dropping a picked-up key or a 4th item into the bedroom is still rejected', () => {

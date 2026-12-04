@@ -67,6 +67,16 @@ export function walkAnimKey(role: RoundRole, dir: string): string {
  * Pick `count` ids without replacement. `rng` returns a number in [0, 1).
  * A rng that always returns 0 keeps join order (the first ids).
  */
+/**
+ * The host's Phantom pick (a player id) is always a Phantom when that player is in `ids`;
+ * any further Phantoms (and a missing / 'random' pick) are chosen at random.
+ */
+export function pickPhantomsWithChoice(ids: readonly string[], count: number, pick: string | undefined, rng: () => number): string[] {
+  const n = Math.max(0, Math.min(Math.floor(count), ids.length));
+  if (!pick || n === 0 || !ids.includes(pick)) return pickPhantoms(ids, n, rng);
+  return [pick, ...pickPhantoms(ids.filter((id) => id !== pick), n - 1, rng)];
+}
+
 export function pickPhantoms(ids: readonly string[], count: number, rng: () => number): string[] {
   const pool = [...ids];
   const n = Math.max(0, Math.min(Math.floor(count), pool.length));

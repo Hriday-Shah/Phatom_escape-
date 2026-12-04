@@ -140,10 +140,15 @@ const players = phones.filter((p) => p !== phantom);
 await Promise.all(phones.map((p) => p.page.screenshot({ path: `${SHOTS}-hiding-${p.name}.png` })));
 
 console.log('Search');
-await tap(phantom, '#pe-skip-hiding');
-await wait(2500);
+// Skip hiding was removed and hiding is untimed: the Phantom has to hide every item and press
+// End hiding. This manual script does not walk the Phantom yet, so it stops at the hiding checks.
+if (!process.env.PE_PHANTOM_HIDES) {
+  console.log('Skip hiding was removed; this script stops after the hiding checks (see botPlay for End hiding).');
+  await browser.close();
+  process.exit(0);
+}
 let S = await Promise.all(phones.map(st));
-check(S.every((s) => s.phase === 'search'), 'Skip hiding moves every screen to search');
+check(S.every((s) => s.phase === 'search'), 'search everywhere');
 check(S.every((s) => /Search/i.test(s.line)), 'phase line shows search everywhere');
 // Spread out: one player takes the stairs up, two go to different rooms.
 const reachable = (p: P) => { try { pathOn(0, { x: 316, y: 430 }, p, {}); return true; } catch { return false; } };

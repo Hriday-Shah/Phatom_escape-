@@ -689,7 +689,6 @@ export class GameScene extends Phaser.Scene {
       items,
       codeSet: this.phantomCodeSet || !!this.phaseView?.codeSet,
       onEnd: () => { this.playAtticInFromHideClick(); net.sendEndHiding(); },
-      onSkip: () => { this.playAtticInFromHideClick(); net.sendSkipHiding?.(); },
       onSetCode: (code) => { net.sendSetPaperCode(code); this.phantomCodeSet = true; this.syncHideMenu(); },
     });
   }
