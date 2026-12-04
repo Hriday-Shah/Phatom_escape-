@@ -167,8 +167,6 @@
           <div id="pe-lobby-settings" class="pe-section" hidden>
             <h3>Room settings <span id="pe-lobby-settings-note" class="pe-tag"></span></h3>
             <div id="pe-lobby-host-settings">
-              <label for="pe-set-hiding"><span class="pe-set-label">Hiding time</span><span class="pe-set-hint">The Phantom hides items</span></label>
-              <select id="pe-set-hiding"></select>
               <label for="pe-set-search"><span class="pe-set-label">Search time</span><span class="pe-set-hint">The Phantom is blindfolded; players search</span></label>
               <select id="pe-set-search"></select>
               <label for="pe-set-chase"><span class="pe-set-label">Escape / chase time</span></label>
@@ -187,6 +185,8 @@
               <select id="pe-set-sprint-cd"></select>
               <label for="pe-set-phantoms"><span class="pe-set-label">Phantoms</span></label>
               <select id="pe-set-phantoms"></select>
+              <label for="pe-set-phantom-pick"><span class="pe-set-label">Phantom</span><span class="pe-set-hint">Random, or a player you pick</span></label>
+              <select id="pe-set-phantom-pick"></select>
               <label for="pe-set-noise"><span class="pe-set-label">Drawer noise</span><span class="pe-set-hint">How far the Phantom hears drawers</span></label>
               <select id="pe-set-noise"></select>
               <fieldset id="pe-audio-prefs">
@@ -258,7 +258,6 @@
     <button id="pe-hide-open" type="button" hidden>Choose item</button>
     <button id="pe-code-open" type="button" hidden>Code</button>
     <button id="pe-end-hiding" type="button" hidden disabled>End hiding</button>
-    <button id="pe-skip-hiding" type="button" hidden>Skip hiding</button>
   </div>
   <button id="pe-flashlight" type="button" hidden aria-pressed="true" aria-label="Flashlight">Light on</button>
   <button id="pe-spot-take" type="button" hidden>Pick up</button>

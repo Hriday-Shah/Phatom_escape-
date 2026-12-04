@@ -68,8 +68,6 @@ export interface GameLink {
   /** Hiding stage: take a placed item back into the hide menu. */
   sendUnhideItem(spotId: string): void;
   sendEndHiding(): void;
-  /** Dev-only: end hiding now (auto-place + random code if needed). */
-  sendSkipHiding(): void;
   sendSetPaperCode(code: string[]): void;
   sendUnlockBedroom(): void;
   sendCutWire(): void;
@@ -613,7 +611,6 @@ export class ColyseusLobbyService implements LobbyService, GameLink {
     if (!this.left) this.room.send('unhideItem', { spotId });
   }
   sendEndHiding(): void { if (!this.left) this.room.send('endHiding', {}); }
-  sendSkipHiding(): void { if (!this.left) this.room.send('skipHiding', {}); }
   sendSetPaperCode(code: string[]): void { if (!this.left) this.room.send('setPaperCode', { code }); }
   sendUnlockBedroom(): void { if (!this.left) this.room.send('unlockBedroom', {}); }
   sendCutWire(): void { this.send('cutWire', {}); }

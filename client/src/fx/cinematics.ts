@@ -477,8 +477,7 @@ export function cinematicForTransition(
 }
 
 /**
- * Attic-in plays when the Phantom commits hiding (End hiding, or Skip hiding when
- * DEV_SKIP_HIDING is on), not when search starts. Fire-and-forget on that click.
+ * Attic-in plays when the Phantom commits hiding (End hiding), not when search starts. Fire-and-forget on that click.
  */
 export function cinematicForHideClick(
   role: 'player' | 'phantom',

@@ -11,7 +11,7 @@ import {
   ColourId, DEFAULT_SETTINGS, DrawerNoise, LobbyPlayer, LobbyResult, LobbyRoom, LobbySettings, MAX_PLAYERS, PLAYER_COLOURS, maxPhantoms, validSettings,
 } from '../../client/src/lobby/lobby';
 import {
-  RoundPhase, RoundRole, canMove, canOpenSpot, canSeeInside, minutesToMs, searchDurationMs, pickPhantoms,
+  RoundPhase, RoundRole, canMove, canOpenSpot, canSeeInside, minutesToMs, searchDurationMs, pickPhantomsWithChoice,
 } from '../../client/src/logic/roundPhase';
 import {
   type InterestActor, type LosFn, interestSignature, mayShareExactPose, phaseEntriesFor, posesForViewer, teammateBearings, type WirePose,
@@ -31,13 +31,12 @@ import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/b
 import { hideInstanceAlreadyPlaced, hideVariantRequired } from '../../client/src/logic/hidePlacement';
 import { BEDROOM_DOOR_REACH, canPassBedroomDoor, nearBedroomDoor } from '../../client/src/logic/doorAccess';
 import { hidingComplete } from '../../client/src/ui/phantomHideSlots';
-import { makeEscapeCode, type EscapeCode } from '../../client/src/logic/escapeCode';
+import { type EscapeCode } from '../../client/src/logic/escapeCode';
 import {
   crossedMainDoor, emptyPuzzle, exitPose, isToyColour,
   nearMainDoor, outsideMainDoor, puzzleReady, stationRangeError, type PuzzleSnapshot,
 } from '../../client/src/logic/escapePuzzle';
 import { puzzleStation, type PuzzleStation } from '../../client/src/data/upperFloorLayout';
-import { DEV_SKIP_HIDING } from '../../client/src/logic/devFlags';
 import {
   CATCH_SERVER_RANGE, STUN_RANGE, THROW_RANGE, castRay, catchTarget, firstHit, unitAim, type Body,
 } from '../../client/src/logic/combat';
@@ -519,10 +518,17 @@ export class HouseLogic {
     return r;
   }
 
-  /** `phantoms` from the host settings, already capped, chosen at random. */
+  /**
+   * `phantoms` from the host settings, already capped. The host's Phantom pick is one of them
+   * when that player is still here and connected at start; otherwise (and for any extra
+   * Phantoms) they are chosen at random.
+   */
   private assignRoles(ids: string[]): void {
     const n = Math.min(this.lobby?.state.settings.phantoms ?? 1, maxPhantoms(ids.length));
-    const phantoms = new Set(pickPhantoms(ids, n, this.rng));
+    const pick = this.lobby?.state.settings.phantomPick;
+    const pickSession = pick ? this.sessionOf(pick) : undefined;
+    const present = !!pickSession && !this.away.has(pickSession);
+    const phantoms = new Set(pickPhantomsWithChoice(ids, n, present ? pick : undefined, this.rng));
     this.roles.clear();
     for (const id of ids) this.roles.set(id, phantoms.has(id) ? 'phantom' : 'player');
   }
@@ -1358,25 +1364,6 @@ export class HouseLogic {
   forceSearch(now = this.clockNow): { ok: boolean; error?: string } {
     if (!this.round || this.round.phase !== 'hiding') return { ok: false, error: 'not-allowed' };
     this.clockNow = Math.max(this.clockNow, now);
-    this.autoPlaceUnplaced();
-    this.enterNext();
-    this.phaseDirty = true;
-    return { ok: true };
-  }
-
-  /**
-   * Dev-only: the Phantom jumps from hiding to search. Auto-places leftovers and
-   * picks a random paper code if she has not set one. Gated by DEV_SKIP_HIDING.
-   */
-  skipHiding(session: string, now = Date.now()): { ok: boolean; error?: string } {
-    if (!DEV_SKIP_HIDING) return { ok: false, error: 'not-allowed' };
-    const by = this.bySession.get(session);
-    if (!by || !this.started || !this.round || !this.items) return { ok: false, error: 'not-started' };
-    if (this.round.phase !== 'hiding' || (this.roles.get(by) ?? 'player') !== 'phantom') {
-      return { ok: false, error: 'not-allowed' };
-    }
-    this.clockNow = Math.max(this.clockNow, now);
-    if (!this.items.codeSetByPhantom) this.items.setCode(makeEscapeCode(this.rng));
     this.autoPlaceUnplaced();
     this.enterNext();
     this.phaseDirty = true;

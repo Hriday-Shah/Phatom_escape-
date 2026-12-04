@@ -45,6 +45,7 @@ import { runWaitingQuitPlay } from './waitingQuitPlay';
 import { runCombatTest } from './combatTest';
 import { runPickupTest } from './pickupTest';
 import { runBugBatchTest } from './bugBatchTest';
+import { runHidingCleanupTest } from './hidingCleanupTest';
 
 console.log('Running tests...\n');
 
@@ -93,6 +94,7 @@ try {
   runCombatTest();
   runPickupTest();
   runBugBatchTest();
+  runHidingCleanupTest();
   console.log('\n✅ All tests passed!');
   process.exit(0);
 } catch (error) {

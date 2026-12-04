@@ -30,7 +30,10 @@ export function hoodieTint(colour: unknown): number {
 export type DrawerNoise = 'off' | 'quiet' | 'normal' | 'loud';
 
 export interface LobbySettings {
-  /** Hiding phase: the Phantom hides items, minutes. */
+  /**
+   * Legacy hiding time, minutes. Hiding is untimed (it ends when the Phantom ends it), so this
+   * stays at its default and is no longer shown or editable in the lobby.
+   */
   hidingMinutes: number;
   /** Search phase: the Phantom waits outside and players search, seconds. */
   searchSeconds: number;
@@ -52,17 +55,24 @@ export interface LobbySettings {
   phantoms: number;
   /** How loud opening / closing drawers is (how far the Phantom hears it). */
   drawerNoise: DrawerNoise;
+  /** Who is the Phantom: PHANTOM_RANDOM, or a lobby player id the host picked. */
+  phantomPick: string;
 }
 
-export type NumericSettingKey = Exclude<keyof LobbySettings, 'drawerNoise'>;
-export interface NumericSettingDef { key: NumericSettingKey; label: string; unit: 'min' | 's' | ''; min: number; max: number; step: number; default: number }
+/** `phantomPick` value for the default random Phantom. */
+export const PHANTOM_RANDOM = 'random';
+const PHANTOM_PICK_RE = /^(random|p\d{1,6})$/;
+
+export type NumericSettingKey = Exclude<keyof LobbySettings, 'drawerNoise' | 'phantomPick'>;
+/** `internal`: kept for clamping / defaults but not shown in the lobby. */
+export interface NumericSettingDef { key: NumericSettingKey; label: string; unit: 'min' | 's' | ''; min: number; max: number; step: number; default: number; internal?: boolean }
 
 /**
  * Numeric settings in display order (the host can change every one; players see them
  * read-only). `elementId` in LobbyScreen maps each to its #pe-set-* select.
  */
 export const NUMERIC_SETTINGS: readonly NumericSettingDef[] = [
-  { key: 'hidingMinutes', label: 'Hiding time', unit: 'min', min: 1, max: 10, step: 1, default: 5 },
+  { key: 'hidingMinutes', label: 'Hiding time', unit: 'min', min: 1, max: 10, step: 1, default: 5, internal: true },
   { key: 'searchSeconds', label: 'Search time', unit: 's', min: 15, max: 300, step: 15, default: 30 },
   { key: 'chaseMinutes', label: 'Escape / chase time', unit: 'min', min: 5, max: 40, step: 1, default: 20 },
   { key: 'stunSeconds', label: 'Stun duration', unit: 's', min: 10, max: 60, step: 5, default: 30 },
@@ -85,7 +95,11 @@ export const SETTING_LIMITS = {
 export const DEFAULT_SETTINGS: LobbySettings = {
   ...(Object.fromEntries(NUMERIC_SETTINGS.map((d) => [d.key, d.default])) as Record<NumericSettingKey, number>),
   drawerNoise: DRAWER_NOISE.default,
+  phantomPick: PHANTOM_RANDOM,
 };
+
+/** Settings the lobby shows (everything but internal ones). */
+export const VISIBLE_NUMERIC_SETTINGS = NUMERIC_SETTINGS.filter((d) => !d.internal);
 
 /** Snap to the setting's step and clamp into its range. */
 export function clampSetting(def: NumericSettingDef, v: number): number {
@@ -155,6 +169,11 @@ export function validSettings(cur: LobbySettings, patch: Partial<LobbySettings> 
     if (k === 'drawerNoise') {
       if (!DRAWER_NOISE.options.includes(v as DrawerNoise)) return null;
       next.drawerNoise = v as DrawerNoise;
+      continue;
+    }
+    if (k === 'phantomPick') {
+      if (typeof v !== 'string' || !PHANTOM_PICK_RE.test(v)) return null;
+      next.phantomPick = v;
       continue;
     }
     // Legacy alias: older clients and tests still send search time in minutes.
@@ -240,6 +259,8 @@ export class LobbyRoom {
     if (actor !== this.s.hostId) return fail('not-host');
     const next = validSettings(this.s.settings, patch);
     if (!next) return fail('bad-setting');
+    // A picked Phantom must be someone in the room.
+    if (next.phantomPick !== PHANTOM_RANDOM && !this.player(next.phantomPick)) return fail('bad-setting');
     this.s.settings = next;
     return ok;
   }
@@ -250,6 +271,7 @@ export class LobbyRoom {
     const i = this.s.players.findIndex((p) => p.id === target);
     if (i < 0) return fail('no-such-player');
     this.s.players.splice(i, 1);
+    this.fixPhantomPick();
     return ok;
   }
 
@@ -262,6 +284,13 @@ export class LobbyRoom {
       this.s.hostId = this.s.players[0].id;
       this.s.players.forEach((p) => (p.isHost = p.id === this.s.hostId));
     }
+    this.fixPhantomPick();
+  }
+
+  /** A picked Phantom who left falls back to Random. */
+  fixPhantomPick(): void {
+    const pick = this.s.settings.phantomPick;
+    if (pick && pick !== PHANTOM_RANDOM && !this.player(pick)) this.s.settings = { ...this.s.settings, phantomPick: PHANTOM_RANDOM };
   }
 
   /** The host can always start; the screen asks to confirm first when allReady() is false. */
@@ -278,6 +307,7 @@ export class LobbyRoom {
   capPhantoms(): void {
     const cap = maxPhantoms(this.s.players.length);
     if (this.s.settings.phantoms > cap) this.s.settings = { ...this.s.settings, phantoms: cap };
+    this.fixPhantomPick();
   }
 }
 
