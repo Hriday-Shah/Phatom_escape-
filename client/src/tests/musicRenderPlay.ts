@@ -55,10 +55,12 @@ export async function runMusicRenderPlay(): Promise<void> {
       out.menu = measure(await m.renderScoreOffline('menu', 0, 20, { seed: 5 }));
       out.dread = measure(await m.renderScoreOffline('game', 0.3, 30, { seed: 5 }));
       out.panic = measure(await m.renderScoreOffline('game', 1, 30, { seed: 5 }));
+      // Dread with the music-box melody (designer melody SPEC preview: seed 103, fear 0.25, 70 s).
+      out.melody = measure(await m.renderScoreOffline('game', 0.25, 70, { seed: 103 }));
       out.muted = measure(await m.renderScoreOffline('game', 1, 10, { seed: 5, muted: true }));
       return { out, cap: m.MUSIC_OUTPUT_PEAK as number };
     });
-    for (const k of ['menu', 'dread', 'panic'] as const) {
+    for (const k of ['menu', 'dread', 'panic', 'melody'] as const) {
       const s = stats.out[k];
       assert.equal(s.bad, 0, `${k}: no NaN/inf samples`);
       assert.ok(s.peak <= stats.cap + 0.005, `${k}: peak ${s.peak.toFixed(3)} <= cap ${stats.cap}`);
@@ -86,7 +88,7 @@ export async function runMusicRenderPlay(): Promise<void> {
     });
     assert.deepEqual(live, { game: true, muted: false, unmuted: true, hidden: false, shown: true, menu: true, ended: false }, 'scheduler follows bed/mute/visibility');
     const f = (k: string) => `${stats.out[k].rmsDb.toFixed(0)}`;
-    console.log(`  music render Playwright: peaks <= ${stats.cap} (menu ${f('menu')} / dread ${f('dread')} / panic ${f('panic')} dBFS rms), mute silent, scheduler stops on mute/hidden/end`);
+    console.log(`  music render Playwright: peaks <= ${stats.cap} (menu ${f('menu')} / dread ${f('dread')} / dread+melody ${f('melody')} / panic ${f('panic')} dBFS rms), mute silent, scheduler stops on mute/hidden/end`);
   } finally {
     await browser?.close();
     await vite?.close();

@@ -340,34 +340,93 @@ function placeChromeGrid(l: ShellLayout, cols: number, rows: number, avoid: read
   return loose ?? candidates[0] ?? { x: cluster.x, y: Math.max(0, cluster.y - TOUCH_MIN), w: TOUCH_MIN * cols, h: TOUCH_MIN * rows };
 }
 
-/**
- * Phantom hiding tools (Choose item, Code, End hiding, Skip hiding): a 2×2 panel
- * in the shell chrome next to the joystick / action cluster, never on the playfield.
- * Short portrait chrome uses a single 4-button row. Buttons stay at least 48 CSS px.
- */
-export function hidingToolsBox(l: ShellLayout): Box {
-  const cluster = buttonClusterBox(l);
-  const bandH = cluster.y - (l.screen.y + l.screen.h);
-  const avoid = l.logo.w > 0 && l.logo.h > 0 ? [l.logo] : [];
-  const pick = (cols: number, rows: number, clear: readonly Box[]): Box | null => {
-    const box = placeChromeGrid(l, cols, rows, clear);
-    return inChrome(box, l, clear) ? box : null;
-  };
-  const preferRow = l.portrait && bandH < TOUCH_MIN * 2 + 8;
-  const fits = preferRow
-    ? (pick(4, 1, avoid) ?? pick(2, 2, avoid))
-    : (pick(2, 2, avoid) ?? pick(4, 1, avoid));
-  if (fits) return fits;
-  // Very short chrome cannot clear the title and the joystick; keep tools off
-  // the playfield and stick (they may meet the title on tiny phones).
-  return preferRow
-    ? (pick(4, 1, []) ?? pick(2, 2, []) ?? placeChromeGrid(l, 4, 1, []))
-    : (pick(2, 2, []) ?? pick(4, 1, []) ?? placeChromeGrid(l, 2, 2, []));
+/** Phantom tool faces (designer spec phantom-buttons/SPEC.md): 24 art px at s = 2, label below. */
+export const HIDE_TOOL_FACE = 48;
+/** Label art (2x) under each face: 1 art px gap + 15 art px tall. */
+export const HIDE_TOOL_LABEL_H = 32;
+
+// Labels take no taps (pointer-events: none), so they only have to stay visible:
+// off the playfield, inside the shell, clear of the stick well, sockets and title.
+function labelsClear(box: Box, l: ShellLayout, avoid: readonly Box[]): boolean {
+  const scr = l.screen;
+  if (box.x + 0.5 < scr.x + scr.w && scr.x + 0.5 < box.x + box.w && box.y + 0.5 < scr.y + scr.h && scr.y + 0.5 < box.y + box.h) return false;
+  if (box.x < -0.5 || box.y < -0.5 || box.x + box.w > l.body.w + 0.5 || box.y + box.h > l.body.h + 0.5) return false;
+  if (overlap(box, l.well)) return false;
+  for (const b of Object.values(l.buttons)) if (overlap(box, b.socket)) return false;
+  return !avoid.some((e) => e.w > 0 && overlap(box, e));
 }
 
-/** 'row' when the box is a single wide strip (portrait chrome), else a 2×2 grid. */
-export function hidingToolsLayout(box: Box): 'row' | 'grid' {
-  return box.w > box.h * 1.5 ? 'row' : 'grid';
+export interface HidingToolsRow {
+  box: Box;
+  /** Space between faces (row: horizontal; column: below each label; grid: both). */
+  gap: number;
+  /** 'row' per spec; 'column' / 'grid' only in narrow odd shells ('grid' hides labels). */
+  layout: 'row' | 'column' | 'grid';
+}
+
+function legacyToolsBox(l: ShellLayout, cols: number, rows: number): Box | null {
+  const avoid = l.logo.w > 0 && l.logo.h > 0 ? [l.logo] : [];
+  for (const clear of [avoid, []]) {
+    const box = placeChromeGrid(l, cols, rows, clear);
+    if (inChrome(box, l, clear)) return box;
+  }
+  return null;
+}
+
+/**
+ * Phantom hiding tools (Choose item, Code, End hiding): a row of three 48 CSS px
+ * faces in the shell chrome, labels underneath, never on the playfield.
+ * Portrait: under the title, left of SPRINT and centred on it (spec: y 526,
+ * x 16 / 76 / 136 at 390x844). Landscape / desktop: in the left wing under the
+ * title (spec: y 44, x 2 / 50 / 98 at 844x390). Odd narrow shells fall back to a
+ * labelled column in the wing, then the nearest free chrome strip / 2x2 block.
+ */
+export function hidingToolsRow(l: ShellLayout): HidingToolsRow {
+  const F = HIDE_TOOL_FACE, dpr = l.dpr;
+  const logoBottom = l.logo.w > 0 && l.logo.h > 0 ? l.logo.y + l.logo.h : l.body.y;
+  const avoid = l.logo.w > 0 && l.logo.h > 0 ? [l.logo] : [];
+  const fits = (x: number, y: number, gap: number): HidingToolsRow | null => {
+    const box = { x: snapToDevice(x, dpr), y: snapToDevice(y, dpr), w: snapToDevice(F * 3 + gap * 2, dpr), h: F };
+    const labels = { x: box.x, y: box.y + F, w: box.w, h: HIDE_TOOL_LABEL_H };
+    if (!inChrome(box, l, avoid) || !labelsClear(labels, l, avoid)) return null;
+    return { box, gap: (box.w - F * 3) / 2, layout: 'row' };
+  };
+  const gapFor = (room: number) => Math.max(0, Math.min(12, Math.floor((room - F * 3) / 2)));
+  if (l.portrait) {
+    const sprint = l.buttons.sprint.button;
+    const y = Math.max(logoBottom + 4, Math.min(sprint.y + sprint.h / 2 - F / 2, l.well.y - 2 - F - HIDE_TOOL_LABEL_H));
+    const right = sprint.x - 12;
+    const left = l.well.x + 4;
+    const beside = l.well.x + l.well.w + 4;
+    const got = fits(left, y, gapFor(right - left)) ?? fits(beside, y, gapFor(right - beside));
+    if (got) return got;
+  } else {
+    const wing = l.bezel.x;
+    const gap = gapFor(wing - 4);
+    const x = Math.max(2, Math.floor((wing - (F * 3 + gap * 2)) / 2));
+    const got = fits(x, logoBottom + 16, gap);
+    if (got) return got;
+    // Narrow wing: a labelled column above the joystick.
+    const step = 4;
+    const col = {
+      x: snapToDevice(Math.max(2, (wing - F) / 2), dpr), y: snapToDevice(logoBottom + 8, dpr),
+      w: F, h: F * 3 + (HIDE_TOOL_LABEL_H + step) * 2,
+    };
+    const lastLabel = { x: col.x, y: col.y + col.h, w: F, h: HIDE_TOOL_LABEL_H };
+    if (inChrome(col, l, avoid) && labelsClear(lastLabel, l, avoid)) return { box: col, gap: HIDE_TOOL_LABEL_H + step, layout: 'column' };
+    // Very short wing: a 2x2 block of faces (labels hidden) at the top of the wing.
+    const blk = { x: snapToDevice(Math.max(2, (wing - F * 2 - step) / 2), dpr), y: snapToDevice(logoBottom + step, dpr), w: F * 2 + step, h: F * 2 + step };
+    if (inChrome(blk, l, avoid)) return { box: blk, gap: step, layout: 'grid' };
+  }
+  const strip = legacyToolsBox(l, 3, 1);
+  if (strip) return { box: strip, gap: Math.max(0, (strip.w - F * 3) / 2), layout: 'row' };
+  const block = legacyToolsBox(l, 2, 2) ?? placeChromeGrid(l, 2, 2, []);
+  return { box: block, gap: Math.max(0, Math.min(block.w - F * 2, block.h - F * 2)), layout: 'grid' };
+}
+
+/** The hiding tools row's bounding box (faces only; labels sit just below). */
+export function hidingToolsBox(l: ShellLayout): Box {
+  return hidingToolsRow(l).box;
 }
 
 /** Player flashlight toggle: the top-right socket in the action cluster (same size as the others). */

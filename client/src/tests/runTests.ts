@@ -22,6 +22,7 @@ import { runMusicRenderPlay } from './musicRenderPlay';
 import { runClickSfxPlay } from './clickSfxPlay';
 import { runHomeMenuPlay } from './homeMenuPlay';
 import { runHideMenuScrollPlay } from './hideMenuScrollPlay';
+import { runPhantomButtonsPlay } from './phantomButtonsPlay';
 import { runLoginLobbyTriggerPlay } from './loginLobbyTriggerPlay';
 import { runLobbyTest } from './lobbyTest';
 import { runFacingFilterTest } from './facingFilterTest';
@@ -89,6 +90,7 @@ try {
   await runClickSfxPlay();
   await runHomeMenuPlay();
   await runHideMenuScrollPlay();
+  await runPhantomButtonsPlay();
   await runLoginLobbyTriggerPlay();
   await runMusicRenderPlay();
   runCombatTest();
