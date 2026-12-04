@@ -7,7 +7,7 @@
  * orientation-matched (notch top/bottom in portrait, left/right in landscape) plus none; and
  * also the worst case on every viewport as a robustness check (scale steps down to fit).
  */
-import { Box, computeShellLayout, flashlightBox, hidingToolsBox, hidingToolsLayout, minimapBox, quitButtonBox, shellScale } from '../ui/shellLayout';
+import { Box, computeShellLayout, flashlightBox, hidingToolsBox, hidingToolsRow, HIDE_TOOL_FACE, HIDE_TOOL_LABEL_H, minimapBox, quitButtonBox, shellScale } from '../ui/shellLayout';
 import { snappedCameraZoom } from '../logic/cameraZoom';
 
 const VIEWPORTS: [number, number][] = [
@@ -86,12 +86,13 @@ export function runShellLayoutTest(): void {
     // Hiding tools live in the shell chrome, off the playfield, >= 48 CSS px,
     // clear of the joystick and the action sockets (portrait and landscape).
     const tools = hidingToolsBox(L);
-    const row = hidingToolsLayout(tools) === 'row';
-    const cols = row ? 4 : 2, rows = row ? 1 : 2;
-    if (tools.w < 48 * cols - 1e-6 || tools.h < 48 * rows - 1e-6) {
-      errors.push(`${tag}: hiding tools ${tools.w.toFixed(1)}x${tools.h.toFixed(1)} too small for a ${cols}×${rows}`);
+    const lay = hidingToolsRow(L).layout;
+    const [tc, tr] = lay === 'row' ? [3, 1] : lay === 'column' ? [1, 3] : [2, 2];
+    if (tools.w < 48 * tc - 1e-6 || tools.h < 48 * tr - 1e-6) {
+      errors.push(`${tag}: hiding tools (${lay}) ${tools.w.toFixed(1)}x${tools.h.toFixed(1)} too small for 48 px faces`);
     }
     if (overlap(tools, L.screen)) errors.push(`${tag}: hiding tools overlap the playfield ${JSON.stringify(tools)}`);
+    if (tools.x < -0.5 || tools.y < -0.5 || tools.x + tools.w > L.body.w + 0.5 || tools.y + tools.h > L.body.h + 0.5) errors.push(`${tag}: hiding tools off-screen ${JSON.stringify(tools)}`);
     if (!whole(tools)) errors.push(`${tag}: hiding tools not on whole device px ${JSON.stringify(tools)}`);
     if (overlap(tools, L.well)) errors.push(`${tag}: hiding tools overlap the joystick`);
     const tx = Math.max(tools.x, Math.min(cx, tools.x + tools.w)), ty = Math.max(tools.y, Math.min(cy, tools.y + tools.h));
@@ -148,6 +149,22 @@ export function runShellLayoutTest(): void {
   const p7l = computeShellLayout(915, 412, { top: 0, right: 0, bottom: 0, left: 0 }, 2.625);
   const p7p = computeShellLayout(412, 915, { top: 0, right: 0, bottom: 0, left: 0 }, 2.625);
   if (p7l.k !== 6 || p7p.k !== 7) errors.push(`R7-5 Pixel 7: k landscape ${p7l.k}, portrait ${p7p.k}`);
+  // Designer spec (phantom-buttons/SPEC.md): exact face rows at the two QA phone sizes;
+  // labels below the faces stay off the stick well, title and playfield.
+  {
+    const P = computeShellLayout(390, 844, { top: 0, right: 0, bottom: 0, left: 0 }, 2);
+    const p = hidingToolsRow(P);
+    if (p.layout !== 'row' || p.box.x !== 16 || p.box.y !== 526 || p.gap !== 12) errors.push(`spec 390x844: tools ${JSON.stringify(p)} (want x 16, y 526, pitch 60)`);
+    const Ls = computeShellLayout(844, 390, { top: 0, right: 0, bottom: 0, left: 0 }, 2);
+    const q = hidingToolsRow(Ls);
+    if (q.layout !== 'row' || q.box.x !== 2 || q.box.y !== 44 || q.gap !== 0) errors.push(`spec 844x390: tools ${JSON.stringify(q)} (want x 2, y 44, pitch 48)`);
+    if (q.box.x + q.box.w > 160) errors.push('spec 844x390: tools past x 160');
+    for (const [L, r, tag] of [[P, p, '390x844'], [Ls, q, '844x390']] as const) {
+      const labels = { x: r.box.x, y: r.box.y + HIDE_TOOL_FACE, w: r.box.w, h: HIDE_TOOL_LABEL_H };
+      if (overlap(labels, L.well) || overlap(labels, L.screen) || overlap(labels, L.logo)) errors.push(`spec ${tag}: labels overlap stick/playfield/title`);
+      if (r.box.y < L.logo.y + L.logo.h) errors.push(`spec ${tag}: tools not below the title`);
+    }
+  }
   // Phantom hiding tools must not cover the "Phantom Escape" title on the shell.
   for (const [w, h, dpr] of [[390, 844, 2], [844, 390, 2], [768, 1024, 2], [1366, 768, 1], [1440, 900, 1]] as const) {
     const L = computeShellLayout(w, h, { top: 0, right: 0, bottom: 0, left: 0 }, dpr);

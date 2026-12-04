@@ -6,7 +6,7 @@
  * joystick and the buttons in every layout).
  */
 import './quit.css';
-import { flashlightBox, hidingToolsBox, hidingToolsLayout, quitButtonBox, ShellLayout } from './shellLayout';
+import { flashlightBox, hidingToolsRow, quitButtonBox, ShellLayout } from './shellLayout';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
@@ -34,11 +34,13 @@ export function placeQuitButton(layout: ShellLayout): void {
   root.setProperty('--pe-action-left-2', `${ax + aw + gap}px`);
   const tools = document.getElementById('pe-hide-tools');
   if (tools) {
-    const tbox = hidingToolsBox(layout);
+    const { box: tbox, gap: tgap, layout: tlayout } = hidingToolsRow(layout);
     Object.assign(tools.style, {
       left: `${tbox.x}px`, top: `${tbox.y}px`, width: `${tbox.w}px`, height: `${tbox.h}px`,
     });
-    tools.dataset.layout = hidingToolsLayout(tbox);
+    tools.style.setProperty('--pe-tools-gap', `${tgap}px`);
+    tools.dataset.layout = tlayout;
+    applyHideToolArt();
   }
   const light = document.getElementById('pe-flashlight');
   if (light) {
@@ -46,6 +48,31 @@ export function placeQuitButton(layout: ShellLayout): void {
     Object.assign(light.style, {
       left: `${lb.x}px`, top: `${lb.y}px`, width: `${lb.w}px`, height: `${lb.h}px`,
     });
+  }
+}
+
+/** Designer button art (phantom-buttons SPEC, 2x composites + labels), served from public/assets. */
+const HIDE_TOOL_ART: ReadonlyArray<[string, string]> = [
+  ['pe-hide-open', 'choose_item'], ['pe-code-open', 'code'], ['pe-end-hiding', 'end_hiding'],
+];
+
+export function hideToolArtUrl(file: string): string {
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
+  return `${base}assets/ui/phantom_tools/${file}.png`;
+}
+
+function applyHideToolArt(): void {
+  for (const [id, name] of HIDE_TOOL_ART) {
+    const b = document.getElementById(id);
+    if (!b || b.dataset.art === name) continue;
+    b.dataset.art = name;
+    for (const st of ['normal', 'hover', 'pressed', 'disabled']) {
+      b.style.setProperty(`--pe-art-${st}`, `url("${hideToolArtUrl(`${name}_${st}`)}")`);
+    }
+    b.style.setProperty('--pe-label', `url("${hideToolArtUrl(`label_${name}`)}")`);
+    b.style.setProperty('--pe-label-disabled', `url("${hideToolArtUrl(`label_${name}_disabled`)}")`);
+    b.style.setProperty('--pe-label-w', name === 'code' ? '36px' : '54px');
+    b.style.setProperty('--pe-label-h', name === 'code' ? '14px' : '30px');
   }
 }
 

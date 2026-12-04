@@ -4,7 +4,7 @@
  * Two halves:
  *  - planMusic(): a pure, seeded planner that turns (bed, fear, time window) into sparse
  *    events: irregular heartbeat, sub-bass pulses, high pings, creaks, breath/whispers,
- *    Shepard-rise cycles, and silence gaps that end in a stinger. Unit-tested in node.
+ *    ghost-piano notes/clusters, a dread music-box melody, and silence gaps that end in a stinger. Unit-tested in node.
  *  - HorrorScore: renders those events plus continuous detuned drones into any
  *    BaseAudioContext (live AudioContext or an OfflineAudioContext for tests/previews),
  *    through a limiter and a soft-clip ceiling so peaks stay capped.
@@ -20,8 +20,6 @@ export const MUSIC_PEAK_CAP = 0.5;
 export const MUSIC_TRIM = 0.24;
 /** Hard upper bound on what the score can ever put on the music bus. */
 export const MUSIC_OUTPUT_PEAK = MUSIC_PEAK_CAP * MUSIC_TRIM;
-/** Shepard voices, octaves apart. */
-export const SHEPARD_VOICES = 6;
 
 export type MusicEvent =
   | { kind: 'heart'; t: number; vol: number; gap: number }
@@ -29,9 +27,12 @@ export type MusicEvent =
   | { kind: 'ping'; t: number; vol: number; freq: number }
   | { kind: 'creak'; t: number; vol: number; freq: number; dur: number }
   | { kind: 'whisper'; t: number; vol: number; dur: number; centre: number; pan: number }
-  | { kind: 'shepard'; t: number; dur: number; vol: number }
+  | { kind: 'piano'; t: number; notes: PianoNote[]; dur: number; cluster: boolean }
+  | { kind: 'melody'; t: number; tEnd: number; phrase: number; tempo0: number; notes: MelodyNote[] }
   | { kind: 'gap'; t: number; dur: number }
   | { kind: 'stinger'; t: number; vol: number; root: number; arcEnd: number };
+
+export interface PianoNote { midi: number; cents: number; vel: number; dt: number; pan: number }
 
 export interface PlanState {
   nextHeart: number;
@@ -39,7 +40,12 @@ export interface PlanState {
   nextPing: number;
   nextCreak: number;
   nextWhisper: number;
-  nextShepard: number;
+  nextPiano: number;
+  lastPiano: number[];
+  nextMelody: number;
+  lastMelodyId: number;
+  melodyUntil: number;
+  lastClusterT: number;
   nextGap: number;
   /** Planned silence gaps [start, end), pruned as the cursor passes them. */
   gaps: Array<[number, number]>;
@@ -80,7 +86,12 @@ export function newPlanState(bed: ScoreBed, t0: number, rng: Rng): PlanState {
     nextPing: t0 + between(rng, 3, 7),
     nextCreak: t0 + between(rng, 5, 12),
     nextWhisper: t0 + between(rng, 4, 9),
-    nextShepard: t0,
+    nextPiano: t0 + (bed === 'game' ? between(rng, 3, 6) : between(rng, 5, 10)),
+    lastPiano: [],
+    nextMelody: bed === 'game' ? t0 + between(rng, 6, 14) : Infinity,
+    lastMelodyId: -1,
+    melodyUntil: t0,
+    lastClusterT: -Infinity,
     nextGap: bed === 'game' ? t0 + between(rng, 16, 28) : Infinity,
     gaps: [],
   };
@@ -88,6 +99,237 @@ export function newPlanState(bed: ScoreBed, t0: number, rng: Rng): PlanState {
 
 const PING_MIDI = [88, 89, 94, 95, 100]; // E6/F6 minor 2nd, A#6/B6, E7: tritone-ish glints
 const midiHz = (n: number) => 440 * 2 ** ((n - 69) / 12);
+
+// ---- ghost piano planner ----------------------------------------------------
+/** MIDI pools, all built on the drone's A root so every note rubs against it: minor 2nd, tritone, minor 9th. */
+export const PIANO_POOL_MENU = [57, 58, 60, 63, 64, 65, 69, 70, 72, 75, 76, 77]; // A3..F5
+export const PIANO_POOL_DREAD = [45, 46, 48, 51, 52, 53, 57, 58, 60, 63, 64]; // A2..E4, lower
+export const PIANO_POOL_PANIC = [33, 34, 36, 39, 40, 41, 45, 46, 48, 51]; // A1..D#3, very low
+export const PIANO_CLUSTER_OFFSETS = [0, 1, 6, 13, 14]; // root, m2, tritone, m9, M9 above root
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const smooth = (a: number, b: number, x: number) => { const u = clamp01((x - a) / (b - a)); return u * u * (3 - 2 * u); };
+/** 0 = dread, 1 = panic. Smooth in fear, so the piano morphs with it and needs no crossfade. */
+export const pianoPanic = (bed: ScoreBed, f: number) => (bed === 'game' ? smooth(0.45, 0.85, f) : 0);
+
+export function pianoInterval(bed: ScoreBed, f: number, rng: Rng): number {
+  if (bed === 'menu') return between(rng, 9, 22);
+  const p = pianoPanic(bed, f);
+  return Math.max(1.8, between(rng, lerp(4.5, 2.2, p), lerp(11, 6, p)));
+}
+
+function pickMidi(pool: number[], rng: Rng, last: number[]): number {
+  let m = pool[Math.floor(rng() * pool.length)];
+  for (let i = 0; i < 4 && last.includes(m); i++) m = pool[Math.floor(rng() * pool.length)];
+  return m;
+}
+
+export function planPiano(t: number, bed: ScoreBed, f: number, rng: Rng, st: PlanState): MusicEvent {
+  const game = bed === 'game';
+  const p = pianoPanic(bed, f);
+  const sign = () => (rng() < 0.5 ? -1 : 1);
+  if (game && rng() < 0.02 + 0.7 * p) {
+    // Low discordant cluster: a fist on the bottom keys.
+    const root = 28 + Math.floor(rng() * 14); // E1..F2
+    const n = Math.min(5, 3 + (rng() < 0.4 + 0.4 * p ? 1 : 0) + (p > 0.8 && rng() < 0.4 ? 1 : 0));
+    const rest = [6, 13, 14].sort(() => rng() - 0.5);
+    const offs = [0, 1, ...rest]; // always root + minor 2nd, then tritone / m9 / M9 in random order
+    const notes: PianoNote[] = offs.slice(0, n).map((o) => ({
+      midi: root + o, cents: sign() * between(rng, 12, 40), vel: between(rng, 0.7, 1.0),
+      dt: rng() * 0.07, pan: between(rng, -0.2, 0.2),
+    }));
+    st.lastPiano = notes.map((x) => x.midi);
+    st.lastClusterT = t;
+    return { kind: 'piano', t, notes, dur: between(rng, 8, 11), cluster: true };
+  }
+  const pool = !game ? PIANO_POOL_MENU : rng() < p ? PIANO_POOL_PANIC : PIANO_POOL_DREAD;
+  const midi = pickMidi(pool, rng, st.lastPiano);
+  const vel = game ? between(rng, 0.35, 0.65) + 0.1 * p : between(rng, 0.25, 0.5);
+  const pan = between(rng, -0.6, 0.6);
+  const notes: PianoNote[] = [{ midi, cents: sign() * between(rng, 8, 30), vel, dt: 0, pan }];
+  if (rng() < (game ? 0.25 * (1 - p) : 0.15)) {
+    const iv = [1, 6, 13][Math.floor(rng() * 3)]; // minor 2nd, tritone, minor 9th above
+    notes.push({ midi: Math.min(84, midi + iv), cents: sign() * between(rng, 8, 30), vel: vel * 0.8, dt: between(rng, 0.05, 0.14), pan });
+  }
+  st.lastPiano = notes.map((x) => x.midi);
+  return { kind: 'piano', t, notes, dur: game ? between(rng, 6, 8.5) : between(rng, 7, 9.5), cluster: false };
+}
+
+// ---- music-box melody planner (dread only) ---------------------------------
+/**
+ * Original phrases for Phantom Escape. A-rooted dread scale: A, C, D#, E, F
+ * (the piano-pool / glass-tritone world). Register E5–F6, sitting above the
+ * glass choir (D#4, A4). 3/4 meter. Nothing is quoted from an existing tune.
+ */
+export const MELODY_TEMPO_BPM = 68;
+export const MELODY_BEATS = 12; // 4 bars of 3/4
+export const MELODY_MIDI_LO = 76; // E5
+export const MELODY_MIDI_HI = 89; // F6
+export const MELODY_GAP_MIN = 20;
+export const MELODY_GAP_MAX = 40;
+/** Full level at fear <= this; silent at fear >= MELODY_FEAR_OFF. */
+export const MELODY_FEAR_ON = 0.32;
+export const MELODY_FEAR_OFF = 0.62;
+
+export interface MelodyNoteWritten { midi: number; beats: number; vel: number }
+export interface MelodyNote {
+  midi: number;
+  written: number;
+  wrong: boolean;
+  hz: number;
+  beats: number;
+  vel: number;
+  dt: number;
+  ring: number;
+  pan: number;
+}
+
+/** Written velocities already include downbeat accents. Durations in quarter-note beats. */
+export const MELODY_PHRASES: MelodyNoteWritten[][] = [
+  // 1. "The invitation" — small rise, drop to the fifth, F–E–D# sigh, hang on E.
+  [
+    { midi: 81, beats: 2, vel: 0.82 },   // A5
+    { midi: 84, beats: 0.5, vel: 0.55 }, // C6
+    { midi: 81, beats: 0.5, vel: 0.58 }, // A5
+    { midi: 76, beats: 3, vel: 0.78 },   // E5
+    { midi: 77, beats: 1, vel: 0.82 },   // F5
+    { midi: 76, beats: 1, vel: 0.60 },   // E5
+    { midi: 75, beats: 1, vel: 0.70 },   // D#5  (in-world tritone colour)
+    { midi: 76, beats: 3, vel: 0.74 },   // E5
+  ],
+  // 2. "The climb" — same opening, then A–C–E rise, fall toward A (almost a cadence).
+  [
+    { midi: 81, beats: 2, vel: 0.82 },   // A5
+    { midi: 84, beats: 0.5, vel: 0.55 }, // C6
+    { midi: 81, beats: 0.5, vel: 0.58 }, // A5
+    { midi: 76, beats: 2, vel: 0.78 },   // E5
+    { midi: 77, beats: 1, vel: 0.62 },   // F5
+    { midi: 81, beats: 1, vel: 0.82 },   // A5
+    { midi: 84, beats: 1, vel: 0.70 },   // C6
+    { midi: 88, beats: 1, vel: 0.66 },   // E6
+    { midi: 84, beats: 2, vel: 0.72 },   // C6
+    { midi: 81, beats: 1, vel: 0.60 },   // A5
+  ],
+  // 3. "The limp" — a little stepwise dance that stumbles on D# and sticks on F.
+  [
+    { midi: 76, beats: 1, vel: 0.82 },   // E5
+    { midi: 77, beats: 1, vel: 0.60 },   // F5
+    { midi: 81, beats: 1, vel: 0.68 },   // A5
+    { midi: 84, beats: 2, vel: 0.84 },   // C6
+    { midi: 81, beats: 1, vel: 0.60 },   // A5
+    { midi: 77, beats: 0.5, vel: 0.55 }, // F5
+    { midi: 76, beats: 0.5, vel: 0.50 }, // E5
+    { midi: 75, beats: 1, vel: 0.72 },   // D#5
+    { midi: 76, beats: 1, vel: 0.64 },   // E5
+    { midi: 77, beats: 3, vel: 0.76 },   // F5
+  ],
+  // 4. "The close" — starts high, falls, neighbour D#, cadences on tonic A5.
+  [
+    { midi: 88, beats: 2, vel: 0.80 },   // E6
+    { midi: 84, beats: 1, vel: 0.62 },   // C6
+    { midi: 81, beats: 2, vel: 0.78 },   // A5
+    { midi: 77, beats: 1, vel: 0.60 },   // F5
+    { midi: 76, beats: 1, vel: 0.70 },   // E5
+    { midi: 75, beats: 1, vel: 0.66 },   // D#5
+    { midi: 76, beats: 1, vel: 0.58 },   // E5
+    { midi: 81, beats: 3, vel: 0.72 },   // A5
+  ],
+];
+
+export function melodyFearGain(f: number): number {
+  const u = clamp01((clamp01(f) - MELODY_FEAR_ON) / (MELODY_FEAR_OFF - MELODY_FEAR_ON));
+  const s = u * u * (3 - 2 * u);
+  return 1 - s;
+}
+
+/** Local BPM at a beat position: phrase wind-down, bar-cycle wobble, end ritardando. */
+export function melodyBpmAt(beat: number, tempo0: number, phase: number, total = MELODY_BEATS): number {
+  const p = clamp01(beat / total);
+  let t = tempo0 * (1 - 0.26 * p ** 1.35);
+  t *= 1 + 0.04 * Math.sin(2 * Math.PI * beat / 3 + phase);
+  const ritStart = total - 3;
+  if (beat > ritStart) {
+    const q = clamp01((beat - ritStart) / 3);
+    t *= 1 - 0.42 * q ** 1.15;
+  }
+  return Math.max(24, t);
+}
+
+/** Duration in seconds of `beats` starting at `beat0`, integrating the tempo curve. */
+export function melodySeconds(beat0: number, beats: number, tempo0: number, phase: number, total = MELODY_BEATS): number {
+  const n = Math.max(8, Math.round(beats * 32));
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    const b = beat0 + beats * ((i + 0.5) / n);
+    acc += (beats / n) * (60 / melodyBpmAt(b, tempo0, phase, total));
+  }
+  return acc;
+}
+
+function clampMidi(m: number): number {
+  return Math.max(MELODY_MIDI_LO, Math.min(MELODY_MIDI_HI, m));
+}
+
+function applyWrong(written: number, p: number, isFirst: boolean, isCadenceA: boolean, prevWrong: boolean, rng: Rng): { midi: number; wrong: boolean } {
+  if (isFirst || prevWrong) return { midi: written, wrong: false };
+  let pWrong = 0.10 + 0.06 * p;
+  if (isCadenceA) pWrong = 0.07;
+  if (rng() >= pWrong) return { midi: written, wrong: false };
+  const pick = rng();
+  const steps = pick < 0.50 ? 1 : pick < 0.80 ? 2 : 6;
+  let sign = rng() < 0.5 ? -1 : 1;
+  let midi = written + sign * steps;
+  if (midi < MELODY_MIDI_LO || midi > MELODY_MIDI_HI) midi = written - sign * steps;
+  midi = clampMidi(midi);
+  if (midi === written) return { midi: written, wrong: false };
+  return { midi, wrong: true };
+}
+
+export function planMelody(t: number, rng: Rng, st: PlanState): Extract<MusicEvent, { kind: 'melody' }> {
+  let id = Math.floor(rng() * MELODY_PHRASES.length);
+  for (let i = 0; i < 3 && id === st.lastMelodyId; i++) id = Math.floor(rng() * MELODY_PHRASES.length);
+  st.lastMelodyId = id;
+  const written = MELODY_PHRASES[id];
+  const tempo0 = MELODY_TEMPO_BPM * between(rng, 0.94, 1.08);
+  const phase = rng() * 2 * Math.PI;
+  const notes: MelodyNote[] = [];
+  let beat = 0;
+  let prevWrong = false;
+  const isClose = id === 3;
+  for (let i = 0; i < written.length; i++) {
+    const w = written[i];
+    const p = beat / MELODY_BEATS;
+    const dt = (beat === 0 ? 0 : melodySeconds(0, beat, tempo0, phase)) + (beat === 0 ? 0 : between(rng, -0.008, 0.012));
+    const isCadenceA = isClose && i === written.length - 1;
+    const { midi, wrong } = applyWrong(w.midi, p, i === 0, isCadenceA, prevWrong, rng);
+    prevWrong = wrong;
+    const vel = w.vel * (1 - 0.12 * p);
+    const pan = 0.08 * Math.sin((2 * Math.PI * beat) / 3) + between(rng, -0.06, 0.06);
+    notes.push({ midi, written: w.midi, wrong, hz: midiHz(midi), beats: w.beats, vel, dt: Math.max(0, dt), ring: 0, pan });
+    beat += w.beats;
+  }
+  const tEndCore = t + melodySeconds(0, MELODY_BEATS, tempo0, phase);
+  const fillRings = (arr: MelodyNote[]) => {
+    for (let i = 0; i < arr.length; i++) {
+      const held = (i + 1 < arr.length ? arr[i + 1].dt : (tEndCore - t)) - arr[i].dt;
+      const decay = 1.05 + 0.7 * Math.max(0, Math.min(1, (84 - arr[i].midi) / 12));
+      arr[i].ring = Math.max(0.12, held) + decay;
+    }
+  };
+  fillRings(notes);
+  if (rng() < 0.12) {
+    const last = notes[notes.length - 1];
+    const dt = last.dt + between(rng, 0.18, 0.28);
+    notes.push({
+      midi: last.midi, written: last.written, wrong: false, hz: last.hz,
+      beats: 0.5, vel: last.vel * 0.35, dt, ring: 0,
+      pan: last.pan,
+    });
+    fillRings(notes);
+  }
+  const last = notes[notes.length - 1];
+  const tEnd = Math.max(tEndCore, t + last.dt + last.ring);
+  return { kind: 'melody', t, tEnd, phrase: id, tempo0, notes };
+}
 
 /**
  * Advance the plan to `to`, returning every event that starts in [state cursor, to).
@@ -125,14 +367,8 @@ export function planMusic(st: PlanState, bed: ScoreBed, fearIn: number, to: numb
       }
       st.nextHeart = t + interval * (skip ? 1.7 : 1);
     }
-    while (st.nextShepard < to) {
-      const dur = 9 - 5 * f;
-      out.push({ kind: 'shepard', t: st.nextShepard, dur, vol: 0.02 + 0.06 * f });
-      st.nextShepard += dur;
-    }
   } else {
     st.nextHeart = Math.max(st.nextHeart, to);
-    st.nextShepard = Math.max(st.nextShepard, to);
   }
 
   while (st.nextSub < to) {
@@ -159,7 +395,38 @@ export function planMusic(st: PlanState, bed: ScoreBed, fearIn: number, to: numb
     }
     st.nextWhisper = t + dur + (game ? between(rng, 5 - 3 * f, 12 - 7 * f) : between(rng, 10, 20));
   }
-  const cursor = Math.min(st.nextHeart, st.nextSub, st.nextPing, st.nextCreak, st.nextWhisper);
+  while (st.nextPiano < to) {
+    const t = st.nextPiano;
+    const ev = planPiano(t, bed, f, rng, st);
+    if (!silent(t)) out.push(ev);
+    st.nextPiano = t + pianoInterval(bed, f, rng);
+  }
+  while (game && st.nextMelody < to) {
+    const t = st.nextMelody;
+    if (melodyFearGain(f) < 0.12) {
+      st.nextMelody = t + between(rng, 8, 16);
+      continue;
+    }
+    if (silent(t) || t < st.melodyUntil + 0.5) {
+      st.nextMelody = t + 1.5;
+      continue;
+    }
+    // Don't start a phrase on top of a silence gap / stinger, or a piano cluster.
+    const phraseWin = 16;
+    const gapHits = st.gaps.some(([a, b]) => a < t + phraseWin && b > t);
+    const clusterHits = (t - st.lastClusterT) < 2 || out.some((e) => e.kind === 'piano' && e.cluster && e.t < t + phraseWin && e.t + 2.5 > t);
+    if (gapHits || clusterHits) {
+      const gapEnd = st.gaps.reduce((m, [, b]) => (b > t && b < t + phraseWin ? Math.max(m, b) : m), t);
+      const clEnd = out.reduce((m, e) => (e.kind === 'piano' && e.cluster && e.t < t + phraseWin ? Math.max(m, e.t + 2.5) : m), t);
+      st.nextMelody = Math.max(t + 1.5, gapHits ? gapEnd + 1 : t, clusterHits ? Math.max(st.lastClusterT + 2.5, clEnd) : t);
+      continue;
+    }
+    const ev = planMelody(t, rng, st);
+    out.push(ev);
+    st.melodyUntil = ev.tEnd;
+    st.nextMelody = ev.tEnd + between(rng, MELODY_GAP_MIN, MELODY_GAP_MAX);
+  }
+  const cursor = Math.min(st.nextHeart, st.nextSub, st.nextPing, st.nextCreak, st.nextWhisper, st.nextPiano, st.nextMelody);
   st.gaps = st.gaps.filter(([, b]) => b > cursor);
   out.sort((a, b) => a.t - b.t);
   return out;
@@ -190,6 +457,33 @@ export function makeNoise(ctx: BaseAudioContext, seconds = 2, rng: Rng = Math.ra
 }
 
 const MAX_EVENT_VOICES = 28;
+/** Piano gets its own voice budget so clusters never starve the heart / sub / pings. */
+export const PIANO_MAX_VOICES = 40;
+/** Piano inharmonicity (stretch) coefficient: f_n = n * f0 * sqrt(1 + B * n^2). */
+export const PIANO_B = 0.0009;
+
+export const MELODY_MAX_VOICES = 48;
+/** Dry bus gain at full dread (fear <= 0.32). */
+export const MELODY_BUS_GAIN = 2.4;
+
+/** Procedural reverb impulse: decorrelated stereo noise, 25 ms pre-delay, exponential decay, darkening with time. */
+export function makeReverbIR(ctx: BaseAudioContext, seconds = 3.2, t60 = 3.0, rng: Rng = Math.random): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const len = Math.floor(sr * seconds);
+  const pre = Math.floor(sr * 0.025);
+  const buf = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let lp = 0;
+    for (let i = pre; i < len; i++) {
+      const t = (i - pre) / sr;
+      const c = 0.55 - 0.45 * Math.min(1, t / 2.5); // one-pole coefficient 0.55 -> 0.10 (darker tail)
+      lp += ((rng() * 2 - 1) - lp) * c;
+      d[i] = lp * 10 ** (-3 * t / t60);
+    }
+  }
+  return buf;
+}
 
 /** Renders the score into a context. One instance per bed; stop() tears it down. */
 export class HorrorScore {
@@ -211,8 +505,22 @@ export class HorrorScore {
   private cluster!: GainNode;
   private trem!: OscillatorNode;
   private tremDepth!: GainNode;
-  private rising: OscillatorNode[] = [];
-  private shepard: Array<{ o: OscillatorNode; g: GainNode }> = [];
+  private arcGain!: GainNode;
+  private glassBus!: GainNode;
+  private glassLp!: BiquadFilterNode;
+  private glassAir!: GainNode;
+  private glassDetune: Array<{ param: AudioParam; sgn: 1 | -1 }> = [];
+  private pianoBus!: GainNode;
+  private pianoSend!: GainNode;
+  private pianoWave!: PeriodicWave;
+  private pianoVoices = 0;
+  private melodyBus!: GainNode;
+  private melodySend!: GainNode;
+  private melodyVoices = 0;
+  private readonly voiceRng: Rng;
+  private voiceEnds: number[] = [];
+  private pianoEnds: number[] = [];
+  private melodyEnds: number[] = [];
 
   constructor(
     readonly ctx: BaseAudioContext,
@@ -223,6 +531,8 @@ export class HorrorScore {
     noise?: AudioBuffer,
   ) {
     this.noise = noise ?? makeNoise(ctx, 2, rng);
+    // Separate stream for render-time jitter so look-ahead / voices cannot move later planned phrases.
+    this.voiceRng = mulberry32((rng() * 0xffffffff) >>> 0);
     this.st = newPlanState(bed, t0, rng);
     this.cursor = t0;
     // mix -> limiter -> soft-clip ceiling -> out(fade) -> dest
@@ -261,7 +571,9 @@ export class HorrorScore {
     this.echoIn.connect(this.mix);
 
     this.buildDrones(t0);
-    if (bed === 'game') this.buildShepard(t0);
+    if (bed === 'game') this.buildGlass(t0);
+    this.buildPiano();
+    if (bed === 'game') this.buildMelody();
     this.setFear(0, t0);
   }
 
@@ -272,7 +584,7 @@ export class HorrorScore {
     const g = this.ctx.createGain();
     g.gain.value = gain;
     o.connect(g);
-    if (dest instanceof AudioParam) g.connect(dest); else g.connect(dest);
+    if (typeof (dest as AudioNode).numberOfInputs === 'number') g.connect(dest as AudioNode); else g.connect(dest as AudioParam);
     o.start(t0);
     this.sources.push(o);
     return o;
@@ -292,12 +604,12 @@ export class HorrorScore {
     this.osc('sine', 27.5, t0, this.droneGain, 0.6);
     // Dissonance: minor 2nd (A#1) and tritone (D#2), slowly beating against their twins.
     this.dissonance = ctx.createGain();
-    this.dissonance.connect(this.droneLp);
-    this.rising = [
-      this.osc('sawtooth', 58.27, t0, this.dissonance, 0.35),
-      this.osc('triangle', 77.78, t0, this.dissonance, 0.5),
-      this.osc('triangle', 78.2, t0, this.dissonance, 0.4),
-    ];
+    this.arcGain = ctx.createGain();
+    this.arcGain.gain.value = 0.6;
+    this.dissonance.connect(this.arcGain).connect(this.droneLp);
+    this.osc('sawtooth', 58.27, t0, this.dissonance, 0.35);
+    this.osc('triangle', 77.78, t0, this.dissonance, 0.5);
+    this.osc('triangle', 78.2, t0, this.dissonance, 0.4);
     // Slow wandering filter so the drone breathes.
     const lfo = this.osc('sine', 0.045, t0, this.droneLp.frequency, 70);
     void lfo;
@@ -314,31 +626,108 @@ export class HorrorScore {
     for (const [hz, type] of [[440, 'sine'], [466.16, 'sine'], [622.25, 'triangle'], [443, 'sine']] as Array<[number, OscillatorType]>) {
       this.osc(type, hz, t0, this.cluster, 0.25);
     }
-    // Slowly rising tension until the first gap.
+    // Tension arc (level only) until the first gap.
     this.arc(t0, Number.isFinite(this.st.nextGap) ? this.st.nextGap : t0 + 60);
   }
 
-  /** Detune the dissonant voices upward from 0 to +90 cents between t and end (tension arc). */
+  /**
+   * Tension arc, level not pitch: the dissonant drone voices swell from 0.6x to 1x between t and `end`
+   * (menu: 0.75x to 1x over 60 s). Replaces the old +90 cent upward detune ramp.
+   */
   private arc(t: number, end: number): void {
-    for (const o of this.rising) {
-      o.detune.cancelScheduledValues(t);
-      o.detune.setValueAtTime(0, t);
-      o.detune.linearRampToValueAtTime(this.bed === 'game' ? 90 : 25, Math.max(t + 1, end));
-    }
+    const g = this.arcGain.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(this.bed === 'game' ? 0.6 : 0.75, t);
+    g.linearRampToValueAtTime(1, Math.max(t + 1, end));
   }
 
-  private buildShepard(t0: number): void {
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 1800;
-    lp.connect(this.gapDuck);
-    for (let k = 0; k < SHEPARD_VOICES; k++) {
-      const g = this.ctx.createGain();
-      g.gain.value = 0;
-      g.connect(lp);
-      const o = this.osc('sine', 40 * 2 ** k, t0, g, 1);
-      this.shepard.push({ o, g });
+  /**
+   * Replaces the old climbing-octave layer: "glass choir", a sustained tritone (D#4 + A4) from two pure-sine
+   * voices each, beating against their twins, swelling in and out of phase. Static pitch. Game bed only.
+   */
+  private buildGlass(t0: number): void {
+    const ctx = this.ctx;
+    this.glassBus = ctx.createGain();
+    this.glassBus.gain.value = 0.022;
+    this.glassLp = ctx.createBiquadFilter();
+    this.glassLp.type = 'lowpass';
+    this.glassLp.Q.value = 0.6;
+    this.glassLp.frequency.value = 1100;
+    this.glassBus.connect(this.glassLp).connect(this.gapDuck);
+    const cosine = ctx.createPeriodicWave(new Float32Array([0, 1]), new Float32Array([0, 0]));
+    // wow: +-5 cents at 0.17 Hz on every voice (cyclic, never a net rise)
+    const wowDepth = ctx.createGain();
+    wowDepth.gain.value = 5;
+    const wowOsc = ctx.createOscillator();
+    wowOsc.frequency.value = 0.17;
+    wowOsc.connect(wowDepth);
+    wowOsc.start(t0);
+    this.sources.push(wowOsc);
+    const notes: Array<{ hz: number; lfoHz: number; cos: boolean }> = [
+      { hz: 311.13, lfoHz: 0.071, cos: false }, // D#4
+      { hz: 440, lfoHz: 0.053, cos: true }, // A4, a tritone above
+    ];
+    for (const n of notes) {
+      const noteGain = ctx.createGain();
+      noteGain.gain.value = 0.5; // + lfo * 0.5  -> swells 0..1
+      noteGain.connect(this.glassBus);
+      const lfo = ctx.createOscillator();
+      if (n.cos) lfo.setPeriodicWave(cosine); else lfo.type = 'sine';
+      lfo.frequency.value = n.lfoHz;
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.value = 0.5;
+      lfo.connect(lfoDepth).connect(noteGain.gain);
+      lfo.start(t0);
+      this.sources.push(lfo);
+      for (const sgn of [1, -1] as const) {
+        const o = this.osc('sine', n.hz, t0, noteGain, 0.5);
+        o.detune.value = sgn * 3;
+        wowDepth.connect(o.detune);
+        this.glassDetune.push({ param: o.detune, sgn });
+      }
+      const hi = this.osc('sine', n.hz * 2.76, t0, noteGain, 0.05); // glassy, inharmonic bowl mode
+      wowDepth.connect(hi.detune);
     }
+    // Breath: narrow noise at D#5 that swells slowly, the "air" in the glass.
+    const air = ctx.createBufferSource();
+    air.buffer = this.noise;
+    air.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 622.25;
+    bp.Q.value = 25;
+    this.glassAir = ctx.createGain();
+    this.glassAir.gain.value = 0.004;
+    const airSwell = ctx.createGain();
+    airSwell.gain.value = 0.5;
+    const airLfo = ctx.createOscillator();
+    airLfo.frequency.value = 0.037;
+    const airDepth = ctx.createGain();
+    airDepth.gain.value = 0.5;
+    airLfo.connect(airDepth).connect(airSwell.gain);
+    airLfo.start(t0);
+    this.sources.push(airLfo);
+    air.connect(bp).connect(this.glassAir).connect(airSwell).connect(this.glassBus);
+    air.start(t0);
+    this.sources.push(air);
+  }
+
+  /** Ghost piano: shared bus, convolution reverb, and the string waveform. */
+  private buildPiano(): void {
+    const ctx = this.ctx;
+    this.pianoBus = ctx.createGain();
+    this.pianoBus.gain.value = 1;
+    this.pianoBus.connect(this.gapDuck);
+    this.pianoSend = ctx.createGain();
+    this.pianoSend.gain.value = 0.6;
+    const verb = ctx.createConvolver();
+    verb.buffer = makeReverbIR(ctx, 3.2, 3.0, this.rng);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.9;
+    this.pianoSend.connect(verb).connect(wet).connect(this.gapDuck);
+    const imag = new Float32Array(11);
+    for (let n = 1; n <= 10; n++) imag[n] = Math.abs(Math.sin((Math.PI * n) / 8)) / n ** 1.1; // hammer struck at 1/8
+    this.pianoWave = ctx.createPeriodicWave(new Float32Array(11), imag);
   }
 
   setFear(v: number, t = this.ctx.currentTime): void {
@@ -351,6 +740,18 @@ export class HorrorScore {
     this.dissonance.gain.setTargetAtTime(game ? 0.35 + 0.65 * f : 0.18, t, tc);
     this.cluster.gain.setTargetAtTime(game ? Math.max(0, f - 0.25) * 0.05 : 0.004, t, tc);
     this.trem.frequency.setTargetAtTime(0.3 + 7 * f * f, t, tc);
+    if (game) {
+      this.glassBus.gain.setTargetAtTime(0.022 + 0.045 * f, t, tc);
+      this.glassLp.frequency.setTargetAtTime(1100 + 1500 * f, t, tc);
+      this.glassAir.gain.setTargetAtTime(0.004 + 0.02 * f, t, tc);
+      for (const d of this.glassDetune) d.param.setTargetAtTime(d.sgn * (3 + 14 * f), t, tc);
+    }
+    const pp = pianoPanic(this.bed, f);
+    this.pianoSend.gain.setTargetAtTime(game ? 0.5 + 0.2 * pp : 0.6, t, tc);
+    this.pianoBus.gain.setTargetAtTime(game ? 1.2 + 0.1 * pp : 1.7, t, tc);
+    if (this.melodyBus) {
+      this.melodyBus.gain.setTargetAtTime(game ? MELODY_BUS_GAIN * melodyFearGain(f) : 0, t, tc);
+    }
   }
 
   /** Plan and render everything up to `to` (seconds on the context clock). */
@@ -376,8 +777,20 @@ export class HorrorScore {
 
   // ---- event voices --------------------------------------------------------
 
+  private expireVoices(t: number): void {
+    // Offline and long schedule() windows never fire onended until render, so
+    // expire by scheduled stop time. Live onended still keeps the counters honest.
+    this.voiceEnds = this.voiceEnds.filter((e) => e > t);
+    this.voices = this.voiceEnds.length;
+    this.pianoEnds = this.pianoEnds.filter((e) => e > t);
+    this.pianoVoices = this.pianoEnds.length;
+    this.melodyEnds = this.melodyEnds.filter((e) => e > t);
+    this.melodyVoices = this.melodyEnds.length;
+  }
+
   private voice(src: AudioScheduledSourceNode, start: number, end: number): void {
-    this.voices++;
+    this.voiceEnds.push(end);
+    this.voices = this.voiceEnds.length;
     src.onended = () => { this.voices = Math.max(0, this.voices - 1); };
     src.start(start);
     src.stop(end);
@@ -392,7 +805,8 @@ export class HorrorScore {
   }
 
   private render(e: MusicEvent): void {
-    if (this.voices >= MAX_EVENT_VOICES && e.kind !== 'gap' && e.kind !== 'shepard') return;
+    this.expireVoices(e.t);
+    if (this.voices >= MAX_EVENT_VOICES && e.kind !== 'gap' && e.kind !== 'piano' && e.kind !== 'melody') return;
     const ctx = this.ctx;
     switch (e.kind) {
       case 'heart': {
@@ -434,7 +848,7 @@ export class HorrorScore {
         o.type = 'sawtooth';
         const n = 12;
         const wob = new Float32Array(n);
-        for (let i = 0; i < n; i++) wob[i] = e.freq * (0.85 + 0.35 * this.rng());
+        for (let i = 0; i < n; i++) wob[i] = e.freq * (0.85 + 0.35 * this.voiceRng());
         o.frequency.setValueCurveAtTime(wob, e.t, e.dur);
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
@@ -445,7 +859,7 @@ export class HorrorScore {
         am.gain.value = 0.5;
         const rat = ctx.createOscillator();
         rat.type = 'square';
-        rat.frequency.value = 22 + 18 * this.rng();
+        rat.frequency.value = 22 + 18 * this.voiceRng();
         const ratDepth = ctx.createGain();
         ratDepth.gain.value = 0.5;
         rat.connect(ratDepth).connect(am.gain);
@@ -483,28 +897,15 @@ export class HorrorScore {
         }
         src.connect(bp).connect(hp).connect(g);
         tail.connect(this.gapDuck);
-        this.voices++;
+        this.voiceEnds.push(e.t + e.dur + 0.05);
+        this.voices = this.voiceEnds.length;
         src.onended = () => { this.voices = Math.max(0, this.voices - 1); };
-        src.start(e.t, this.rng() * 1.5);
+        src.start(e.t, this.voiceRng() * 1.5);
         src.stop(e.t + e.dur + 0.05);
         break;
       }
-      case 'shepard': {
-        const n = 24;
-        for (let k = 0; k < this.shepard.length; k++) {
-          const { o, g } = this.shepard[k];
-          const lo = 40 * 2 ** k;
-          o.frequency.setValueAtTime(lo, e.t);
-          o.frequency.exponentialRampToValueAtTime(lo * 2, e.t + e.dur);
-          const curve = new Float32Array(n);
-          for (let i = 0; i < n; i++) {
-            const p = (k + i / (n - 1)) / SHEPARD_VOICES;
-            curve[i] = e.vol * Math.sin(Math.PI * p) ** 2;
-          }
-          try { g.gain.setValueCurveAtTime(curve, e.t, e.dur * 0.995); } catch { /* overlapping curve after a clock jump */ }
-        }
-        break;
-      }
+      case 'piano': this.renderPiano(e); break;
+      case 'melody': this.renderMelody(e); break;
       case 'gap': {
         const d = this.gapDuck.gain;
         d.setTargetAtTime(0.03, e.t, 0.08);
@@ -528,7 +929,7 @@ export class HorrorScore {
           const o = ctx.createOscillator();
           o.type = 'sawtooth';
           o.frequency.value = 440 * 2 ** ((e.root + 12 + semis - 69) / 12);
-          o.detune.value = (this.rng() * 2 - 1) * 12;
+          o.detune.value = (this.voiceRng() * 2 - 1) * 12;
           const vg = ctx.createGain();
           vg.gain.value = 0.22;
           o.connect(vg).connect(lp);
@@ -546,6 +947,212 @@ export class HorrorScore {
         break;
       }
     }
+  }
+
+  // ---- ghost piano voice -----------------------------------------------------
+  private renderPiano(e: Extract<MusicEvent, { kind: 'piano' }>): void {
+    const ctx = this.ctx;
+    // Safety duck: a rare dread cluster pushes the music box down for ~2 s.
+    if (e.cluster && this.melodyBus) {
+      const now = e.t;
+      const back = MELODY_BUS_GAIN * melodyFearGain(this.fear);
+      this.melodyBus.gain.setTargetAtTime(0.15 * back, now, 0.08);
+      this.melodyBus.gain.setTargetAtTime(back, now + 2.0, 0.4);
+    }
+    for (const n of e.notes) {
+      if (this.pianoVoices > PIANO_MAX_VOICES - 6) return;
+      const t = e.t + n.dt;
+      const f0 = midiHz(n.midi) * 2 ** (n.cents / 1200);
+      const vel = n.vel;
+      const peak = (0.03 + 0.14 * vel ** 1.5) * (e.cluster ? 0.55 : 1);
+      const dur = e.dur * (1 + Math.max(0, Math.min(1, (60 - n.midi) / 60)) * 0.4);
+      // amplitude: 4 ms strike, fast "prompt" decay to 38% by 0.45 s, then a long exponential tail
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(peak * 0.38, t + 0.45);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      // soft tone: velocity-dependent lowpass that keeps closing as the note dies
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 0.4;
+      const fc = e.cluster ? 420 + 1000 * vel : 650 + 2600 * vel;
+      lp.frequency.setValueAtTime(fc, t);
+      lp.frequency.exponentialRampToValueAtTime(fc * 0.4, t + dur * 0.6);
+      let tail: AudioNode = lp;
+      g.connect(lp);
+      if (typeof (ctx as AudioContext).createStereoPanner === 'function') {
+        const p = ctx.createStereoPanner();
+        p.pan.value = n.pan;
+        lp.connect(p);
+        tail = p;
+      }
+      tail.connect(this.pianoBus);
+      tail.connect(this.pianoSend);
+      const end = t + dur + 0.05;
+      // two strings of the unison, detuned +-(1.2..3.7) cents (slow beating), custom harmonic wave
+      for (const sgn of [1, -1] as const) {
+        const o = ctx.createOscillator();
+        o.setPeriodicWave(this.pianoWave);
+        o.frequency.value = f0;
+        o.detune.value = sgn * (1.2 + 2.5 * this.voiceRng());
+        const og = ctx.createGain();
+        og.gain.value = 0.5;
+        o.connect(og).connect(g);
+        this.pianoVoice(o, t, end);
+      }
+      // inharmonic upper partials (stretched), dying fast: the "bonk" and shimmer
+      for (const [k, a, life] of [[6, 0.1, 0.25], [9, 0.05, 0.15]] as Array<[number, number, number]>) {
+        const fk = f0 * k * Math.sqrt(1 + PIANO_B * k * k);
+        if (fk > 6000) continue;
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = fk;
+        const og = ctx.createGain();
+        og.gain.setValueAtTime(a, t);
+        og.gain.exponentialRampToValueAtTime(0.0001, t + dur * life);
+        o.connect(og).connect(g);
+        this.pianoVoice(o, t, t + dur * life + 0.05);
+      }
+      // hammer: 40 ms of band-passed noise
+      const nz = ctx.createBufferSource();
+      nz.buffer = this.noise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2000;
+      bp.Q.value = 0.8;
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.0001, t);
+      hg.gain.exponentialRampToValueAtTime(peak * 0.28, t + 0.001);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+      nz.connect(bp).connect(hg).connect(tail);
+      nz.start(t, this.voiceRng() * 1.5);
+      nz.stop(t + 0.06);
+    }
+  }
+
+  private pianoVoice(src: AudioScheduledSourceNode, start: number, end: number): void {
+    this.pianoEnds.push(end);
+    this.pianoVoices = this.pianoEnds.length;
+    src.onended = () => { this.pianoVoices = Math.max(0, this.pianoVoices - 1); };
+    src.start(start);
+    src.stop(end);
+  }
+
+  /** Music-box / celesta bus, short bright parlour reverb. Game bed only, gain is fear-scaled in setFear. */
+  private buildMelody(): void {
+    const ctx = this.ctx;
+    this.melodyBus = ctx.createGain();
+    this.melodyBus.gain.value = 0;
+    this.melodyBus.connect(this.gapDuck);
+    this.melodySend = ctx.createGain();
+    this.melodySend.gain.value = 0.40;
+    const verb = ctx.createConvolver();
+    // Shorter, brighter than the piano hall: a small foyer, so tines stay articulate.
+    verb.buffer = makeReverbIR(ctx, 2.0, 1.8, this.rng);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.85;
+    this.melodySend.connect(verb).connect(wet).connect(this.gapDuck);
+  }
+
+  private renderMelody(e: Extract<MusicEvent, { kind: 'melody' }>): void {
+    const ctx = this.ctx;
+    for (const n of e.notes) {
+      const t = e.t + n.dt;
+      this.expireVoices(t);
+      if (this.melodyVoices > MELODY_MAX_VOICES - 8) return;
+      const f0 = n.hz;
+      const vel = n.vel;
+      const peak = 0.026 + 0.055 * vel ** 1.3;
+      const ring = n.ring;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.0025);
+      g.gain.exponentialRampToValueAtTime(peak * 0.42, t + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 280;
+      hp.Q.value = 0.5;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 0.7;
+      const fc = 4200 + 2800 * vel;
+      lp.frequency.setValueAtTime(fc, t);
+      lp.frequency.exponentialRampToValueAtTime(Math.max(400, fc * 0.55), t + ring * 0.7);
+      g.connect(hp).connect(lp);
+      let tail: AudioNode = lp;
+      if (typeof (ctx as AudioContext).createStereoPanner === 'function') {
+        const p = ctx.createStereoPanner();
+        p.pan.value = n.pan;
+        lp.connect(p);
+        tail = p;
+      }
+      tail.connect(this.melodyBus);
+      tail.connect(this.melodySend);
+      const end = t + ring + 0.05;
+      // Two slightly detuned fundamentals (beating tine) plus free-free bar partials.
+      const det = 3 + 3 * this.voiceRng(); // 3..6 cents
+      for (const sgn of [1, -1] as const) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = f0;
+        o.detune.value = sgn * det;
+        const og = ctx.createGain();
+        og.gain.value = 0.42;
+        o.connect(og).connect(g);
+        this.melodyVoice(o, t, end);
+      }
+      const partials: Array<[number, number, number]> = [
+        [2.003, 0.10, 0.55],
+        [2.758, 0.24, 0.45],
+        [5.404, 0.09, 0.28],
+        [8.933, 0.035, 0.18],
+      ];
+      for (const [ratio, amp, life] of partials) {
+        const fk = f0 * ratio;
+        if (fk > 10000) continue;
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = fk;
+        const og = ctx.createGain();
+        og.gain.setValueAtTime(amp, t);
+        og.gain.exponentialRampToValueAtTime(0.0001, t + ring * life);
+        o.connect(og).connect(g);
+        this.melodyVoice(o, t, t + ring * life + 0.05);
+      }
+      // Tine click: brief band-passed noise plus a short 3.3 kHz tick.
+      const nz = ctx.createBufferSource();
+      nz.buffer = this.noise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 4200;
+      bp.Q.value = 1.2;
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.0001, t);
+      hg.gain.exponentialRampToValueAtTime(peak * 0.18, t + 0.0008);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
+      nz.connect(bp).connect(hg).connect(tail);
+      nz.start(t, this.voiceRng() * 1.5);
+      nz.stop(t + 0.02);
+      const tick = ctx.createOscillator();
+      tick.type = 'sine';
+      tick.frequency.value = 3300;
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.0001, t);
+      tg.gain.exponentialRampToValueAtTime(peak * 0.04, t + 0.001);
+      tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.008);
+      tick.connect(tg).connect(tail);
+      this.melodyVoice(tick, t, t + 0.012);
+    }
+  }
+
+  private melodyVoice(src: AudioScheduledSourceNode, start: number, end: number): void {
+    this.melodyEnds.push(end);
+    this.melodyVoices = this.melodyEnds.length;
+    src.onended = () => { this.melodyVoices = Math.max(0, this.melodyVoices - 1); };
+    src.start(start);
+    src.stop(end);
   }
 }
 

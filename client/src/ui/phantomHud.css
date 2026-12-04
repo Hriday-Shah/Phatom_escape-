@@ -150,51 +150,72 @@
 #pe-escape-again { background: #c9a227; color: #1a1612; border: 2px solid #e8d890; }
 #pe-escape-home { background: #3a322a; color: #f4f1ea; border: 2px solid var(--pe-outline, #3a322a); }
 
-/* Grouped hiding tools: placed next to the game controls (QuitButton + hidingToolsBox). */
+/* Phantom hiding tools: designer pixel buttons (phantom-buttons/SPEC.md). A transparent
+   row of 48 CSS px faces placed by QuitButton + hidingToolsRow; each face is a 2x
+   composite PNG per state, its pixel label sits 2 px below. Text stays the accessible name. */
 #pe-hide-tools {
   position: fixed;
   z-index: 11;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: stretch;
-  gap: var(--pe-hud-gap, 4px);
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--pe-tools-gap, 12px);
   padding: 0;
+  overflow: visible;
   box-sizing: border-box;
-  background: var(--pe-screen, #241e18);
-  color: var(--pe-text, #f4f1ea);
-  border: 2px solid var(--pe-outline, #3a322a);
-  border-radius: var(--pe-radius, 12px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   touch-action: manipulation;
 }
 #pe-hide-tools[hidden] { display: none !important; }
 #pe-hide-tools button {
-  min-width: 0;
+  position: relative;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
   min-height: 48px;
   margin: 0;
-  padding: 6px 8px;
+  padding: 0;
+  overflow: visible;
   box-sizing: border-box;
-  font: 600 12px / 1.2 var(--pe-font, system-ui, sans-serif);
-  color: var(--pe-text, #f4f1ea);
-  background: #3a322a;
-  border: 1px solid var(--pe-outline, #3a322a);
-  border-radius: 8px;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+  background: var(--pe-art-normal) center / 48px 48px no-repeat;
+  image-rendering: pixelated;
+  border: 0;
+  border-radius: 0;
+  outline: none;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
-#pe-hide-tools button:disabled { opacity: 0.45; cursor: not-allowed; }
+#pe-hide-tools button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 2px);
+  width: var(--pe-label-w, 54px);
+  height: var(--pe-label-h, 30px);
+  transform: translateX(-50%);
+  background: var(--pe-label) center top / 100% 100% no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+#pe-hide-tools button:hover:not(:disabled),
+#pe-hide-tools button:focus-visible:not(:disabled) { background-image: var(--pe-art-hover); }
+#pe-hide-tools button:active:not(:disabled) { background-image: var(--pe-art-pressed); }
+#pe-hide-tools button:disabled { background-image: var(--pe-art-disabled); cursor: not-allowed; }
+#pe-hide-tools button:disabled::after { background-image: var(--pe-label-disabled); }
 #pe-hide-open[hidden], #pe-code-open[hidden], #pe-end-hiding[hidden] {
   display: none !important;
 }
-#pe-hide-tools #pe-end-hiding {
-  grid-column: 1 / -1;
-}
-#pe-hide-tools[data-layout="row"] {
-  grid-template-columns: repeat(3, 1fr);
-}
-#pe-hide-tools[data-layout="row"] #pe-end-hiding {
-  grid-column: auto;
-}
+/* Narrow odd shells only (see hidingToolsRow): a column, or a 2x2 block without labels. */
+#pe-hide-tools[data-layout="column"] { flex-direction: column; }
+#pe-hide-tools[data-layout="grid"] { flex-wrap: wrap; align-content: flex-start; }
+#pe-hide-tools[data-layout="grid"] button::after { display: none; }
 
 #pe-hide-backdrop {
   position: fixed;
