@@ -64,8 +64,12 @@ t(!shellHud('player', 'chase').enabled.shoot && shellHud('player', 'chase', { sh
 t(shellHud('phantom', null).flashlight === false, 'no Light button before a phase');
 t(shellHud(null, 'chase').flashlight === false, 'no Light button until the role is known');
 t(shellHud('player', 'hiding').flashlight === false, 'waiting players have no Light button');
-t(shellHud('player', 'search').flashlight === true, 'searching players get the Light toggle');
-t(shellHud('player', 'chase').flashlight === true, 'chased players keep the Light toggle');
+t(shellHud('player', 'search').flashlight === false, 'searching players have no Light toggle when Flashlight mode is off');
+t(shellHud('player', 'chase').flashlight === false, 'chased players have no Light toggle when Flashlight mode is off');
+t(shellHud('player', 'search', {}, true).flashlight === true, 'searching players get the Light toggle when Flashlight mode is on');
+t(shellHud('player', 'chase', {}, true).flashlight === true, 'chased players keep the Light toggle when Flashlight mode is on');
+t(shellHud('phantom', 'search', {}, true).flashlight === false, 'Phantom has no Light button even when Flashlight mode is on');
+t(shellHud('player', 'hiding', {}, true).flashlight === false, 'waiting players have no Light button when Flashlight mode is on');
 t(shellHud('player', 'search').labels === 'player', 'players keep Use/Shoot/Sprint labels');
 t(shellHud('player', 'search').visible.sprint && !shellHud('player', 'search').visible.sneak && !shellHud('player', 'search').enabled.sneak, 'player sneak is gone; sprint stays');
 

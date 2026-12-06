@@ -47,6 +47,8 @@ import { runCombatTest } from './combatTest';
 import { runPickupTest } from './pickupTest';
 import { runBugBatchTest } from './bugBatchTest';
 import { runHidingCleanupTest } from './hidingCleanupTest';
+import { runFlashlightModeTest } from './flashlightModeTest';
+import { runFlashlightModePlay } from './flashlightModePlay';
 
 console.log('Running tests...\n');
 
@@ -97,6 +99,8 @@ try {
   runPickupTest();
   runBugBatchTest();
   runHidingCleanupTest();
+  runFlashlightModeTest();
+  await runFlashlightModePlay();
   console.log('\n✅ All tests passed!');
   process.exit(0);
 } catch (error) {

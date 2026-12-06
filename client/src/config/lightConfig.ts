@@ -68,3 +68,18 @@ export function inFlashCone(x: number, y: number, deg: number, px: number, py: n
 export function phantomHouseIsLit(role: RoundRole | null, phase: string | null): boolean {
   return role === 'phantom' && phase === 'hiding';
 }
+
+/**
+ * Survivors (and an unknown role) see a fully lit house unless Flashlight mode is on.
+ * The Phantom's vision is not affected by this setting.
+ */
+export function survivorHouseIsLit(role: RoundRole | null, flashlightMode: boolean): boolean {
+  return role !== 'phantom' && !flashlightMode;
+}
+
+/** Whether the darkness overlay should be hidden for this phone. */
+export function houseIsFullyLit(
+  role: RoundRole | null, phase: string | null, flashlightMode: boolean,
+): boolean {
+  return phantomHouseIsLit(role, phase) || survivorHouseIsLit(role, flashlightMode);
+}

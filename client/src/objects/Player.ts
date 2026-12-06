@@ -17,7 +17,7 @@ import { integrateSlide, wallDoorBlockers } from '../logic/worldCollision';
 import { DEFAULT_HOODIE_TINT } from '../lobby/lobby';
 import type { RoundRole } from '../logic/roundPhase';
 import { walkAnimKey } from '../logic/roundPhase';
-import { paceSpeed, type PaceMode } from '../logic/pace';
+import { moveSpeed, type PaceMode } from '../logic/pace';
 import { ensureCharacterAnims, PHANTOM_FRAME_SIZE } from './characterAnims';
 
 // Re-exported so callers (and tests, via config/playerConfig) share one source of truth.
@@ -27,6 +27,8 @@ export class Player {
   private scene: Phaser.Scene;
   private speed = PLAYER_SPEED;
   private pace: PaceMode = 'walk';
+  private movePhase: string | null = null;
+  private slowerPhantom = true;
   private moveVector: Phaser.Math.Vector2;
   private tintSprite: Phaser.GameObjects.Sprite;
   private bodySprite: Phaser.GameObjects.Sprite;
@@ -210,7 +212,9 @@ export class Player {
   /** Switch between the player hoodie sheet and the Phantom walk sheet. */
   /** Player's flashlight switch (the Phantom has none). */
   public flashlight = true;
-  public flashlightOn(): boolean { return this.role !== 'phantom' && this.flashlight; }
+  /** Host Flashlight mode (default off). The Phantom never has a cone. */
+  public allowFlashlight = false;
+  public flashlightOn(): boolean { return this.allowFlashlight && this.role !== 'phantom' && this.flashlight; }
   /** Facing in whole degrees, 0 = east, clockwise (screen y down). */
   public facingDegrees(): number {
     const f = this.getFacing();
@@ -218,26 +222,36 @@ export class Player {
   }
   public getRole(): RoundRole { return this.role; }
 
+  /**
+   * Phase and the host "Slower Phantom (catching)" flag, used so predicted speed
+   * matches the server cap (no rubber-banding).
+   */
+  public setMoveContext(phase: string | null, slowerPhantom: boolean): void {
+    this.movePhase = phase;
+    this.slowerPhantom = slowerPhantom;
+    this.syncSpeed();
+  }
+
   public setRole(role: RoundRole): void {
-    if (role === this.role) return;
+    const changed = role !== this.role;
     this.role = role;
-    if (role === 'phantom') {
-      this.pace = 'walk';
-      this.speed = paceSpeed('walk');
-    }
-    this.applyBodySheet();
+    if (role === 'phantom') this.pace = 'walk';
+    this.syncSpeed();
+    if (changed) this.applyBodySheet();
   }
 
   /** Walk, sneak (slower, crouch sheet when that art is loaded), or sprint (faster). */
   public setPace(mode: PaceMode): void {
     const next: PaceMode = this.role === 'phantom' ? 'walk' : mode;
-    if (next === this.pace) {
-      this.speed = paceSpeed(next);
-      return;
-    }
+    const changed = next !== this.pace;
     this.pace = next;
-    this.speed = paceSpeed(next);
-    this.applyBodySheet();
+    this.syncSpeed();
+    if (changed) this.applyBodySheet();
+  }
+
+  private syncSpeed(): void {
+    const mode = this.role === 'phantom' ? 'walk' : this.pace;
+    this.speed = moveSpeed(this.role, this.movePhase, mode, this.slowerPhantom);
   }
 
   public getPace(): PaceMode { return this.pace; }
