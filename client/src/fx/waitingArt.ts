@@ -59,20 +59,20 @@ export function sconceLitFrame(ms: number, i: number): number {
   return Math.floor(hash01(step, i) * 3) % 3;
 }
 
-/** Closer-camera foyer (lobbies.md, rework 2): two sconces, 2x portrait, 2x avatars in staggered rows. */
+/** Closer-camera foyer (lobbies.md, rework 2): two sconces, 2x portrait, 2x avatars in staggered rows (up to 15). */
 export const FOYER = {
   wide: {
     w: 480, h: 270, bg: 'foyer_backdrop_wide', overhead: 'foyer_overhead_wide', shapesY: 16,
     clock: [432, 104] as const, portrait: [196, 14] as const,
     sconces: [[28, 68], [356, 68]] as const,
     /** Avatar feet (origin (32,60) at 2x), in fill order: centre first, alternating rows. */
-    slots: [[220, 244], [180, 224], [300, 244], [260, 224], [140, 244], [340, 224], [380, 244], [100, 224]] as const,
+    slots: [[220, 244], [180, 224], [300, 244], [260, 224], [140, 244], [340, 224], [380, 244], [100, 224], [60, 204], [160, 204], [240, 204], [320, 204], [400, 204], [80, 184], [200, 184]] as const,
   },
   tall: {
     w: 270, h: 480, bg: 'foyer_backdrop_tall', overhead: 'foyer_overhead_tall', shapesY: 24,
     clock: [200, 286] as const, portrait: [91, 40] as const,
     sconces: [[8, 148], [154, 148]] as const,
-    slots: [[112, 470], [84, 444], [140, 444], [56, 470], [168, 470], [112, 418], [56, 418], [168, 418]] as const,
+    slots: [[112, 470], [84, 444], [140, 444], [56, 470], [168, 470], [112, 418], [56, 418], [168, 418], [84, 392], [140, 392], [196, 392], [56, 392], [168, 366], [112, 366], [84, 366]] as const,
   },
 } as const;
 
@@ -415,7 +415,7 @@ export function mountWaitingArt(root: HTMLElement, initial: WaitScene): WaitHand
     setDim(d) { dim = d; },
     setAvatars(hexes) {
       if (hexes.length === avatars.length && hexes.every((h, i) => h === avatars[i])) return;
-      avatars = hexes.slice(0, 8);
+      avatars = hexes.slice(0, FOYER.wide.slots.length);
       paint(performance.now());
     },
     destroy() {

@@ -36,7 +36,7 @@ export const RECONNECT_RETRY_MS = 2_000;
 export type JoinFailure = 'not-found' | 'full' | 'started' | 'unreachable' | 'unknown';
 export const JOIN_FAILURE_TEXT: Record<JoinFailure, string> = {
   'not-found': 'No room with that code. Check the code, or ask the host for a new link.',
-  full: 'That room is full (8 players).',
+  full: 'That room is full (15 players).',
   started: 'That game has already started. Ask the host to start a new room.',
   unreachable: "Can't reach the game server. Check your connection or ask the host for a fresh link.",
   unknown: "Couldn't join the room. Please try again.",

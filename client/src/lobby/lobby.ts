@@ -15,6 +15,13 @@ export const PLAYER_COLOURS = [
   { id: 'pink', name: 'Pink', hex: '#FF8FD0' },
   { id: 'white', name: 'White', hex: '#F4F1EA' },
   { id: 'silver', name: 'Silver', hex: '#A9B4C8' },
+  { id: 'green', name: 'Green', hex: '#6DBE4F' },
+  { id: 'red', name: 'Red', hex: '#E24B4A' },
+  { id: 'teal', name: 'Teal', hex: '#2A9D8F' },
+  { id: 'magenta', name: 'Magenta', hex: '#C44FC0' },
+  { id: 'navy', name: 'Navy', hex: '#2C4A7C' },
+  { id: 'coral', name: 'Coral', hex: '#FF6F61' },
+  { id: 'olive', name: 'Olive', hex: '#8A9A5B' },
 ] as const;
 export type ColourId = (typeof PLAYER_COLOURS)[number]['id'];
 export const MAX_PLAYERS = PLAYER_COLOURS.length;

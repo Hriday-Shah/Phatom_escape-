@@ -24,12 +24,12 @@ export function runLobbyTest(): void {
   t(room.setColour(a, 'pink').ok && room.state.players[1].colour === 'pink', 'free colour accepted');
   t(room.setColour(b, 'orange').ok, 'released colour can be taken');
   t(new Set(colours()).size === colours().length, 'colours stay unique');
-  t(!room.freeColours().includes('pink') && room.freeColours().length === 5, 'freeColours excludes taken');
-  // Fill the room: 8 players max, all distinct colours.
+  t(!room.freeColours().includes('pink') && room.freeColours().length === MAX_PLAYERS - 3, 'freeColours excludes taken');
+  // Fill the room: 15 players max, all distinct colours.
   for (let i = room.state.players.length; i < MAX_PLAYERS; i++) room.add(`P${i}`);
-  t(new Set(colours()).size === PLAYER_COLOURS.length, '8 players, 8 distinct colours');
+  t(new Set(colours()).size === PLAYER_COLOURS.length && PLAYER_COLOURS.length === MAX_PLAYERS, '15 players, 15 distinct colours');
   let full = false; try { room.add('extra'); } catch { full = true; }
-  t(full, 'a 9th player is refused');
+  t(full, 'a 16th player is refused');
   // Ready.
   t(room.setReady(a, true).ok && room.state.players.find((p) => p.id === a)!.ready, 'ready on');
   t(room.setReady(a, false).ok && !room.state.players.find((p) => p.id === a)!.ready, 'ready off');
@@ -144,7 +144,7 @@ export function runLobbyTest(): void {
   const hr = LocalLobbyService.create('H', { placeholders: 2 });
   t(!hr.allReady() && hr.getState().players[0].ready, 'R11-2 host ready, a placeholder not -> confirm');
   // R11-5 Phantoms cap = max(1, players - 1), re-clamped on join / leave / kick / edit.
-  t(maxPhantoms(0) === 1 && maxPhantoms(1) === 1 && maxPhantoms(2) === 1 && maxPhantoms(3) === 2 && maxPhantoms(4) === 3 && maxPhantoms(8) === 3, 'maxPhantoms');
+  t(maxPhantoms(0) === 1 && maxPhantoms(1) === 1 && maxPhantoms(2) === 1 && maxPhantoms(3) === 2 && maxPhantoms(4) === 3 && maxPhantoms(8) === 3 && maxPhantoms(15) === 3, 'maxPhantoms still caps at the setting max');
   const cp = LocalLobbyService.create('H', { placeholders: 3 }); // 4 players -> cap 3
   t(cp.updateSettings({ phantoms: 3 }).ok && cp.getState().settings.phantoms === 3, 'cap: 4 players allow 3 Phantoms');
   const ids = cp.getState().players.map((p) => p.id);
@@ -176,8 +176,11 @@ export function runLobbyTest(): void {
   t(placeholderHostName([]) === 'Demo host' && placeholderHostName(['Demo host']) === 'Demo host 2', 'placeholderHostName');
   const mj = LocalLobbyService.joinLocal('Me', 'MANY12', { placeholders: 6 }).getState().players.map((p) => p.nickname);
   t(new Set(mj).size === mj.length && mj.length === 8, 'joinLocal: unique names');
+  const packed = LocalLobbyService.create('Host', { placeholders: 14 });
+  const pn = packed.getState().players.map((p) => p.nickname);
+  t(pn.length === MAX_PLAYERS && new Set(pn).size === MAX_PLAYERS, '14 placeholders fill a 15-seat room with unique names');
 
   if (errors.length) { errors.forEach((e) => console.log('✗ ' + e)); throw new Error(`Lobby test failed with ${errors.length} problem(s)`); }
-  console.log('✓ R11: host always ready, Phantoms cap + re-clamp, invalid input reverts, unique demo names; settings defaults, ranges and clamping; colours unique (8 max, taken refused, freed on kick), ready, settings and start host-only and validated, kick rules, host hand-over, service notifies');
+  console.log('✓ R11: host always ready, Phantoms cap + re-clamp, invalid input reverts, unique demo names; settings defaults, ranges and clamping; colours unique (15 max, taken refused, freed on kick), ready, settings and start host-only and validated, kick rules, host hand-over, service notifies');
   console.log('✅ LOBBY TEST PASSED');
 }
