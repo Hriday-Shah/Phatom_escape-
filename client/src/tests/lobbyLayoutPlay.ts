@@ -114,7 +114,7 @@ export async function runLobbyLayoutPlay(): Promise<void> {
         await page.locator('#pe-lobby-settings').evaluate((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
         await assertActionsReachable(page, role, `${role} ${vp.name} settings scrolled`);
         const colours = await page.locator('#pe-lobby-colour-grid .pe-colour').count();
-        assert.equal(colours, 8, `${role} ${vp.name}: expected 8 colour buttons, got ${colours}`);
+        assert.equal(colours, 15, `${role} ${vp.name}: expected 15 colour buttons, got ${colours}`);
         // No dev Skip hiding control and no Hiding time field anywhere; Phantom pick is there.
         assert.equal(await page.locator('#pe-skip-hiding').count(), 0, 'no Skip hiding button in the DOM');
         assert.equal(await page.locator('#pe-set-hiding').count(), 0, 'no Hiding time field');
@@ -132,7 +132,30 @@ export async function runLobbyLayoutPlay(): Promise<void> {
       }
     }
 
-    console.log('  lobby-layout Playwright: Start/Leave reachable, settings open/closed, host/player, 5 viewports ok; no Skip hiding / Hiding time, Phantom pick shown');
+    // 15-player lobby: list scrolls, Start/Leave stay reachable, Phantom pick lists everyone.
+    for (const role of ['host', 'player'] as const) {
+      for (const vp of VIEWPORTS.filter((v) => v.name === '390x844' || v.name === '844x390')) {
+        const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height } });
+        await page.goto(`${vite.url}/?lobby=${role}&seats=15`, { waitUntil: 'domcontentloaded' });
+        await page.locator('#pe-lobby').waitFor({ state: 'visible', timeout: 15_000 });
+        const n = await page.locator('#pe-lobby-player-list .pe-lobby-player').count();
+        assert.equal(n, 15, `${role} ${vp.name} 15-seat lobby has ${n} players`);
+        await assertActionsReachable(page, role, `${role} ${vp.name} 15 players settings closed`);
+        await page.locator('#pe-lobby-settings-btn').click();
+        await page.locator('#pe-lobby-settings').waitFor({ state: 'visible', timeout: 3000 });
+        await assertActionsReachable(page, role, `${role} ${vp.name} 15 players settings open`);
+        if (role === 'host') {
+          const opts = await page.locator('#pe-set-phantom-pick option').allTextContents();
+          assert.equal(opts[0], 'Random');
+          assert.equal(opts.length, 16, `Phantom pick lists Random + 15 players, got ${opts.length}: ${opts.join(', ')}`);
+        }
+        const colours = await page.locator('#pe-lobby-colour-grid .pe-colour').count();
+        assert.equal(colours, 15, `${role} ${vp.name} 15-seat: colour buttons`);
+        await page.close();
+      }
+    }
+
+    console.log('  lobby-layout Playwright: Start/Leave reachable, settings open/closed, host/player, 5 viewports ok; no Skip hiding / Hiding time, Phantom pick shown; 15-player lobby at 390x844 and 844x390');
   } finally {
     await browser?.close();
     await vite?.close();

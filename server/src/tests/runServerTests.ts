@@ -108,12 +108,27 @@ test('colours are unique and server-enforced', () => {
   assert.equal(new Set(all).size, all.length);
 });
 
-test('at most 8 players, each with a different colour', () => {
+test('at most 15 players, each with a different colour; a 16th is rejected; start uses unique spawns', () => {
   const h = room(MAX_PLAYERS);
-  assert.equal(MAX_PLAYERS, 8);
+  assert.equal(MAX_PLAYERS, 15);
+  assert.equal(PLAYER_COLOURS.length, 15);
   assert.equal(h.canJoin(), 'full');
   assert.deepEqual(h.join('extra', { nickname: 'X' }), { ok: false, error: 'full' });
-  assert.equal(new Set(h.snapshot().players.map((p) => p.colour)).size, PLAYER_COLOURS.length);
+  assert.equal(new Set(h.snapshot().players.map((p) => p.colour)).size, 15);
+  assert.equal(h.start('s0', 10_000).ok, true);
+  enterSearch(h, 20_000);
+  const spots: string[] = [];
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const id = h.playerId(`s${i}`)!;
+    const pose = h.poseForTest(`s${i}`);
+    assert.ok(pose, `s${i} has a pose`);
+    if (h.roleOf(id) === 'player') {
+      assert.ok(pose.x !== WAITING_ROOM_POSE.x || pose.y !== WAITING_ROOM_POSE.y, 'a searching player is in the house');
+      spots.push(`${pose.x},${pose.y},${pose.f}`);
+    }
+  }
+  assert.equal(spots.length, MAX_PLAYERS - 1, 'the default room has one Phantom');
+  assert.equal(new Set(spots).size, spots.length, 'search spawns are unique');
 });
 
 test('ready is per player and validated', () => {

@@ -14,7 +14,7 @@ import {
   saveSoundOn,
 } from './settings';
 import { LobbyScreen } from '../lobby/LobbyScreen';
-import { ColourId, LobbyService, LobbySettings, LocalLobbyService } from '../lobby/lobby';
+import { ColourId, LobbyService, LobbySettings, LocalLobbyService, MAX_PLAYERS } from '../lobby/lobby';
 import { ColyseusLobbyService, JoinError, loadSeat } from '../net/ColyseusLobbyService';
 import { REJOIN_FAILED_TEXT } from '../net/resumeSeat';
 import { bindNetOverlay } from '../net/NetOverlay';
@@ -249,9 +249,14 @@ export class HomeScreen {
     if (role === 'player' && !debugEntry) { this.joinMessage.textContent = OFFLINE_JOIN_TEXT; return; }
     // Stage 1: local room. The debug entries add placeholder players; a real Create is just you
     // (a joined room needs a placeholder host to follow).
+    const rawSeats = new URLSearchParams(window.location.search).get('seats');
+    const seatsQ = rawSeats != null && rawSeats !== '' ? Number(rawSeats) : NaN;
+    const seats = debugEntry && Number.isFinite(seatsQ) && seatsQ > 0
+      ? Math.max(1, Math.min(MAX_PLAYERS, Math.round(seatsQ)))
+      : 3;
     const svc = role === 'host'
-      ? LocalLobbyService.create(name, { placeholders: debugEntry ? 2 : 0 })
-      : LocalLobbyService.joinLocal(name, isFullRoomCode(this.roomCode.value) ? this.roomCode.value : 'DEBUG1', { placeholders: debugEntry ? 1 : 0 });
+      ? LocalLobbyService.create(name, { placeholders: debugEntry ? seats - 1 : 0 })
+      : LocalLobbyService.joinLocal(name, isFullRoomCode(this.roomCode.value) ? this.roomCode.value : 'DEBUG1', { placeholders: debugEntry ? Math.max(0, seats - 2) : 0 });
     void this.revealLobby(svc, null, debugEntry ? 'none' : this.motionFor(entry));
   }
 

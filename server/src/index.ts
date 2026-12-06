@@ -44,7 +44,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, cors(req)).end(); return; }
   if (url.pathname === '/health') {
     let players = 0; for (const r of ROOMS.values()) players += r.size;
-    return json(200, { ok: true, rooms: ROOMS.size, players, uptime: Math.round((Date.now() - started) / 1000) });
+    return json(200, { ok: true, rooms: ROOMS.size, players, uptime: Math.round((Date.now() - started) / 1000), maxPlayers: MAX_PLAYERS });
   }
   const m = /^\/rooms\/([A-Z0-9]{6})$/.exec(url.pathname);
   if (m) {

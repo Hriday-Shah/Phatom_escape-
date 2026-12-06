@@ -9,7 +9,7 @@ import { PLAYER_BODY_RADIUS } from '../config/playerConfig';
 export const SPAWN_SPACING = 88;
 /** Vertical gap between the two rows; keeps bodies off the entrance's south wall. */
 export const SPAWN_ROW = 32;
-export const SPAWN_SLOTS = 8;
+export const SPAWN_SLOTS = 15;
 
 type Pt = { x: number; y: number };
 
@@ -32,9 +32,27 @@ export function spawnWalkable(x: number, y: number, r = PLAYER_BODY_RADIUS): boo
   return solids.every((s) => !overlaps(x, y, r, s));
 }
 
+/**
+ * Extra start points (index 8..14) north / east of the original 8, inside the house.
+ * The first eight stay on the two-row entrance grid so existing rooms do not move.
+ */
+const EXTRA_SPAWN: readonly Pt[] = [
+  { x: 228, y: 398 },
+  { x: 404, y: 398 },
+  { x: 492, y: 398 },
+  { x: 580, y: 398 },
+  { x: 668, y: 398 },
+  { x: 492, y: 366 },
+  { x: 580, y: 366 },
+];
+
 function slotAt(origin: Pt, i: number): Pt {
   // Four columns centred a little east of the default spawn so column 0 clears the
   // entrance's left wall; a second row south, still above the main-door wall.
+  if (i >= 8) {
+    const extra = EXTRA_SPAWN[i - 8];
+    if (extra) return { x: extra.x + (origin.x - 300), y: extra.y + (origin.y - 430) };
+  }
   return {
     x: origin.x + ((i % 4) - 1) * SPAWN_SPACING + 16,
     y: origin.y + (i < 4 ? 0 : SPAWN_ROW),
@@ -52,7 +70,7 @@ function nudge(p: Pt): Pt | null {
   return null;
 }
 
-/** Eight walkable start points around `origin`, index-stable. */
+/** Walkable start points around `origin`, index-stable (first eight stay put). */
 export function onlineSpawnSlots(origin: Pt, count = SPAWN_SLOTS): Pt[] {
   const out: Pt[] = [];
   for (let i = 0; i < count; i++) {

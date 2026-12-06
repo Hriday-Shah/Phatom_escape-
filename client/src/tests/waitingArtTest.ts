@@ -15,12 +15,12 @@ export function testWaitingArt(): void {
   for (let t = 0; t < 3000; t += 31) { const f = sconceLitFrame(t, 1); if (f < 0 || f > 2) throw new Error('lit flicker a/b/c only'); }
   if (sconceLitFrame(500, 0) === sconceLitFrame(500, 1) && sconceLitFrame(900, 0) === sconceLitFrame(900, 1) && sconceLitFrame(1300, 0) === sconceLitFrame(1300, 1)) throw new Error('sconces desynced');
 
-  // closer-camera foyer (rework 2): two sconces, 8 staggered 2x avatar slots inside the phone crop
+  // closer-camera foyer: two sconces, 15 staggered 2x avatar slots inside the phone crop
   if (FOYER.wide.sconces.length !== 2 || FOYER.tall.sconces.length !== 2) throw new Error('two sconces');
   for (const tall of [false, true]) {
     const F = tall ? FOYER.tall : FOYER.wide;
-    const spots = foyerAvatarSpots(8, tall);
-    if (spots.length !== 8) throw new Error('8 players fit');
+    const spots = foyerAvatarSpots(15, tall);
+    if (spots.length !== 15) throw new Error('15 players fit');
     for (let i = 1; i < spots.length; i++) if (spots[i].y < spots[i - 1].y) throw new Error('drawn back row first');
     for (const s of spots) {
       // 64x64 sprite, origin (32,60); keep it inside the phone cover-crop safe area (24 art px)
@@ -28,7 +28,7 @@ export function testWaitingArt(): void {
     }
     if (foyerAvatarSpots(1, tall).length !== 1) throw new Error('one player');
   }
-  if (foyerAvatarSpots(12, false).length !== 8) throw new Error('capped at 8 slots');
+  if (foyerAvatarSpots(20, false).length !== 15) throw new Error('capped at 15 slots');
 
   // attic: 2x Phantom paces between the manifest marks and claws on the 3rd lap
   for (const tall of [false, true]) {
@@ -66,5 +66,5 @@ export function testWaitingArt(): void {
   let notDip = false;
   for (let t = 0; t < 3000; t += 140) if (endLanternFrame(1200, t, 0, 'phantom') !== 1 || endLanternFrame(800, t, 0, 'escaped') !== 1) notDip = true;
   if (!notDip) throw new Error('lanterns flicker outside the dip');
-  console.log('  ✓ foyer clock, portrait thirds, 2 sconces, 8 staggered 2x avatars, attic 2x pacing + claw, flush scratch, clock digits, end lantern dip');
+  console.log('  ✓ foyer clock, portrait thirds, 2 sconces, 15 staggered 2x avatars, attic 2x pacing + claw, flush scratch, clock digits, end lantern dip');
 }
