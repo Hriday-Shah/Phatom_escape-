@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Player } from '../objects/Player';
-import { DEFAULT_SETTINGS, hoodieTint, PLAYER_COLOURS, type LobbySettings } from '../lobby/lobby';
+import { DEFAULT_SETTINGS, flashlightModeOn, hoodieTint, PLAYER_COLOURS, slowerPhantomOn, type LobbySettings } from '../lobby/lobby';
 import { HidingSpotManager } from '../objects/HidingSpotManager';
 import { NetSync } from '../net/NetSync';
 import type { GameLink } from '../net/ColyseusLobbyService';
@@ -9,7 +9,7 @@ import { canMove, canOpenSpot, canSeeInside, formatPhaseClock, isWaiting, PHASE_
 import { BEARING_SECTORS } from '../logic/interest';
 import { facingAngle, minimapShowsFullPlan, type MinimapFrame } from '../logic/minimap';
 import { paceButtonFace, PaceTracker, type PaceMode, type PaceTuning } from '../logic/pace';
-import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, phantomHouseIsLit } from '../config/lightConfig';
+import { darkVisionRadius, dimStrength, FLASHLIGHT_RANGE, houseIsFullyLit, survivorHouseIsLit } from '../config/lightConfig';
 import { hideWaitingRoom, setWaitingAvatars, showWaitingRoom, updateWaitingClock } from '../lobby/WaitingRoom';
 import { preloadAnim } from '../fx/animAssets';
 import { cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTransition, playCinematic, preloadCinematics, type CineOpts } from '../fx/cinematics';
@@ -155,6 +155,7 @@ export class GameScene extends Phaser.Scene {
     const spawnPoint = this.onlineSpawn(this.getSpawnPoint());
     // Hoodie colour from the lobby (registry 'colour'); no lobby -> the default cyan.
     this.player = new Player(this, spawnPoint.x, spawnPoint.y, hoodieTint(this.registry.get('colour')));
+    this.applyLobbyMoveRules();
     this.player.onFloorChanged((f) => this.applyHouseFloor(f));
     this.pace = new PaceTracker(paceTuning(this.registry.get('lobbySettings')));
 
@@ -321,13 +322,18 @@ export class GameScene extends Phaser.Scene {
     // After Arcade has synced the body to the sprite (POST_UPDATE), so the light never lags.
     const sync = () => {
       if (!this.lightLayer) return;
-      if (phantomHouseIsLit(this.roundRole, this.roundPhaseName)) {
+      this.applyLobbyMoveRules();
+      const modeOn = this.flashlightModeOn();
+      if (houseIsFullyLit(this.roundRole, this.roundPhaseName, modeOn)) {
         this.lightLayer.setVisible(false);
-        return;
+      } else {
+        this.lightLayer.setVisible(true);
+        this.lightLayer.setLights(this.lightState());
+        this.lightLayer.update(this.player.x, this.player.y);
       }
-      this.lightLayer.setVisible(true);
-      this.lightLayer.setLights(this.lightState());
-      this.lightLayer.update(this.player.x, this.player.y);
+      const ui = this.uiScene as { setFlashlight?: (on: boolean, show?: boolean) => void } | undefined;
+      const waiting = !!(this.roundRole && this.roundPhaseName && isWaiting(this.roundRole, this.roundPhaseName));
+      ui?.setFlashlight?.(this.player.flashlight, this.roundRole !== 'phantom' && !waiting && modeOn);
     };
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, sync);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -357,9 +363,9 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  /** Flashlight button (players only). */
+  /** Flashlight button (players only, and only when Flashlight mode is on). */
   private onFlashlight(): void {
-    if (this.roundRole === 'phantom') return;
+    if (this.roundRole === 'phantom' || !this.flashlightModeOn()) return;
     this.player.flashlight = !this.player.flashlight;
     const ui = this.uiScene as { setFlashlight?: (on: boolean) => void } | undefined;
     ui?.setFlashlight?.(this.player.flashlight);
@@ -445,6 +451,7 @@ export class GameScene extends Phaser.Scene {
     const role = view.roles.find((r) => r.id === (this.registry.get('net') as GameLink).selfId)?.role ?? 'player';
     this.roundRole = role;
     this.roundPhaseName = view.phase;
+    this.applyLobbyMoveRules();
     this.player.setRole(role);
     const entry = view.entries?.find((e) => e.id === (this.registry.get('net') as GameLink).selfId);
     if (entry) this.player.place(entry.x, entry.y, (entry.f ?? 0) as FloorId);
@@ -649,8 +656,24 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private lobbySettings(): Partial<LobbySettings> | null {
+    return (this.registry.get('lobbySettings') as Partial<LobbySettings> | null | undefined) ?? null;
+  }
+
+  private flashlightModeOn(): boolean {
+    return flashlightModeOn(this.lobbySettings());
+  }
+
+  /** Keep predicted speed and the flashlight switch in line with the host settings. */
+  private applyLobbyMoveRules(): void {
+    if (!this.player) return;
+    this.player.allowFlashlight = this.flashlightModeOn();
+    this.player.setMoveContext(this.roundPhaseName, slowerPhantomOn(this.lobbySettings()));
+  }
+
   private syncLightRadius(): void {
-    const litHouse = phantomHouseIsLit(this.roundRole, this.roundPhaseName);
+    this.applyLobbyMoveRules();
+    const litHouse = houseIsFullyLit(this.roundRole, this.roundPhaseName, this.flashlightModeOn());
     this.lightLayer?.setVisible(!litHouse);
     if (!litHouse) {
       this.lightLayer?.setLights(this.lightState());
@@ -658,7 +681,7 @@ export class GameScene extends Phaser.Scene {
     }
     const ui = this.uiScene as { setFlashlight?: (on: boolean, show?: boolean) => void } | undefined;
     const waiting = !!(this.roundRole && this.roundPhaseName && isWaiting(this.roundRole, this.roundPhaseName));
-    ui?.setFlashlight?.(this.player.flashlight, this.roundRole !== 'phantom' && !waiting);
+    ui?.setFlashlight?.(this.player.flashlight, this.roundRole !== 'phantom' && !waiting && this.flashlightModeOn());
   }
 
   private syncRevealBanner(): void {
@@ -1466,7 +1489,8 @@ export class GameScene extends Phaser.Scene {
     if (!ui?.setMinimap || !this.player) return;
     const waiting = !!(this.roundRole && this.roundPhaseName && isWaiting(this.roundRole, this.roundPhaseName));
     const net = this.registry.get('net') as GameLink | null | undefined;
-    const fullPlan = minimapShowsFullPlan(this.roundRole);
+    const fullPlan = minimapShowsFullPlan(this.roundRole)
+      || survivorHouseIsLit(this.roundRole, this.flashlightModeOn());
     const radius = fullPlan ? 0 : darkVisionRadius(this.roundRole);
     // The flashlight reveals the map too: a stamp half-way along the beam.
     const beam = !fullPlan && this.player.flashlightOn() ? this.player.facingDegrees() * Math.PI / 180 : null;

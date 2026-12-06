@@ -8,7 +8,7 @@
  * nickname is cleaned with the client's `displayNickname` (home/settings.ts).
  */
 import {
-  ColourId, DEFAULT_SETTINGS, DrawerNoise, LobbyPlayer, LobbyResult, LobbyRoom, LobbySettings, MAX_PLAYERS, PLAYER_COLOURS, maxPhantoms, validSettings,
+  ColourId, DEFAULT_SETTINGS, DrawerNoise, LobbyPlayer, LobbyResult, LobbyRoom, LobbySettings, MAX_PLAYERS, PLAYER_COLOURS, flashlightModeOn, maxPhantoms, normalizeSettings, slowerPhantomOn, validSettings,
 } from '../../client/src/lobby/lobby';
 import {
   RoundPhase, RoundRole, canMove, canOpenSpot, canSeeInside, minutesToMs, searchDurationMs, pickPhantomsWithChoice,
@@ -19,7 +19,7 @@ import {
 import { displayNickname } from '../../client/src/home/settings';
 import { randomBytes, randomInt } from 'node:crypto';
 import {
-  decidePace, freshPace, paceSpeed, paceViewAt, type PaceClock, type PaceError, type PaceMode,
+  decidePace, freshPace, moveSpeed, paceViewAt, type PaceClock, type PaceError, type PaceMode,
 } from '../../client/src/logic/pace';
 import {
   footstepInterval, footstepKind, hearsFootstep, jitterFootstep, type FootstepKind,
@@ -1164,6 +1164,7 @@ export class HouseLogic {
     if (!prev) return null; // no free first-pose teleport; start() assigns a spawn
     this.advance(now);
     const role = this.roles.get(id) ?? 'player';
+    if (role === 'phantom' || !flashlightModeOn(this.lobby?.state.settings)) p.l = 0;
     if (!canMove(role, this.round?.phase ?? 'ended') || this.out.has(id) || this.isStunned(id, now)) {
       this.held.add(session);
       return null;
@@ -1187,7 +1188,7 @@ export class HouseLogic {
     const wall = Math.min(MAX_ELAPSED_MS, elapsed);
     const budgetMs = wall > 0 ? wall : Math.min(MAX_ELAPSED_MS, prev.creditMs);
     const pace = this.settledPace(id, now);
-    const speed = paceSpeed(pace.mode);
+    const speed = moveSpeed(role, this.round?.phase ?? 'ended', pace.mode, slowerPhantomOn(this.lobby?.state.settings));
     const max = (speed * budgetMs / 1000) * SPEED_SLACK + SPEED_JITTER_PX;
     const jump = resolveStairAfterMove(
       { x: prev.pose.x, y: prev.pose.y, f: prev.pose.f as 0 | 1 },
@@ -1809,7 +1810,7 @@ export class HouseLogic {
     const s = this.lobby?.state;
     if (!s) return { code: this.code, hostId: '', players: [], settings: {} as LobbySettings, started: false };
     return {
-      code: s.code, hostId: s.hostId, started: s.started, settings: { ...s.settings },
+      code: s.code, hostId: s.hostId, started: s.started, settings: normalizeSettings(s.settings),
       players: s.players.map((p) => {
         const sess = this.sessionOf(p.id);
         return { id: p.id, nickname: p.nickname, colour: p.colour, isHost: p.isHost, ready: p.isHost || p.ready, away: !!sess && this.away.has(sess) };

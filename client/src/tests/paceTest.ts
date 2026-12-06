@@ -1,7 +1,7 @@
 /** Sprint speeds up, has a duration then a cooldown, and sneak is gone. */
-import { PLAYER_SPEED } from '../config/physicsConfig';
+import { PHANTOM_CATCH_SPEED_MULT, PLAYER_SPEED } from '../config/physicsConfig';
 import {
-  SPRINT_SPEED_SCALE, decidePace, freshPace, paceButtonFace, paceSpeed, paceViewAt,
+  SPRINT_SPEED_SCALE, decidePace, freshPace, moveSpeed, paceButtonFace, paceSpeed, paceViewAt,
   type PaceTuning,
 } from '../logic/pace';
 
@@ -16,6 +16,16 @@ export function runPaceTest(): void {
   t(paceSpeed('walk') === PLAYER_SPEED, 'walk speed is unchanged');
   t(paceSpeed('sprint') === PLAYER_SPEED * SPRINT_SPEED_SCALE, 'sprint is 1.6× a walk');
   t(SPRINT_SPEED_SCALE === 1.6, 'approved sprint scale');
+  t(PHANTOM_CATCH_SPEED_MULT === 0.85, 'catch-speed multiplier is 0.85');
+  t(moveSpeed('phantom', 'hiding', 'walk', true) === PLAYER_SPEED, 'hiding Phantom keeps walk speed');
+  t(moveSpeed('phantom', 'search', 'walk', true) === PLAYER_SPEED * PHANTOM_CATCH_SPEED_MULT, 'default slower Phantom in search is 85%');
+  t(moveSpeed('phantom', 'chase', 'walk', true) === PLAYER_SPEED * 0.85, 'default slower Phantom in chase is 85%');
+  t(moveSpeed('phantom', 'search', 'walk', false) === PLAYER_SPEED, 'Slower Phantom off restores original catch speed');
+  t(moveSpeed('phantom', 'chase', 'walk', false) === PLAYER_SPEED, 'Slower Phantom off in chase is original speed');
+  t(moveSpeed('phantom', 'ended', 'walk', true) === PLAYER_SPEED, 'ended phase is not slowed');
+  t(moveSpeed('player', 'search', 'walk', true) === PLAYER_SPEED, 'survivor walk is unchanged');
+  t(moveSpeed('player', 'chase', 'sprint', true) === PLAYER_SPEED * SPRINT_SPEED_SCALE, 'survivor sprint is unchanged');
+  t(moveSpeed('player', 'search', 'walk', false) === PLAYER_SPEED, 'survivor walk with slower flag off is unchanged');
 
   const sneak = decidePace(freshPace(), 'sneak', 1_000, tuning, player);
   t(!sneak.ok && sneak.error === 'not-allowed' && sneak.clock.mode === 'walk', 'sneak is removed');
@@ -49,6 +59,6 @@ export function runPaceTest(): void {
   const ready = decidePace(expired, 'sprint', 41_000, tuning, player);
   t(ready.ok && ready.clock.mode === 'sprint', 'sprint allowed once the cooldown ends');
 
-  console.log('✓ sneak removed, sprint 1.6×, duration then cooldown, Phantom rejected');
+  console.log('✓ sneak removed, sprint 1.6×, duration then cooldown, Phantom rejected, catch-phase speed');
   console.log('✅ PACE TEST PASSED');
 }

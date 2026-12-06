@@ -57,13 +57,24 @@ export interface LobbySettings {
   drawerNoise: DrawerNoise;
   /** Who is the Phantom: PHANTOM_RANDOM, or a lobby player id the host picked. */
   phantomPick: string;
+  /**
+   * When on, survivors see darkness, a vignette, and a flashlight cone (the previous default).
+   * Off (the default): full lighting, no flashlight UI. The Phantom's vision is unchanged.
+   * Missing on old rooms means off.
+   */
+  flashlightMode: boolean;
+  /**
+   * When on (the default), the Phantom moves at PHANTOM_CATCH_SPEED_MULT during search and chase.
+   * Off: original catch-phase speed. Missing on old rooms means on.
+   */
+  slowerPhantom: boolean;
 }
 
 /** `phantomPick` value for the default random Phantom. */
 export const PHANTOM_RANDOM = 'random';
 const PHANTOM_PICK_RE = /^(random|p\d{1,6})$/;
 
-export type NumericSettingKey = Exclude<keyof LobbySettings, 'drawerNoise' | 'phantomPick'>;
+export type NumericSettingKey = Exclude<keyof LobbySettings, 'drawerNoise' | 'phantomPick' | 'flashlightMode' | 'slowerPhantom'>;
 /** `internal`: kept for clamping / defaults but not shown in the lobby. */
 export interface NumericSettingDef { key: NumericSettingKey; label: string; unit: 'min' | 's' | ''; min: number; max: number; step: number; default: number; internal?: boolean }
 
@@ -96,7 +107,36 @@ export const DEFAULT_SETTINGS: LobbySettings = {
   ...(Object.fromEntries(NUMERIC_SETTINGS.map((d) => [d.key, d.default])) as Record<NumericSettingKey, number>),
   drawerNoise: DRAWER_NOISE.default,
   phantomPick: PHANTOM_RANDOM,
+  flashlightMode: false,
+  slowerPhantom: true,
 };
+
+/** Host "Original settings" button: flashlight on, Phantom at full catch speed. */
+export const ORIGINAL_GAMEPLAY_SETTINGS: Pick<LobbySettings, 'flashlightMode' | 'slowerPhantom'> = {
+  flashlightMode: true,
+  slowerPhantom: false,
+};
+
+/** Old rooms / clients with no value default to OFF. */
+export function flashlightModeOn(s: Partial<LobbySettings> | null | undefined): boolean {
+  return s?.flashlightMode === true;
+}
+
+/** Old rooms / clients with no value default to ON. */
+export function slowerPhantomOn(s: Partial<LobbySettings> | null | undefined): boolean {
+  return s?.slowerPhantom !== false;
+}
+
+/** Fill missing host-setting keys the way old rooms should behave. */
+export function normalizeSettings(raw: Partial<LobbySettings> | null | undefined): LobbySettings {
+  const src = raw ?? {};
+  return {
+    ...DEFAULT_SETTINGS,
+    ...src,
+    flashlightMode: src.flashlightMode === true,
+    slowerPhantom: src.slowerPhantom !== false,
+  };
+}
 
 /** Settings the lobby shows (everything but internal ones). */
 export const VISIBLE_NUMERIC_SETTINGS = NUMERIC_SETTINGS.filter((d) => !d.internal);
@@ -174,6 +214,11 @@ export function validSettings(cur: LobbySettings, patch: Partial<LobbySettings> 
     if (k === 'phantomPick') {
       if (typeof v !== 'string' || !PHANTOM_PICK_RE.test(v)) return null;
       next.phantomPick = v;
+      continue;
+    }
+    if (k === 'flashlightMode' || k === 'slowerPhantom') {
+      if (typeof v !== 'boolean') return null;
+      next[k] = v;
       continue;
     }
     // Legacy alias: older clients and tests still send search time in minutes.

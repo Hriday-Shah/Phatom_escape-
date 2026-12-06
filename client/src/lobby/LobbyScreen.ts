@@ -6,7 +6,7 @@
 import './lobby.css';
 import '../fx/cinematics.css';
 import {
-  ColourId, DRAWER_NOISE, DrawerNoise, LobbyPlayer, LobbyService, LobbySettings, LobbyState, PHANTOM_RANDOM, VISIBLE_NUMERIC_SETTINGS,
+  ColourId, DRAWER_NOISE, DrawerNoise, LobbyPlayer, LobbyService, LobbySettings, LobbyState, ORIGINAL_GAMEPLAY_SETTINGS, PHANTOM_RANDOM, VISIBLE_NUMERIC_SETTINGS,
   NumericSettingDef, NumericSettingKey, PLAYER_COLOURS, maxPhantoms, parseSettingInput,
 } from './lobby';
 import { onlineInviteLink } from '../net/serverConfig';
@@ -46,6 +46,8 @@ export const SETTING_ELEMENT_IDS: Record<ShownSettingKey, string> = {
   phantoms: 'pe-set-phantoms',
   drawerNoise: 'pe-set-noise',
   phantomPick: 'pe-set-phantom-pick',
+  flashlightMode: 'pe-set-flashlight',
+  slowerPhantom: 'pe-set-slower-phantom',
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -89,7 +91,7 @@ export class LobbyScreen {
       this.colourBtns.set(c.id, b);
     }
     // Settings selects (options built once from the placeholder limits).
-    const fill = (sel: HTMLSelectElement, values: (string | number)[], text: (v: any) => string) => {
+    const fill = (sel: HTMLSelectElement, values: Array<string | number | boolean>, text: (v: any) => string) => {
       sel.replaceChildren(...values.map((v) => { const o = document.createElement('option'); o.value = String(v); o.textContent = text(v); return o; }));
     };
     const range = (l: { min: number; max: number; step: number }) => { const r: number[] = []; for (let v = l.min; v <= l.max; v += l.step) r.push(v); return r; };
@@ -106,6 +108,21 @@ export class LobbyScreen {
     on(this.selects.drawerNoise, 'change', () => {
       if (!this.svc.updateSettings({ drawerNoise: this.selects.drawerNoise.value as DrawerNoise }).ok) this.render(this.svc.getState());
     });
+    const onOff = (v: boolean) => (v ? 'On' : 'Off');
+    fill(this.selects.flashlightMode, [false, true], onOff);
+    fill(this.selects.slowerPhantom, [false, true], onOff);
+    on(this.selects.flashlightMode, 'change', () => {
+      if (!this.svc.updateSettings({ flashlightMode: this.selects.flashlightMode.value === 'true' }).ok) this.render(this.svc.getState());
+    });
+    on(this.selects.slowerPhantom, 'change', () => {
+      if (!this.svc.updateSettings({ slowerPhantom: this.selects.slowerPhantom.value === 'true' }).ok) this.render(this.svc.getState());
+    });
+    const originalBtn = document.getElementById('pe-set-original');
+    if (originalBtn) {
+      on(originalBtn, 'click', () => {
+        if (!this.svc.updateSettings({ ...ORIGINAL_GAMEPLAY_SETTINGS }).ok) this.render(this.svc.getState());
+      });
+    }
     // Phantom: Random or a picked player (options follow the player list in render()).
     on(this.selects.phantomPick, 'change', () => {
       if (!this.svc.updateSettings({ phantomPick: this.selects.phantomPick.value }).ok) this.render(this.svc.getState());
@@ -275,12 +292,18 @@ export class LobbyScreen {
     if (pickSel.options.length !== pickOpts.length || pickOpts.some(([v, t], i) => pickSel.options[i]?.value !== v || pickSel.options[i]?.textContent !== t)) {
       pickSel.replaceChildren(...pickOpts.map(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; }));
     }
-    for (const k of Object.keys(this.selects) as ShownSettingKey[]) this.selects[k].value = String(s.settings[k] ?? PHANTOM_RANDOM);
+    for (const k of Object.keys(this.selects) as ShownSettingKey[]) {
+      if (k === 'flashlightMode') this.selects[k].value = String(s.settings.flashlightMode === true);
+      else if (k === 'slowerPhantom') this.selects[k].value = String(s.settings.slowerPhantom !== false);
+      else this.selects[k].value = String(s.settings[k] ?? PHANTOM_RANDOM);
+    }
     // Phantoms: at most one fewer than the players (the room re-clamps as players come and go).
     const cap = maxPhantoms(s.players.length);
     for (const o of this.selects.phantoms.options) o.disabled = Number(o.value) > cap;
     const dl = $('pe-lobby-settings-readonly');
     dl.replaceChildren(...[
+      ['Flashlight mode', s.settings.flashlightMode === true ? 'On' : 'Off'] as const,
+      ['Slower Phantom (catching)', s.settings.slowerPhantom !== false ? 'On' : 'Off'] as const,
       ...VISIBLE_NUMERIC_SETTINGS.map((d) => [d.label, numberText(d, s.settings[d.key as NumericSettingKey])] as const),
       ['Drawer noise', NOISE_LABEL[s.settings.drawerNoise]] as const,
       ['Phantom', s.players.find((p) => p.id === s.settings.phantomPick)?.nickname ?? 'Random'] as const,

@@ -33,6 +33,7 @@ function asPhase(phase: string | null): RoundPhase | null {
  */
 export function shellHud(
   role: RoundRole | null, phase: string | null, ready: { catch?: boolean; shoot?: boolean } = {},
+  flashlightMode = false,
 ): ShellHud {
   const p = asPhase(phase);
   if (role === 'phantom') {
@@ -47,7 +48,7 @@ export function shellHud(
   }
   const waiting = role === 'player' && p === 'hiding';
   return {
-    flashlight: role === 'player' && !waiting,
+    flashlight: role === 'player' && !waiting && flashlightMode,
     labels: 'player',
     visible: { interact: true, drop: true, sneak: false, shoot: true, sprint: true },
     // Shoot: a loaded stun gun in hand, reload over, search or chase (Stage 6).

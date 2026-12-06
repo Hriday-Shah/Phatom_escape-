@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { HouseLogic, CORRECT_PX, DEFAULT_ROOM_EMPTY_CLOSE_SECONDS, MAX_ELAPSED_MS, RECONNECT_SECONDS, ROOM_EMPTY_CLOSE_SECONDS, RateLimiter, SPEED_JITTER_PX, SPEED_SLACK, WAITING_ROOM_POSE, parse } from '../houseLogic';
 import { formatPhaseClock, phaseRemainingMs, pickPhantoms, rippleFor } from '../../../client/src/logic/roundPhase';
-import { DEFAULT_SETTINGS, MAX_PLAYERS, maxPhantoms, PLAYER_COLOURS, SETTING_LIMITS } from '../../../client/src/lobby/lobby';
-import { PLAYER_SPEED } from '../../../client/src/config/physicsConfig';
-import { paceSpeed } from '../../../client/src/logic/pace';
+import { DEFAULT_SETTINGS, MAX_PLAYERS, ORIGINAL_GAMEPLAY_SETTINGS, flashlightModeOn, maxPhantoms, normalizeSettings, PLAYER_COLOURS, SETTING_LIMITS, slowerPhantomOn } from '../../../client/src/lobby/lobby';
+import { PHANTOM_CATCH_SPEED_MULT, PLAYER_SPEED } from '../../../client/src/config/physicsConfig';
+import { moveSpeed, paceSpeed } from '../../../client/src/logic/pace';
 import { FOOTSTEP_JITTER_PX, SPRINT_RANGE, WALK_PULSE_MS, WALK_RANGE, footstepRipple } from '../../../client/src/logic/footsteps';
 import { originAllowed, parseOrigins } from '../origins';
 import { randomBytes } from 'node:crypto';
@@ -2942,6 +2942,100 @@ test('stairs: a far step across the pad line does not skip the walk to the stair
   stand(h, s, 620, 160, 62_000, 0);
   const up = h.move(s, { x: 620, y: 140, d: 3, m: 1, f: 0 }, 62_100)!;
   assert.equal(up.f, 1, 'stepping on the pad from beside it still climbs');
+});
+
+test('Flashlight mode and Slower Phantom: defaults, host-only, old rooms, Original settings', () => {
+  assert.equal(DEFAULT_SETTINGS.flashlightMode, false);
+  assert.equal(DEFAULT_SETTINGS.slowerPhantom, true);
+  assert.equal(flashlightModeOn(undefined), false);
+  assert.equal(flashlightModeOn({}), false);
+  assert.equal(slowerPhantomOn(undefined), true);
+  assert.equal(slowerPhantomOn({}), true);
+  const oldRoom = normalizeSettings({ chaseMinutes: 15 } as Partial<typeof DEFAULT_SETTINGS>);
+  assert.equal(oldRoom.flashlightMode, false, 'old rooms default Flashlight mode off');
+  assert.equal(oldRoom.slowerPhantom, true, 'old rooms default Slower Phantom on');
+
+  const h = room(3);
+  assert.equal(h.snapshot().settings.flashlightMode, false);
+  assert.equal(h.snapshot().settings.slowerPhantom, true);
+  assert.deepEqual(h.updateSettings('s1', { patch: { flashlightMode: true } }), { ok: false, error: 'not-host' });
+  assert.deepEqual(h.updateSettings('s1', { patch: { slowerPhantom: false } }), { ok: false, error: 'not-host' });
+  assert.deepEqual(h.updateSettings('s1', { patch: { ...ORIGINAL_GAMEPLAY_SETTINGS } }), { ok: false, error: 'not-host' });
+  assert.equal(h.snapshot().settings.flashlightMode, false);
+  assert.equal(h.snapshot().settings.slowerPhantom, true);
+  assert.equal(h.updateSettings('s0', { patch: { flashlightMode: 'yes' } }).ok, false);
+  assert.equal(h.updateSettings('s0', { patch: { slowerPhantom: 'no' } }).ok, false);
+  assert.equal(h.snapshot().settings.flashlightMode, false);
+  assert.equal(h.snapshot().settings.slowerPhantom, true);
+
+  assert.equal(h.updateSettings('s0', { patch: { ...ORIGINAL_GAMEPLAY_SETTINGS } }).ok, true);
+  assert.equal(h.snapshot().settings.flashlightMode, true, 'Original settings turns Flashlight mode on');
+  assert.equal(h.snapshot().settings.slowerPhantom, false, 'Original settings turns Slower Phantom off');
+
+  // A room whose stored settings predate these keys still snapshots as off/on.
+  const stale = room(2);
+  const raw = (stale as unknown as { lobby: { state: { settings: Record<string, unknown> } } }).lobby.state.settings;
+  delete raw.flashlightMode;
+  delete raw.slowerPhantom;
+  assert.equal(stale.snapshot().settings.flashlightMode, false, 'snapshot fills missing flashlightMode as off');
+  assert.equal(stale.snapshot().settings.slowerPhantom, true, 'snapshot fills missing slowerPhantom as on');
+});
+
+test('catch-phase Phantom speed is 85% when Slower Phantom is on, original when off; other speeds unchanged', () => {
+  assert.equal(PHANTOM_CATCH_SPEED_MULT, 0.85);
+  assert.equal(PLAYER_SPEED, 200);
+  assert.equal(moveSpeed('phantom', 'search', 'walk', true), PLAYER_SPEED * PHANTOM_CATCH_SPEED_MULT);
+  assert.equal(moveSpeed('phantom', 'chase', 'walk', true), 170);
+  assert.equal(moveSpeed('phantom', 'search', 'walk', false), PLAYER_SPEED);
+  assert.equal(moveSpeed('player', 'search', 'walk', true), PLAYER_SPEED);
+  assert.equal(moveSpeed('player', 'chase', 'sprint', true), paceSpeed('sprint'));
+  assert.equal(moveSpeed('phantom', 'hiding', 'walk', true), PLAYER_SPEED);
+
+  const cap = (speed: number, dt = 100) => (speed * dt / 1000) * SPEED_SLACK + SPEED_JITTER_PX;
+  const dash = (h: HouseLogic, session: string, now: number) => {
+    stand(h, session, 360, 435, now);
+    return h.move(session, { x: 5000, y: 435, d: 2, m: 1, f: 0 }, now + 100)!;
+  };
+
+  const slow = room(2);
+  assert.equal(slow.snapshot().settings.slowerPhantom, true, 'default on');
+  assert.equal(slow.start('s0', 0).ok, true);
+  const phSlow = sessionRole(slow, 'phantom');
+  const plySlow = sessionRole(slow, 'player');
+  const hidePose = dash(slow, phSlow, 1_000);
+  const hideTravel = hidePose.x - 360;
+  assert.ok(hideTravel <= cap(PLAYER_SPEED) + 0.2, `hiding Phantom travel ${hideTravel} exceeds walk cap`);
+  assert.ok(hideTravel > cap(PLAYER_SPEED * PHANTOM_CATCH_SPEED_MULT) + 1, `hiding Phantom should still be at full walk speed, got ${hideTravel}`);
+
+  enterSearch(slow, 10_000);
+  assert.equal(slow.roundView()!.phase, 'search');
+  assert.equal(slow.move(phSlow, { x: 5000, y: 435, d: 2, m: 1, f: 0 }, 10_100), null, 'Phantom cannot walk during search (held outside)');
+  const plyPose = dash(slow, plySlow, 10_400);
+  const plyTravel = plyPose.x - 360;
+  assert.ok(plyTravel <= cap(PLAYER_SPEED) + 0.2, `survivor travel ${plyTravel} exceeds walk cap`);
+  assert.ok(plyTravel > cap(PLAYER_SPEED * PHANTOM_CATCH_SPEED_MULT) + 1, `survivor walk should be unchanged, got ${plyTravel}`);
+
+  const chaseAt = slow.roundView()!.endsAt;
+  slow.advance(chaseAt);
+  assert.equal(slow.roundView()!.phase, 'chase');
+  const catchPose = dash(slow, phSlow, chaseAt + 100);
+  const catchTravel = catchPose.x - 360;
+  assert.ok(catchTravel <= cap(PLAYER_SPEED * PHANTOM_CATCH_SPEED_MULT) + 0.2, `catch-phase Phantom travel ${catchTravel} exceeds 85% cap`);
+  assert.ok(catchTravel > cap(PLAYER_SPEED * PHANTOM_CATCH_SPEED_MULT) * 0.5, `catch-phase Phantom should move at 85%, got ${catchTravel}`);
+  assert.ok(catchTravel < cap(PLAYER_SPEED) - 1, `catch-phase Phantom should be slower than original walk, got ${catchTravel}`);
+
+  const full = room(2);
+  assert.equal(full.updateSettings('s0', { patch: { slowerPhantom: false } }).ok, true);
+  assert.equal(full.start('s0', 0).ok, true);
+  const phFull = sessionRole(full, 'phantom');
+  enterSearch(full, 10_000);
+  const chaseFull = full.roundView()!.endsAt;
+  full.advance(chaseFull);
+  assert.equal(full.roundView()!.phase, 'chase');
+  const fullPose = dash(full, phFull, chaseFull + 100);
+  const fullTravel = fullPose.x - 360;
+  assert.ok(fullTravel <= cap(PLAYER_SPEED) + 0.2, `original catch travel ${fullTravel} exceeds walk cap`);
+  assert.ok(fullTravel > cap(PLAYER_SPEED * PHANTOM_CATCH_SPEED_MULT) + 1, `Slower Phantom off should restore original catch speed, got ${fullTravel}`);
 });
 
 console.log(`\n✅ ${n} server tests passed`);

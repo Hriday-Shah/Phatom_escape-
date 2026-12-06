@@ -3,8 +3,8 @@
  * pose may move. Phones only display that answer. Sprint is faster than a walk,
  * has a timer, and a cooldown after it. Sneak has been removed.
  */
-import { PLAYER_SPEED } from '../config/physicsConfig';
-import type { RoundRole } from './roundPhase';
+import { PHANTOM_CATCH_SPEED_MULT, PLAYER_SPEED } from '../config/physicsConfig';
+import type { RoundPhase, RoundRole } from './roundPhase';
 
 export const SNEAK_SPEED_SCALE = 0.5;
 export const SPRINT_SPEED_SCALE = 1.6;
@@ -39,6 +39,24 @@ export function paceSpeed(mode: PaceMode): number {
   if (mode === 'sneak') return PLAYER_SPEED * SNEAK_SPEED_SCALE;
   if (mode === 'sprint') return PLAYER_SPEED * SPRINT_SPEED_SCALE;
   return PLAYER_SPEED;
+}
+
+/**
+ * Authoritative movement speed (and the value client prediction must use).
+ * The Phantom is slowed in search and chase only when `slowerPhantom` is on
+ * (default). Survivor walk/sprint and hiding-phase Phantom speed are unchanged.
+ */
+export function moveSpeed(
+  role: RoundRole | null,
+  phase: RoundPhase | string | null,
+  mode: PaceMode,
+  slowerPhantom = true,
+): number {
+  const base = paceSpeed(mode);
+  if (role === 'phantom' && (phase === 'search' || phase === 'chase') && slowerPhantom) {
+    return base * PHANTOM_CATCH_SPEED_MULT;
+  }
+  return base;
 }
 
 export function freshPace(): PaceClock {

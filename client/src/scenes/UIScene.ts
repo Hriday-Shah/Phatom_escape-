@@ -11,6 +11,7 @@ import { applyCssCamera, currentShellLayout, watchInsets } from '../ui/currentLa
 import { ShellLayout } from '../ui/shellLayout';
 import { RealDeadline } from '../logic/realTimer';
 import { shellHud } from '../logic/phantomControls';
+import { flashlightModeOn } from '../lobby/lobby';
 
 /**
  * HUD scene, above the game and its darkness: the console's buttons and joystick knob
@@ -210,7 +211,7 @@ export class UIScene extends Phaser.Scene {
   public applyPhantomButtons(role: RoundRole | null, phase: string | null): void {
     this.phantom = role === 'phantom';
     this.pendingHud = { role, phase };
-    const hud = shellHud(role, phase, this.ready);
+    const hud = shellHud(role, phase, this.ready, flashlightModeOn(this.game.registry.get('lobbySettings')));
     this.setFlashlight(this.lightOn, hud.flashlight);
     if (!this.uiControls) return;
     this.uiControls.setRoleIcons(this.phantom);
@@ -228,7 +229,7 @@ export class UIScene extends Phaser.Scene {
     this.ready = { ...ready };
     if (!this.pendingHud || !this.uiControls) return;
     // Touch only Catch / Shoot so the sneak and sprint timer faces are left alone.
-    const hud = shellHud(this.pendingHud.role, this.pendingHud.phase, this.ready);
+    const hud = shellHud(this.pendingHud.role, this.pendingHud.phase, this.ready, flashlightModeOn(this.game.registry.get('lobbySettings')));
     if (this.phantom) {
       this.uiControls.setEnabled('sneak', hud.enabled.sneak);
       this.uiControls.setCatchLit(!!ready.catch);

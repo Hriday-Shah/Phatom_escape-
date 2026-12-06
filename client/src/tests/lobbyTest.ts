@@ -2,7 +2,7 @@
 import { WAKING_TEXT } from '../net/protocol';
 import { searchDurationMs } from '../logic/roundPhase';
 import { mainDoorBlockedMessage } from '../logic/escapePuzzle';
-import { DEFAULT_SETTINGS, LobbyRoom, LocalLobbyService, MAX_PLAYERS, NUMERIC_SETTINGS, PLACEHOLDER_HOST_NAME, PLAYER_COLOURS, SETTING_LIMITS, clampSetting, makeRoomCode, validSettings, hoodieTint, DEFAULT_HOODIE_TINT, maxPhantoms, parseSettingInput, placeholderName, placeholderHostName } from '../lobby/lobby';
+import { DEFAULT_SETTINGS, LobbyRoom, LocalLobbyService, MAX_PLAYERS, NUMERIC_SETTINGS, ORIGINAL_GAMEPLAY_SETTINGS, PLACEHOLDER_HOST_NAME, PLAYER_COLOURS, SETTING_LIMITS, clampSetting, flashlightModeOn, makeRoomCode, normalizeSettings, slowerPhantomOn, validSettings, hoodieTint, DEFAULT_HOODIE_TINT, maxPhantoms, parseSettingInput, placeholderName, placeholderHostName } from '../lobby/lobby';
 
 export function runLobbyTest(): void {
   console.log('\n=== LOBBY TEST ===');
@@ -74,6 +74,28 @@ export function runLobbyTest(): void {
   t(ss.chaseMinutes === 30 && ss.phantoms === 2 && ss.drawerNoise === 'loud' && ss.stunSeconds === 45 && ss.sneakCooldownSeconds === 60 && ss.hidingMinutes === 5, 'settings applied, others unchanged');
   t(room.updateSettings(host, { chaseMinutes: SETTING_LIMITS.chaseMinutes.max + 10 }).ok && room.state.settings.chaseMinutes === 40, 'host out-of-range value clamped');
   t(!room.updateSettings(host, { drawerNoise: 'deafening' as any }).ok && room.state.settings.drawerNoise === 'loud', 'unknown noise refused, state unchanged');
+  t(DEFAULT_SETTINGS.flashlightMode === false && DEFAULT_SETTINGS.slowerPhantom === true, 'defaults: Flashlight mode off, Slower Phantom on');
+  t(flashlightModeOn(undefined) === false && flashlightModeOn({}) === false && flashlightModeOn({ flashlightMode: true }) === true, 'old rooms default Flashlight mode off');
+  t(slowerPhantomOn(undefined) === true && slowerPhantomOn({}) === true && slowerPhantomOn({ slowerPhantom: false }) === false, 'old rooms default Slower Phantom on');
+  const normOld = normalizeSettings({ chaseMinutes: 10 } as any);
+  t(normOld.flashlightMode === false && normOld.slowerPhantom === true && normOld.chaseMinutes === 10, 'normalize fills missing keys');
+  t(room.state.settings.flashlightMode === false && room.state.settings.slowerPhantom === true, 'new room has default lighting/speed flags');
+  t(!room.updateSettings(a, { flashlightMode: true }).ok && room.state.settings.flashlightMode === false, 'non-host cannot turn Flashlight mode on');
+  t(!room.updateSettings(a, { slowerPhantom: false }).ok && room.state.settings.slowerPhantom === true, 'non-host cannot turn Slower Phantom off');
+  t(!room.updateSettings(a, { ...ORIGINAL_GAMEPLAY_SETTINGS }).ok, 'non-host cannot apply Original settings');
+  t(!room.updateSettings(host, { flashlightMode: 'on' as any }).ok && room.state.settings.flashlightMode === false, 'non-boolean flashlightMode refused');
+  t(!room.updateSettings(host, { slowerPhantom: 1 as any }).ok && room.state.settings.slowerPhantom === true, 'non-boolean slowerPhantom refused');
+  t(room.updateSettings(host, { ...ORIGINAL_GAMEPLAY_SETTINGS }).ok, 'host Original settings accepted');
+  t(room.state.settings.flashlightMode === true && room.state.settings.slowerPhantom === false, 'Original settings: flashlight on, slower Phantom off');
+  t(room.updateSettings(host, { flashlightMode: false, slowerPhantom: true }).ok, 'host can restore defaults');
+  t(room.state.settings.flashlightMode === false && room.state.settings.slowerPhantom === true, 'defaults restored');
+  const offline = LocalLobbyService.create('H');
+  t(offline.getState().settings.flashlightMode === false && offline.getState().settings.slowerPhantom === true, 'offline lobby defaults');
+  t(offline.updateSettings({ flashlightMode: true, slowerPhantom: false }).ok, 'offline host can apply Original settings');
+  t(offline.getState().settings.flashlightMode === true && offline.getState().settings.slowerPhantom === false, 'offline Original settings applied');
+  const joined = LocalLobbyService.joinLocal('P', 'ROOM12');
+  t(joined.getState().settings.flashlightMode === false && joined.getState().settings.slowerPhantom === true, 'offline join defaults to flashlight off, slower Phantom on');
+  t(!joined.updateSettings({ flashlightMode: true }).ok && joined.getState().settings.flashlightMode === false, 'offline guest cannot change settings');
   // Kick: host only, not self.
   const r3 = room.kick(a, b); t(!r3.ok && r3.error === 'not-host', 'player cannot kick');
   const r4 = room.kick(host, host); t(!r4.ok && r4.error === 'cannot-kick-self', 'host cannot kick self');

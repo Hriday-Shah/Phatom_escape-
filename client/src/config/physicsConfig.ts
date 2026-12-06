@@ -7,6 +7,12 @@
 export const PLAYER_SPEED = 200;
 
 /**
+ * Phantom move-speed multiplier during search and chase (after hiding ends).
+ * Applied only when the host setting "Slower Phantom (catching)" is on (the default).
+ */
+export const PHANTOM_CATCH_SPEED_MULT = 0.85;
+
+/**
  * Arcade OVERLAP_BIAS (default 4). Separation gives up on an overlap deeper than
  * (frame delta + bias); a bigger bias makes it much harder to wedge a body into a wall.
  */
