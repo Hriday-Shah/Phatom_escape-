@@ -232,7 +232,7 @@
   <div id="pe-waiting" hidden>
     <section id="pe-waiting-panel" class="pe-screen" aria-labelledby="pe-waiting-title">
       <h2 id="pe-waiting-title" class="pe-view-title">Waiting for the Phantom</h2>
-      <p id="pe-waiting-copy">The Phantom is hiding items in the house. You will be let in when the search starts. There is no time limit.</p>
+      <p id="pe-waiting-copy">The Phantom is hiding items in the house. You will be let in when the search starts.</p>
       <p id="pe-waiting-phantom" aria-live="polite"></p>
       <p id="pe-waiting-clock" aria-live="polite" hidden></p>
     </section>
@@ -242,6 +242,10 @@
     net.css (#pe-net-*), theme from the :root variables in home.css. Ids are the hooks.
   -->
   <p id="pe-reveal" role="status" aria-live="polite" hidden></p>
+  <!-- Combat screen FX: always pointer-events:none (see combatScreenFx.css). -->
+  <div id="pe-stun-flash" hidden aria-hidden="true"></div>
+  <div id="pe-catch-vignette" hidden aria-hidden="true"></div>
+  <div id="pe-heart-vignette" hidden aria-hidden="true"></div>
   <div id="pe-chase-cue" hidden>
     <div id="pe-chase-cue-flash" aria-hidden="true"></div>
     <p id="pe-chase-cue-banner" role="status" aria-live="assertive">The Phantom is coming</p>

@@ -11,6 +11,7 @@ import type { WorldItem } from '../logic/items';
 import { STUN_RANGE, THROW_RANGE, canShoot, catchButtonLit, catchRejectedMessage, castRay, reloadSecondsLeft, unitAim, type Body } from '../logic/combat';
 import { hasCatchLineOfSight, losBlockers, movementBlockers } from '../logic/worldCollision';
 import { sting } from '../audio/director';
+import { triggerCatchVignette, triggerStunFlash } from '../fx/combatScreenFxDom';
 
 export interface CombatHost {
   scene: Phaser.Scene;
@@ -230,7 +231,10 @@ export class CombatController {
   private onShot(shot: ShotPayload): void {
     const s = this.host.scene;
     const ui = this.host.ui();
-    if (shot.hit) sting('stun');
+    if (shot.hit) {
+      sting('stun');
+      triggerStunFlash();
+    }
     if (shot.hit && s.textures.exists('fx_stun_hit') && shot.f === this.host.pose().f) {
       const fx = s.add.image(shot.x, shot.y, 'fx_stun_hit').setDepth(60).setScale(2);
       s.tweens.add({ targets: fx, alpha: 0, scale: 3, duration: 700, onComplete: () => fx.destroy() });
@@ -242,7 +246,10 @@ export class CombatController {
     sting('catch');
     const ui = this.host.ui();
     const self = this.host.selfId();
-    if (id === self) return; // the full-screen "You were caught" covers it
+    if (id === self) {
+      triggerCatchVignette();
+      return; // the full-screen "You were caught" covers the door banner
+    }
     if (this.host.role() === 'phantom') ui?.showDoorMessage?.('Caught!', 1500);
     else ui?.showDoorMessage?.('A player was caught.', 2000);
   }

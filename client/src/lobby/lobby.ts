@@ -38,8 +38,8 @@ export type DrawerNoise = 'off' | 'quiet' | 'normal' | 'loud';
 
 export interface LobbySettings {
   /**
-   * Legacy hiding time, minutes. Hiding is untimed (it ends when the Phantom ends it), so this
-   * stays at its default and is no longer shown or editable in the lobby.
+   * Hiding phase length in minutes (fixed at 5; not shown in the lobby UI).
+   * When it expires the server V13-auto-hides remaining kit items and starts search.
    */
   hidingMinutes: number;
   /** Search phase: the Phantom waits outside and players search, seconds. */

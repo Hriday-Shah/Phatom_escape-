@@ -27,8 +27,9 @@ import {
 import type { FootstepPayload, PaceView } from '../../client/src/net/protocol';
 import { ItemRound, RoundPublic, createServerRoundFrom, hidingSpotList, ITEM_SERVER_REACH } from '../../client/src/logic/itemRound';
 import { ITEM_KINDS, TOY_CAR_COLOURS, type ItemKind, type PublicItem, type ToyCarColour, type WorldItem } from '../../client/src/logic/items';
-import { autoPlaceHiddenItems, bedroomHideError } from '../../client/src/logic/bedroomHide';
+import { bedroomHideError } from '../../client/src/logic/bedroomHide';
 import { hideInstanceAlreadyPlaced, hideVariantRequired } from '../../client/src/logic/hidePlacement';
+import { autoHideAllPending } from '../../client/src/logic/randomHide';
 import { BEDROOM_DOOR_REACH, canPassBedroomDoor, nearBedroomDoor } from '../../client/src/logic/doorAccess';
 import { hidingComplete } from '../../client/src/ui/phantomHideSlots';
 import { type EscapeCode } from '../../client/src/logic/escapeCode';
@@ -83,7 +84,7 @@ export interface RoundEntry { id: string; x: number; y: number; f: number }
 export const WAITING_ROOM_POSE: Pose = { x: -400, y: -400, d: 0, m: 0, f: FLOOR_GROUND };
 export interface RoundView {
   phase: RoundPhase;
-  /** Server epoch ms when this phase ends. On `ended`, the moment chase ran out. Hiding has no deadline. */
+  /** Server epoch ms when this phase ends. On `ended`, the moment chase ran out. */
   endsAt: number;
   serverNow: number;
   roles: RoundRoleRow[];
@@ -102,7 +103,10 @@ export interface RoundView {
   /** Wire, battery slots, car colours, and whether the main door is open. */
   puzzle?: PuzzleSnapshot;
   entries?: RoundEntry[];
-  /** Hiding does not expire on a timer. */
+  /**
+   * Legacy flag: hiding is timed (5 min). Kept so older clients that still
+   * branch on `untimedHiding` treat a missing/false value as timed.
+   */
   untimedHiding?: boolean;
   bedroomUnlocked?: boolean;
   codePublic?: boolean;
@@ -164,7 +168,11 @@ export const DEFAULT_ROOM_EMPTY_CLOSE_SECONDS = 600;
 export const ROOM_EMPTY_CLOSE_SECONDS = envNumber('ROOM_EMPTY_CLOSE_SECONDS', DEFAULT_ROOM_EMPTY_CLOSE_SECONDS);
 /** Any position outside this box is refused (the house is well inside it). */
 export const WORLD_LIMIT = 6000;
-/** Speed sanity: allowed distance = speed x elapsed x SLACK + JITTER (elapsed capped). */
+/**
+ * Speed sanity: allowed distance = speed x elapsed x SLACK + jitter drawn from a
+ * time-refilled token bucket (cap SPEED_JITTER_PX, refill SPEED_JITTER_PX per second).
+ * A flat +JITTER on every message let high-rate clients exceed legitimate speed.
+ */
 export const SPEED_SLACK = 1.35;
 export const SPEED_JITTER_PX = 24;
 export const MAX_ELAPSED_MS = 1000;
@@ -232,7 +240,7 @@ export const parse = {
   },
 };
 
-interface Track { pose: Pose; at: number; dirty: boolean; creditMs: number }
+interface Track { pose: Pose; at: number; dirty: boolean; creditMs: number; jitterPx: number }
 
 /** Walls and locked doors block a flashlight beam (furniture does not). */
 const LOS_CACHE = new Map<number, ReturnType<typeof losBlockers>>();
@@ -278,6 +286,8 @@ export class HouseLogic {
   private pendingCorrect = new Map<string, { x: number; y: number; f: number }>();
   /** Items + chosen mini-game, created when the host starts. */
   items: ItemRound | null = null;
+  /** Monotonic counter for hide-* item ids (survives take-back / re-hide). */
+  private nextItemSeq = 1;
   /** Player id -> role, assigned once at start. */
   private roles = new Map<string, RoundRole>();
   private round: RoundClock | null = null;
@@ -495,20 +505,22 @@ export class HouseLogic {
       const slots = onlineSpawnSlots({ x: 300, y: 430 }, Math.max(inHouse.length, 1));
       inHouse.forEach((p, i) => {
         const s = slots[i % slots.length]!;
-        this.poses.set(p.id, { pose: { x: s.x, y: s.y, d: 0, m: 0, f: FLOOR_GROUND }, at: now, dirty: true, creditMs: 0 });
+        this.poses.set(p.id, { pose: { x: s.x, y: s.y, d: 0, m: 0, f: FLOOR_GROUND }, at: now, dirty: true, creditMs: 0, jitterPx: SPEED_JITTER_PX });
       });
       for (const p of players) {
         if (this.roles.get(p.id) === 'player') {
-          this.poses.set(p.id, { pose: { ...WAITING_ROOM_POSE }, at: now, dirty: true, creditMs: 0 });
+          this.poses.set(p.id, { pose: { ...WAITING_ROOM_POSE }, at: now, dirty: true, creditMs: 0, jitterPx: SPEED_JITTER_PX });
         }
       }
       const settings = this.lobby?.state.settings;
+      const hideMs = minutesToMs(settings?.hidingMinutes ?? 5);
       this.round = {
         phase: 'hiding',
-        endsAt: now, // not used as a deadline; hiding is untimed
+        endsAt: now + hideMs,
         searchMs: searchDurationMs(settings),
         chaseMs: minutesToMs(settings?.chaseMinutes ?? 20),
       };
+      this.nextItemSeq = 1;
       this.clockNow = now;
       this.drawerNoise = settings?.drawerNoise ?? 'off';
       this.stunMs = Math.max(1, settings?.stunSeconds ?? 30) * 1000;
@@ -547,8 +559,9 @@ export class HouseLogic {
     if (now < this.clockNow) now = this.clockNow;
     this.clockNow = now;
     let changed = false;
-    while (this.round.phase !== 'ended' && this.round.phase !== 'hiding' && now >= this.round.endsAt) {
-      this.enterNext();
+    while (this.round.phase !== 'ended' && now >= this.round.endsAt) {
+      if (this.round.phase === 'hiding') this.finishHidingEarly();
+      else this.enterNext();
       changed = true;
     }
     return changed;
@@ -601,8 +614,9 @@ export class HouseLogic {
         prev.at = at;
         prev.dirty = true;
         prev.creditMs = 0;
+        prev.jitterPx = SPEED_JITTER_PX;
       } else {
-        this.poses.set(id, { pose: { ...pose }, at, dirty: true, creditMs: 0 });
+        this.poses.set(id, { pose: { ...pose }, at, dirty: true, creditMs: 0, jitterPx: SPEED_JITTER_PX });
       }
       entries.push({ id, x: s.x, y: s.y, f: FLOOR_GROUND });
     });
@@ -646,7 +660,6 @@ export class HouseLogic {
     view.puzzle = this.puzzleView();
     if (entries && entries.length) view.entries = entries;
     if (r.phase === 'hiding') {
-      view.untimedHiding = true;
       if (this.items?.codeSetByPhantom) view.codeSet = true;
     }
     if (this.bedroomUnlocked) view.bedroomUnlocked = true;
@@ -1089,7 +1102,16 @@ export class HouseLogic {
   setPoseForTest(session: string, pose: Pose, now = Date.now()): void {
     const id = this.bySession.get(session);
     if (!id) return;
-    this.poses.set(id, { pose: { ...pose }, at: now, dirty: true, creditMs: 0 });
+    this.poses.set(id, { pose: { ...pose }, at: now, dirty: true, creditMs: 0, jitterPx: SPEED_JITTER_PX });
+  }
+
+  /** Unique hide-* id; never collides with an existing world item. */
+  allocHideItemId(kind: ItemKind): string {
+    for (let guard = 0; guard < 10_000; guard++) {
+      const id = `hide-${kind}-${this.nextItemSeq++}`;
+      if (!this.items?.items.some((i) => i.id === id)) return id;
+    }
+    return `hide-${kind}-${Date.now()}-${this.nextItemSeq++}`;
   }
 
   poseForTest(session: string): Pose | null {
@@ -1155,6 +1177,9 @@ export class HouseLogic {
    * 24px jitter, so a burst crept along the wall. The unused part of the last real
    * interval is kept for that burst and spent by the distance actually moved. The next
    * real interval replaces it, so leftover credit cannot pile into a later jump.
+   *
+   * Position jitter is a capped token bucket (SPEED_JITTER_PX, refills that many px/s),
+   * not a flat +24 on every message — otherwise a 12–20 Hz cheat client outruns walk speed.
    */
   move(session: string, msg: unknown, now: number): Pose | null {
     const id = this.bySession.get(session);
@@ -1179,7 +1204,7 @@ export class HouseLogic {
       const floor = normaliseFloor(p.f);
       p.f = floor;
       if (poseOnFloor(p, PLAYER_BODY_RADIUS) && !pointBlocked(p.x, p.y, movementBlockersForFloor(floor), PLAYER_BODY_RADIUS)) {
-        this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
+        this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0, jitterPx: SPEED_JITTER_PX });
         this.noteAccepted(session, id, intentX, intentY, intentF, p);
         return this.finishMove(id, role, prev.pose, p);
       }
@@ -1189,7 +1214,16 @@ export class HouseLogic {
     const budgetMs = wall > 0 ? wall : Math.min(MAX_ELAPSED_MS, prev.creditMs);
     const pace = this.settledPace(id, now);
     const speed = moveSpeed(role, this.round?.phase ?? 'ended', pace.mode, slowerPhantomOn(this.lobby?.state.settings));
-    const max = (speed * budgetMs / 1000) * SPEED_SLACK + SPEED_JITTER_PX;
+    // Jitter is a capped burst bucket (same-ms bursts share it). Refill from wall time
+    // only after a short pause (≥100 ms) so a 12–20 Hz stream cannot farm extra speed,
+    // while a laggy client that sends ~5–10 Hz still recovers allowance.
+    const JITTER_REFILL_GAP_MS = 100;
+    const prevJitter = prev.jitterPx ?? SPEED_JITTER_PX;
+    const jitterPx = wall >= JITTER_REFILL_GAP_MS
+      ? Math.min(SPEED_JITTER_PX, prevJitter + (wall / 1000) * SPEED_JITTER_PX)
+      : Math.min(SPEED_JITTER_PX, prevJitter);
+    const speedBudget = (speed * budgetMs / 1000) * SPEED_SLACK;
+    const max = speedBudget + jitterPx;
     const jump = resolveStairAfterMove(
       { x: prev.pose.x, y: prev.pose.y, f: prev.pose.f as 0 | 1 },
       intentX,
@@ -1211,7 +1245,7 @@ export class HouseLogic {
         p.f = prev.pose.f;
         this.corrections++;
       }
-      this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0 });
+      this.poses.set(id, { pose: p, at: now, dirty: true, creditMs: 0, jitterPx });
       this.noteFootstep(id, prev.pose, p, this.settledPace(id, now).mode, now);
       this.noteAccepted(session, id, intentX, intentY, intentF, p);
       return this.finishMove(id, role, prev.pose, p);
@@ -1255,7 +1289,10 @@ export class HouseLogic {
     const pxPerMs = (speed * SPEED_SLACK) / 1000;
     const spentMs = pxPerMs > 0 ? moved / pxPerMs : budgetMs;
     const creditMs = Math.max(0, budgetMs - spentMs);
-    this.poses.set(id, { pose: p, at: now, dirty: true, creditMs });
+    // Spend jitter only for distance beyond the speed budget.
+    const spentJitter = Math.max(0, moved - speedBudget);
+    const nextJitter = Math.max(0, jitterPx - spentJitter);
+    this.poses.set(id, { pose: p, at: now, dirty: true, creditMs, jitterPx: nextJitter });
     this.noteFootstep(id, prev.pose, p, pace.mode, now);
     this.noteAccepted(session, id, intentX, intentY, intentF, p);
     return this.finishMove(id, role, prev.pose, p);
@@ -1361,13 +1398,22 @@ export class HouseLogic {
     if (!phantomsLeft) this.forceSearch(this.clockNow);
   }
 
-  /** Last Phantom gone (reconnect window expired): auto-place leftovers and start search. */
+  /**
+   * Hiding timer expired or last Phantom left: V13 auto-hide the full kit, set the
+   * paper code if still unset, then enter search (same path as endHiding's transition).
+   */
+  private finishHidingEarly(): void {
+    this.autoPlaceUnplaced();
+    if (this.items && !this.items.codeSetByPhantom) this.items.setCode(this.items.code);
+    this.enterNext();
+    this.phaseDirty = true;
+  }
+
+  /** Last Phantom gone or test helper: auto-hide the full kit and start search. */
   forceSearch(now = this.clockNow): { ok: boolean; error?: string } {
     if (!this.round || this.round.phase !== 'hiding') return { ok: false, error: 'not-allowed' };
     this.clockNow = Math.max(this.clockNow, now);
-    this.autoPlaceUnplaced();
-    this.enterNext();
-    this.phaseDirty = true;
+    this.finishHidingEarly();
     return { ok: true };
   }
 
@@ -1596,7 +1642,7 @@ export class HouseLogic {
       const prev = this.poses.get(actor.id);
       const pose: Pose = { ...actor.pose, x: out.x, y: out.y, f: 0, m: 1 };
       if (prev) prev.pose = pose;
-      else this.poses.set(actor.id, { pose, at: this.clockNow, dirty: true, creditMs: 0 });
+      else this.poses.set(actor.id, { pose, at: this.clockNow, dirty: true, creditMs: 0, jitterPx: SPEED_JITTER_PX });
       if (prev) prev.dirty = true;
     }
     this.awardEscape(actor.id);
@@ -1708,7 +1754,7 @@ export class HouseLogic {
     const err = bedroomHideError(kind, spotId, this.items.items);
     if (err) return { ok: false, error: err };
     const item: WorldItem = {
-      id: `hide-${kind}-${this.items.items.length + 1}`,
+      id: this.allocHideItemId(itemKind),
       kind: itemKind,
       variant,
       spotId,
@@ -1723,11 +1769,12 @@ export class HouseLogic {
   }
 
   /** Test helper: queue an unplaced item so auto-place at hiding end has work to do. */
-  addUnplacedItem(kind: ItemKind): WorldItem {
+  addUnplacedItem(kind: ItemKind, variant?: string): WorldItem {
     if (!this.items) throw new Error('round has no items');
     const item: WorldItem = {
-      id: `hide-${kind}-${this.items.items.length + 1}`,
+      id: this.allocHideItemId(kind),
       kind,
+      variant,
       spotId: null,
       x: 0,
       y: 0,
@@ -1738,10 +1785,13 @@ export class HouseLogic {
     return item;
   }
 
-  /** When hiding ends, leftover items (including a key or extras) go into legal empty spots. */
+  /**
+   * When hiding ends early (timer / last Phantom), ensure all 13 hide-menu items exist
+   * and are legally placed (V13), reusing held/origin leftovers.
+   */
   autoPlaceUnplaced(rng: () => number = this.rng): void {
     if (!this.items) return;
-    autoPlaceHiddenItems(this.items.items, rng);
+    autoHideAllPending(this.items.items, rng, (kind) => this.allocHideItemId(kind));
   }
 
   /** In-game open / close of any hiding or search spot (after start, and only if this phase allows it). */

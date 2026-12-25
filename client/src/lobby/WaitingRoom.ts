@@ -36,8 +36,8 @@ export type WaitingKind = 'players-hiding' | 'phantom-search';
 const COPY: Record<WaitingKind, { title: string; body: string; timed: boolean }> = {
   'players-hiding': {
     title: 'Waiting for the Phantom',
-    body: 'The Phantom is hiding items in the house. You will be let in when the search starts. There is no time limit.',
-    timed: false,
+    body: 'The Phantom is hiding items in the house. You will be let in when the search starts.',
+    timed: true,
   },
   'phantom-search': {
     title: 'The hunt has not begun',
@@ -46,10 +46,10 @@ const COPY: Record<WaitingKind, { title: string; body: string; timed: boolean }>
   },
 };
 
-export function showWaitingRoom(clock: string, phantomLine?: string, untimed = true, kind: WaitingKind = 'players-hiding', remainingMs: number | null = null): void {
+export function showWaitingRoom(clock: string, phantomLine?: string, untimed = false, kind: WaitingKind = 'players-hiding', remainingMs: number | null = null): void {
   const spec = COPY[kind];
   const root = el('pe-waiting');
-  remaining = untimed && !spec.timed ? null : remainingMs;
+  remaining = untimed ? null : remainingMs;
   root.dataset.kind = kind;
   ensureArt(kind);
   const title = document.getElementById('pe-waiting-title');
@@ -58,7 +58,7 @@ export function showWaitingRoom(clock: string, phantomLine?: string, untimed = t
   if (copy) copy.textContent = spec.body;
   const clockEl = el('pe-waiting-clock');
   clockEl.textContent = clock;
-  clockEl.hidden = untimed && !spec.timed;
+  clockEl.hidden = !!untimed;
   const who = document.getElementById('pe-waiting-phantom');
   if (who) who.textContent = phantomLine ?? '';
   root.hidden = false;
