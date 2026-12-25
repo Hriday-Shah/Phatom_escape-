@@ -12,6 +12,9 @@ import { MIN_WIN_MS, createRound, createServerRoundFrom, hidingSpotList } from '
 import { canUseSpot, clampDrop, hasCatchLineOfSight, hasLineOfSight, integrateSlide, losBlockers, movementBlockers, moveHitsWall, PLAYER_BODY_RADIUS, pointBlocked, spotById, wallDoorBlockers } from '../../../client/src/logic/worldCollision';
 import { liveMessages, messageLeaksPoint } from '../../../client/src/logic/interest';
 import { BEDROOM_KEY_ERROR, BEDROOM_LIMIT_ERROR, bedroomItemCount, isBedroomSpot } from '../../../client/src/logic/bedroomHide';
+import { autoHideAllPending, coreHideRuleBreaks, kitFullyHidden } from '../../../client/src/logic/randomHide';
+import { HIDING_MENU_SLOTS } from '../../../client/src/ui/phantomHideSlots';
+import { mulberry32 } from '../../../client/src/logic/seededRng';
 import { houseLayout } from '../../../client/src/data/houseLayout';
 import { FLOOR_GROUND, FLOOR_UPPER, STAIR_LAND_GROUND, STAIR_LAND_UPPER, poseInsideFloor } from '../../../client/src/data/houseFloors';
 import { movementBlockersForFloor, spotFloor, STAIR_PAD_GROUND, STAIR_PAD_UPPER } from '../../../client/src/logic/floorMovement';
@@ -978,12 +981,12 @@ test('phases follow the host durations, then time is up and the Phantom wins', (
   const searchEnd = hideEnd + 2 * 60_000;
   const chaseEnd = searchEnd + 5 * 60_000;
   assert.equal(h.roundView(1_000)!.phase, 'hiding');
-  assert.equal(h.roundView(1_000)!.untimedHiding, true);
+  assert.equal(h.roundView(1_000)!.untimedHiding, undefined);
+  assert.equal(h.roundView(1_000)!.endsAt, hideEnd, 'hiding ends after hidingMinutes');
   h.advance(hideEnd - 1);
-  assert.equal(h.roundView()!.phase, 'hiding', 'hiding has no time limit');
+  assert.equal(h.roundView()!.phase, 'hiding', 'hiding continues until the timer');
   h.advance(hideEnd);
-  assert.equal(h.roundView()!.phase, 'hiding', 'hiding does not auto-advance');
-  enterSearch(h, hideEnd);
+  assert.equal(h.roundView()!.phase, 'search', 'hiding auto-advances when the timer expires');
   assert.equal(h.roundView()!.endsAt, searchEnd);
   stand(h, 's0', 700, 400, searchEnd - 1);
   h.advance(searchEnd);
@@ -1335,17 +1338,19 @@ test('auto-place at the end of hiding keeps the bedroom limit and never hides th
   const h = room(2, () => 0);
   h.start('s0', 0);
   h.addUnplacedItem('room_key');
-  h.addUnplacedItem('battery');
-  h.addUnplacedItem('battery');
-  h.addUnplacedItem('battery');
-  h.addUnplacedItem('battery');
+  h.addUnplacedItem('battery', '1');
+  h.addUnplacedItem('battery', '2');
+  h.addUnplacedItem('battery', '3');
+  h.addUnplacedItem('battery', '4');
   assert.equal(h.endHiding('s0').ok, false, 'cannot end hiding while items are unplaced');
   enterSearch(h, h.roundView()!.serverNow);
   const items = h.items!.items;
+  assert.equal(items.length, 13, 'V13 auto-hide fills the full 13-item kit');
   assert.ok(items.every((i) => i.spotId), 'disconnect-style forceSearch auto-places leftovers');
   const key = items.find((i) => i.kind === 'room_key')!;
   assert.ok(key.spotId && !isBedroomSpot(key.spotId), 'the room key was not auto-placed in the bedroom');
   assert.ok(bedroomItemCount(items) <= 3, `bedroom held ${bedroomItemCount(items)} after auto-place`);
+  assert.equal(h.items!.codeSetByPhantom, true, 'paper code is set when hiding ends early');
 });
 
 
@@ -1433,11 +1438,10 @@ test('a player without the key cannot unlock the bedroom door', () => {
   assert.equal(h.isBedroomUnlocked(), false);
 });
 
-test('end hiding requires every kit item and a Phantom-set paper code; a timer cannot end it', () => {
+test('end hiding requires every kit item and a Phantom-set paper code before the timer', () => {
   const h = room(2, () => 0);
   h.start('s0', 0);
   const phantom = sessionRole(h, 'phantom');
-  h.advance(10 * 60 * 1000);
   assert.equal(h.roundView()!.phase, 'hiding');
   assert.equal(h.endHiding(phantom).error, 'code-not-set');
   assert.equal(h.setPaperCode(phantom, { code: ['red', 'blue', 'violet', 'yellow'] }).ok, true);
@@ -1448,13 +1452,19 @@ test('end hiding requires every kit item and a Phantom-set paper code; a timer c
   assert.equal(h.endHiding(phantom).ok, false);
 });
 
-test('Skip hiding is gone: flag off, no server path; hiding stays until End hiding', () => {
+test('Skip hiding is gone: flag off, no server path; 5-minute hiding timer auto-ends', () => {
   assert.equal(DEV_SKIP_HIDING, false, 'the dev Skip hiding flag is off');
   const h = room(2, () => 0);
   assert.equal(typeof (h as unknown as { skipHiding?: unknown }).skipHiding, 'undefined', 'no skipHiding on the server');
   h.start('s0', 0);
-  h.advance(30 * 60 * 1000);
-  assert.equal(h.roundView()!.phase, 'hiding', 'hiding is untimed (unchanged)');
+  const hideEnd = h.roundView()!.endsAt;
+  assert.equal(hideEnd, 5 * 60_000, 'default hiding is 5 minutes');
+  h.advance(hideEnd - 1);
+  assert.equal(h.roundView()!.phase, 'hiding');
+  h.advance(hideEnd);
+  assert.equal(h.roundView()!.phase, 'search', 'hiding timer starts search');
+  assert.equal(h.items!.codeSetByPhantom, true, 'timer sets the paper code if unset');
+  assert.equal(h.items!.items.filter((i) => i.spotId).length, 13, 'timer auto-hides the full kit');
 });
 
 test('Phantom pick: Random by default, host-only, picked player is the Phantom, leaving falls back to Random', () => {
@@ -2308,6 +2318,15 @@ function holdItem(h: HouseLogic, session: string, kind: ItemKind, variant?: stri
   for (const item of h.items!.items) {
     if (item.heldBy === pid) item.heldBy = null;
   }
+  // Prefer an existing kit instance (V13 forceSearch fills all 13) so tests do not duplicate variants.
+  const existing = h.items!.items.find((i) =>
+    i.kind === kind && (variant === undefined || i.variant === variant) && !i.heldBy,
+  );
+  if (existing) {
+    existing.heldBy = pid;
+    existing.spotId = null;
+    return;
+  }
   h.items!.items.push({
     id: `hand-${kind}-${variant ?? 'x'}-${h.items!.items.length}`,
     kind,
@@ -3051,6 +3070,128 @@ test('catch-phase Phantom speed is 85% when Slower Phantom is on, original when 
   const fullTravel = fullPose.x - 360;
   assert.ok(fullTravel <= cap(PLAYER_SPEED) + 0.2, `original catch travel ${fullTravel} exceeds walk cap`);
   assert.ok(fullTravel > cap(PLAYER_SPEED * PHANTOM_CATCH_SPEED_MULT) + 1, `Slower Phantom off should restore original catch speed, got ${fullTravel}`);
+});
+
+test('speed jitter is a capped allowance: burst-rate cheat is clamped; laggy client stays smooth', () => {
+  const run = openRun(500);
+  // High-rate cheat: every 50 ms claim a full walk+slack+jitter step.
+  const cheat = room(1);
+  cheat.start('s0', 0);
+  stand(cheat, 's0', run.x, run.y, 0);
+  let x = run.x;
+  let now = 0;
+  const claim = PLAYER_SPEED * 0.05 * SPEED_SLACK + SPEED_JITTER_PX;
+  for (let i = 0; i < 40; i++) {
+    now += 50;
+    const got = cheat.move('s0', { x: x + claim, y: run.y, d: 2, m: 1 }, now)!;
+    x = got.x;
+  }
+  const cheatTravel = x - run.x;
+  // Sustained cap is speed×slack; one SPEED_JITTER_PX burst is allowed at the start.
+  const legitimate = PLAYER_SPEED * (now / 1000) * SPEED_SLACK + SPEED_JITTER_PX;
+  assert.ok(cheatTravel <= legitimate + 1, `burst cheat ${cheatTravel.toFixed(1)} px in ${now}ms exceeds ${legitimate.toFixed(1)}`);
+  // Old flat +JITTER per message at 20 Hz ≈ speed×slack×t + JITTER×(t/0.05).
+  const oldFlatBudget = PLAYER_SPEED * (now / 1000) * SPEED_SLACK + SPEED_JITTER_PX * (now / 50);
+  assert.ok(cheatTravel < oldFlatBudget * 0.55, 'cheat must not keep the old per-message jitter windfall');
+  assert.ok(cheat.corrections >= 1, 'burst cheat should be corrected');
+
+  // Laggy client: one pose every 200 ms at true walk distance — stays near the phone.
+  const lag = room(1);
+  lag.start('s0', 0);
+  stand(lag, 's0', run.x, run.y, 0);
+  let lx = run.x;
+  let ln = 0;
+  for (let i = 0; i < 10; i++) {
+    ln += 200;
+    const step = PLAYER_SPEED * 0.2;
+    const got = lag.move('s0', { x: lx + step, y: run.y, d: 2, m: 1 }, ln)!;
+    assert.ok(Math.abs(got.x - (lx + step)) < 1.5, `laggy tick ${i}: server ${got.x} vs phone ${lx + step}`);
+    lx = got.x;
+  }
+  assert.ok(lx - run.x > PLAYER_SPEED * 1.8, `laggy client should still cover ~walk distance, got ${lx - run.x}`);
+});
+
+test('re-hiding after take-back never reuses an item id', () => {
+  const h = room(2, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  assert.equal(hideAt(h, phantom, 'battery', 'study_drawer_1', '1', 100).ok, true);
+  assert.equal(hideAt(h, phantom, 'battery', 'study_drawer_2', '2', 200).ok, true);
+  const first = h.items!.items.find((i) => i.kind === 'battery' && i.variant === '1')!;
+  const second = h.items!.items.find((i) => i.kind === 'battery' && i.variant === '2')!;
+  assert.notEqual(first.id, second.id);
+  standAtSpot(h, phantom, 'study_drawer_1', 300);
+  assert.equal(h.takeHiddenItem(phantom, 'study_drawer_1').ok, true);
+  assert.equal(hideAt(h, phantom, 'battery', 'sofa_d1', '1', 400).ok, true);
+  const again = h.items!.items.find((i) => i.kind === 'battery' && i.variant === '1')!;
+  assert.notEqual(again.id, second.id, 're-hide must not collide with battery 2');
+  assert.notEqual(again.id, first.id, 're-hide allocates a fresh id');
+  const ids = h.items!.items.map((i) => i.id);
+  assert.equal(new Set(ids).size, ids.length, `duplicate ids: ${ids.join(',')}`);
+  enterSearch(h, 500);
+  // Both batteries must remain pickable (unique ids, in spots).
+  for (const bat of h.items!.items.filter((i) => i.kind === 'battery')) {
+    assert.ok(bat.spotId, `${bat.id} missing spot`);
+    assert.equal(h.items!.items.filter((i) => i.id === bat.id).length, 1);
+  }
+});
+
+test('last Phantom leaving during hiding auto-hides the full kit and sets the paper code', () => {
+  const h = room(2, () => 0);
+  h.start('s0', 0);
+  const phantom = sessionRole(h, 'phantom');
+  // Only three items placed — previously search started with just those.
+  assert.equal(hideAt(h, phantom, 'stun_gun', 'study_drawer_1', undefined, 100).ok, true);
+  assert.equal(hideAt(h, phantom, 'bullet', 'study_drawer_2', undefined, 200).ok, true);
+  assert.equal(hideAt(h, phantom, 'wire_cutter', 'study_drawer_3', undefined, 300).ok, true);
+  assert.equal(h.items!.items.length, 3);
+  assert.equal(h.items!.codeSetByPhantom, false);
+  h.leave(phantom, 400);
+  assert.equal(h.roundView()!.phase, 'search');
+  assert.equal(h.items!.items.length, 13);
+  assert.ok(kitFullyHidden(h.items!.items), 'all 13 hide-menu items are placed');
+  assert.equal(h.items!.codeSetByPhantom, true);
+  const key = h.items!.items.find((i) => i.kind === 'room_key')!;
+  assert.ok(key.spotId && !isBedroomSpot(key.spotId));
+  assert.ok(bedroomItemCount(h.items!.items) <= 3);
+  assert.equal(new Set(h.items!.items.map((i) => i.id)).size, 13);
+
+  // Zero items placed: same path still fills the kit.
+  const empty = room(2, () => 0);
+  empty.start('s0', 0);
+  empty.leave(sessionRole(empty, 'phantom'), 100);
+  assert.equal(empty.roundView()!.phase, 'search');
+  assert.equal(empty.items!.items.length, 13);
+  assert.ok(kitFullyHidden(empty.items!.items));
+  assert.equal(empty.items!.codeSetByPhantom, true);
+});
+
+test('V13 random auto-hide: seeded multi-seed fuzz keeps core rules', () => {
+  let seq = 1;
+  const alloc = (kind: ItemKind) => `hide-${kind}-${seq++}`;
+  for (const seed of [1, 7, 42, 99, 12345, 0xC0FFEE, 999_983, 42_424_242]) {
+    seq = 1;
+    const items: import('../../../client/src/logic/items').WorldItem[] = [];
+    autoHideAllPending(items, mulberry32(seed), alloc);
+    assert.equal(items.length, HIDING_MENU_SLOTS.length, `seed ${seed} item count`);
+    const breaks = coreHideRuleBreaks(items);
+    assert.equal(breaks.length, 0, `seed ${seed}: ${breaks.join('; ')}`);
+    assert.ok(kitFullyHidden(items), `seed ${seed} kit incomplete`);
+  }
+
+  // Partial kit + held leftover are reused, not duplicated.
+  seq = 1;
+  const partial: import('../../../client/src/logic/items').WorldItem[] = [{
+    id: 'hide-stun_gun-1', kind: 'stun_gun', spotId: 'fridge', x: 10, y: 10, f: 0, heldBy: null,
+  }, {
+    id: 'held-key', kind: 'room_key', spotId: null, x: 100, y: 100, f: 0, heldBy: 'p1',
+  }];
+  autoHideAllPending(partial, mulberry32(55), alloc);
+  assert.equal(partial.filter((i) => i.kind === 'stun_gun').length, 1, 'did not duplicate placed stun gun');
+  assert.equal(partial.filter((i) => i.kind === 'room_key').length, 1, 'reused held room key');
+  assert.equal(partial.find((i) => i.kind === 'room_key')!.heldBy, null);
+  assert.ok(!isBedroomSpot(partial.find((i) => i.kind === 'room_key')!.spotId!));
+  assert.equal(coreHideRuleBreaks(partial).length, 0);
 });
 
 console.log(`\n✅ ${n} server tests passed`);

@@ -31,9 +31,9 @@ type EndingService = LobbyService & { onEnd?(cb: (r: 'kicked' | 'lost' | 'closed
 const NOISE_LABEL: Record<DrawerNoise, string> = { off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' };
 const numberText = (d: NumericSettingDef, v: number) => (d.unit ? `${v} ${d.unit}` : String(v));
 
-/** Setting -> its <select> id in index.html (restyle hooks). */
+/** Setting keys shown in the lobby UI (Hiding time is fixed at 5 min, not shown). */
 export type ShownSettingKey = Exclude<keyof LobbySettings, 'hidingMinutes'>;
-/** Setting -> its <select> id in index.html. Hiding time is not shown (hiding is untimed). */
+/** Setting -> its <select> id in index.html (restyle hooks). */
 export const SETTING_ELEMENT_IDS: Record<ShownSettingKey, string> = {
   searchSeconds: 'pe-set-search',
   chaseMinutes: 'pe-set-chase',

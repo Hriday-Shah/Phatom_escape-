@@ -73,6 +73,7 @@ export interface PhasePayload {
   /** Wire, batteries, cars, and the main door. Present once the round has started. */
   puzzle?: PuzzleSnapshot;
   entries?: { id: string; x: number; y: number; f: number }[];
+  /** Legacy; hiding is timed (5 min). Absent/false = show the countdown. */
   untimedHiding?: boolean;
   bedroomUnlocked?: boolean;
   codePublic?: boolean;

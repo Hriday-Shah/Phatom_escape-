@@ -16,6 +16,7 @@ import { cinematicForHideClick, cinematicForPhantomSearchEntry, cinematicForTran
 import { setAudioMode, setFearLevel, sting } from '../audio/director';
 import { queueEndJingle } from '../fx/endings';
 import { approachFear, playerFearTarget, phantomFearTarget, type Point } from '../audio/fear';
+import { tickHeartbeatVignette } from '../fx/combatScreenFxDom';
 import { bedroomHideError } from '../logic/bedroomHide';
 import { endScreenCopy } from '../logic/endScreen';
 import {
@@ -767,7 +768,7 @@ export class GameScene extends Phaser.Scene {
       this.cameras.main.stopFollow();
       const net = this.registry.get('net') as GameLink | null | undefined;
       const who = net ? phantomRevealText(this.phaseView?.roles ?? [], net.players()) : '';
-      const untimed = kind === 'players-hiding' && this.phaseView?.untimedHiding !== false;
+      const untimed = !!(kind === 'players-hiding' && this.phaseView?.untimedHiding);
       const remain = this.phaseView
         ? phaseRemainingMs(this.phaseView.endsAt, this.phaseView.serverNow, this.phaseAt, performance.now())
         : null;
@@ -816,7 +817,7 @@ export class GameScene extends Phaser.Scene {
     }
     const who = this.roundRole === 'phantom' ? 'Phantom' : 'Player';
     const outside = this.outside ? '\nYou are outside the house.' : '';
-    const untimed = this.roundPhaseName === 'hiding' || this.phaseView.untimedHiding;
+    const untimed = !!this.phaseView.untimedHiding;
     const remain = phaseRemainingMs(this.phaseView.endsAt, this.phaseView.serverNow, this.phaseAt, performance.now());
     const clock = untimed ? '' : formatPhaseClock(remain);
     ui.setPhaseLine(`${who} · ${PHASE_LABEL[this.roundPhaseName]}${clock ? '  ' + clock : ''}${outside}`);
@@ -1335,6 +1336,12 @@ export class GameScene extends Phaser.Scene {
     this.fearAim = target;
     this.fearValue = approachFear(this.fearValue, target, delta);
     setFearLevel(this.fearValue);
+    tickHeartbeatVignette(delta, {
+      role: this.roundRole,
+      phase: this.roundPhaseName,
+      out: !!this.combat?.isOut(),
+      fear: this.fearValue,
+    });
   }
 
     update(_time: number, delta: number): void {

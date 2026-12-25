@@ -13,6 +13,8 @@ import { runHomeSettingsTest } from './homeSettingsTest';
 import { runHauntBackdropTest } from './hauntBackdropTest';
 import { testCinematics } from './cinematicsTest';
 import { runChaseCueTest } from './chaseCueTest';
+import { runCombatScreenFxTest } from './combatScreenFxTest';
+import { runRandomHideTest } from './randomHideTest';
 import { testWaitingArt } from './waitingArtTest';
 import { testAudioFear } from './audioFearTest';
 import { testSfxHooks } from './sfxHookTest';
@@ -65,6 +67,8 @@ try {
   runHauntBackdropTest();
   testCinematics();
   runChaseCueTest();
+  runCombatScreenFxTest();
+  runRandomHideTest();
   testWaitingArt();
   testAudioFear();
   testSfxHooks();

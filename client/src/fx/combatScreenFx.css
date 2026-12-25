@@ -1,0 +1,47 @@
+/* Combat screen FX — never capture input (mobile stick / buttons stay free). */
+#pe-stun-flash,
+#pe-catch-vignette,
+#pe-heart-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 84;
+  pointer-events: none;
+  touch-action: none;
+}
+#pe-stun-flash[hidden],
+#pe-catch-vignette[hidden],
+#pe-heart-vignette[hidden] {
+  display: none !important;
+}
+
+/* Full-screen white stun flash (alpha driven in JS). */
+#pe-stun-flash {
+  background: #ffffff;
+  opacity: 0;
+}
+
+/*
+ * Catch / heartbeat edge vignettes.
+ * --pe-catch-edge ≈ 22% of the shorter axis; soft radial falloff.
+ */
+#pe-catch-vignette,
+#pe-heart-vignette {
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent calc(100% - var(--pe-catch-edge, 22%)),
+    rgba(0, 0, 0, var(--pe-catch-a, 0.85)) 100%
+  );
+  box-shadow: inset 0 0 calc(var(--pe-catch-edge, 22%) * 1.4) calc(var(--pe-catch-edge, 22%) * 0.35)
+    rgba(0, 0, 0, var(--pe-catch-a, 0.85));
+}
+
+#pe-heart-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    transparent calc(100% - var(--pe-catch-edge, 22%)),
+    rgba(var(--pe-heart-rgb, 80, 8, 12), 1) 100%
+  );
+  box-shadow: inset 0 0 calc(var(--pe-catch-edge, 22%) * 1.2) calc(var(--pe-catch-edge, 22%) * 0.3)
+    rgba(var(--pe-heart-rgb, 80, 8, 12), 0.95);
+}
